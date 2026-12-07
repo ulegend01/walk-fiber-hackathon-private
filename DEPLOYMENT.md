@@ -16,6 +16,8 @@ The current product preview is served at `https://impression-six-moment-reads.tr
 
 The API listens on `127.0.0.1:8787` with `WALK_REQUIRE_HTTPS=true`. Fiber RPC endpoints remain on `127.0.0.1:8227` and `127.0.0.1:8237`; the tunnel forwards only to the Walk API. Current public checks returned 200 for `/` and `/health`, 401 for unauthenticated `/v1/me`, and local plain HTTP returned 426 for `/v1/me`.
 
+On Windows, `backend/register-demo-tasks.ps1` registers hidden, current-user logon tasks named `WalkDemoApi` and `WalkDemoTunnel`. Their launchers use the existing `backend/data/walk.sqlite` and bind only the API to loopback. Run the registration script once and it starts a missing process without replacing existing task definitions. The Cloudflare Quick Tunnel URL is random after a tunnel restart; read the current URL from `backend/runtime/walk-tunnel-task.log` and rebuild the APK with that URL before distribution. Keep this computer and network online while the preview is in use.
+
 The current APK is signed with the local Android debug certificate. It is for the hackathon preview and direct testing. Do not treat its signing identity as the dedicated sideload attestation identity or a Play Store release key. Shared activity ingestion remains fail-closed until the attestation verifier is provisioned.
 
 ## Required host configuration
