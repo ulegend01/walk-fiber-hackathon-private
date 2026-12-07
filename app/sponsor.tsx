@@ -1,78 +1,75 @@
 import { router } from 'expo-router';
-import { Copy } from 'lucide-react-native';
-import { useState } from 'react';
-import { ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
+import { Share2 } from 'lucide-react-native';
+import { useEffect, useState } from 'react';
+import { Pressable, ScrollView, Share, StyleSheet, Text, TextInput, View } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { apiRequest } from '../src/api/client';
 import { ActionButton, PageHeader, StatusPill } from '../src/components/ui';
-import { colors, spacing } from '../src/theme';
+import { colors } from '../src/theme';
 
-type CreatedChallenge = { id: string; funding_invoice: string; funding_payment_hash: string; funding_status?: string; status?: string };
-
+type CreatedChallenge = { id: string; title?: string; funding_invoice: string; funding_payment_hash: string; funding_status: 'pending' | 'confirmed' | 'failed'; status: string };
 export default function SponsorRoute() {
-  const [title, setTitle] = useState('');
-  const [description, setDescription] = useState('');
-  const [target, setTarget] = useState('50000');
-  const [rewardCkb, setRewardCkb] = useState('1');
-  const [budgetCkb, setBudgetCkb] = useState('10');
-  const [created, setCreated] = useState<CreatedChallenge | null>(null);
-  const [error, setError] = useState('');
-  const [busy, setBusy] = useState(false);
+  const today = new Date(); const nextWeek = new Date(today); nextWeek.setDate(nextWeek.getDate() + 7);
+  const [title, setTitle] = useState(''); const [description, setDescription] = useState(''); const [target, setTarget] = useState('50000'); const [rewardCkb, setRewardCkb] = useState('1'); const [budgetCkb, setBudgetCkb] = useState('10'); const [startsOn, setStartsOn] = useState(dateKey(today)); const [endsOn, setEndsOn] = useState(dateKey(nextWeek));
+  const [created, setCreated] = useState<CreatedChallenge | null>(null); const [error, setError] = useState(''); const [busy, setBusy] = useState(false);
+  const validAmounts = validCkb(rewardCkb) && validCkb(budgetCkb) && Number(budgetCkb) >= Number(rewardCkb);
+  const dateValid = /^\d{4}-\d{2}-\d{2}$/.test(startsOn) && /^\d{4}-\d{2}-\d{2}$/.test(endsOn) && startsOn <= endsOn;
+  const valid = title.trim().length >= 3 && Number.isInteger(Number(target)) && Number(target) > 0 && validAmounts && dateValid;
 
   async function create() {
-    try {
-      setBusy(true);
-      setError('');
-      const today = new Date();
-      const end = new Date(today); end.setDate(end.getDate() + 7);
-      const result = await apiRequest<CreatedChallenge>('/v1/sponsor/challenges', {
-        method: 'POST',
-        body: JSON.stringify({
-          title, description, targetSteps: Number(target),
-          startsOn: dateKey(today), endsOn: dateKey(end),
-          rewardPerUser: ckbToShannons(rewardCkb), budgetShannons: ckbToShannons(budgetCkb),
-        }),
-      });
-      setCreated(result);
-    } catch (caught) {
-      setError(caught instanceof Error ? caught.message : 'Could not create challenge.');
-    } finally { setBusy(false); }
-  }
-
-  async function verifyFunding() {
-    if (!created) return;
+    if (!valid) { setError('Check the goal, dates, and reward amounts. Budget must cover at least one reward.'); return; }
     try {
       setBusy(true); setError('');
-      const result = await apiRequest<CreatedChallenge>(`/v1/challenges/${created.id}/verify-funding`, { method: 'POST', body: '{}' });
+      const result = await apiRequest<CreatedChallenge>('/v1/sponsor/challenges', { method: 'POST', body: JSON.stringify({ title, description, targetSteps: Number(target), startsOn, endsOn, rewardPerUser: ckbToShannons(rewardCkb), budgetShannons: ckbToShannons(budgetCkb) }) });
       setCreated(result);
-    } catch (caught) { setError(caught instanceof Error ? caught.message : 'Could not verify funding.'); }
+    } catch (caught) { setError(caught instanceof Error ? caught.message : 'Could not create this challenge.'); }
     finally { setBusy(false); }
   }
+  async function verifyFunding(showBusy = true) {
+    if (!created) return;
+    try { if (showBusy) setBusy(true); setError(''); const result = await apiRequest<CreatedChallenge>(`/v1/challenges/${created.id}/verify-funding`, { method: 'POST', body: '{}' }); setCreated(result); }
+    catch (caught) { if (showBusy) setError(caught instanceof Error ? caught.message : 'Could not check funding yet.'); }
+    finally { if (showBusy) setBusy(false); }
+  }
+  useEffect(() => {
+    const challengeId = created?.id;
+    const fundingStatus = created?.funding_status;
+    if (!challengeId || fundingStatus !== 'pending') return;
+    let live = true;
+    const timer = setInterval(() => {
+      void apiRequest<CreatedChallenge>(`/v1/challenges/${challengeId}/verify-funding`, { method: 'POST', body: '{}' })
+        .then(result => { if (live) setCreated(result); })
+        .catch(() => undefined);
+    }, 15_000);
+    return () => { live = false; clearInterval(timer); };
+  }, [created?.id, created?.funding_status]);
 
-  return <ScrollView style={styles.screen} contentContainerStyle={styles.content}>
-    <TouchableOpacity onPress={() => router.back()}><Text style={styles.back}>← Challenges</Text></TouchableOpacity>
-    <PageHeader eyebrow="SPONSOR STUDIO" title="Turn a goal into a shared win." intro="Set the movement goal and reward budget. Walk keeps the challenge closed until the full budget is received." />
-    {created ? <View style={styles.invoiceCard}><StatusPill label={created.funding_status === 'confirmed' ? 'CHALLENGE ACTIVE' : 'AWAITING PAYMENT'} tone={created.funding_status === 'confirmed' ? 'success' : 'warning'} /><Text style={styles.invoiceTitle}>{created.funding_status === 'confirmed' ? 'Ready for walkers' : 'Fund the reward pool'}</Text><Text style={styles.note}>{created.funding_status === 'confirmed' ? 'The budget is confirmed and the challenge is visible to participants.' : 'Pay this one-time testnet invoice from a compatible wallet. The reward pool activates only after settlement.'}</Text><View style={styles.invoiceBox}><Copy color={colors.muted} size={16}/><Text numberOfLines={5} selectable style={styles.invoice}>{created.funding_invoice}</Text></View>{error ? <Text style={styles.error}>{error}</Text> : null}{created.funding_status === 'confirmed' ? <ActionButton label="Return to challenges" onPress={() => router.replace('/(tabs)/challenges')} tone="lime" /> : <ActionButton busy={busy} label="I’ve paid — check status" onPress={verifyFunding} tone="lime" />}</View> : <View style={styles.form}>
-      <TextInput onChangeText={setTitle} placeholder="Challenge title" placeholderTextColor={colors.muted} style={styles.input} value={title} />
-      <TextInput multiline onChangeText={setDescription} placeholder="Tell walkers why this matters" placeholderTextColor={colors.muted} style={[styles.input, styles.multiline]} value={description} />
-      <View style={styles.row}><TextInput keyboardType="number-pad" onChangeText={setTarget} placeholder="Target steps" placeholderTextColor={colors.muted} style={[styles.input, styles.flex]} value={target} /><TextInput keyboardType="decimal-pad" onChangeText={setRewardCkb} placeholder="Reward CKB" placeholderTextColor={colors.muted} style={[styles.input, styles.flex]} value={rewardCkb} /></View>
-      <TextInput keyboardType="decimal-pad" onChangeText={setBudgetCkb} placeholder="Total budget CKB" placeholderTextColor={colors.muted} style={styles.input} value={budgetCkb} />
-      {error ? <Text style={styles.error}>{error}</Text> : null}
-      <ActionButton busy={busy} disabled={title.trim().length < 3} label="Continue to funding" onPress={create} />
+  return <SafeAreaView edges={['top']} style={styles.screen}><ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
+    <Pressable accessibilityRole="button" onPress={() => router.back()} style={styles.back}><Text style={styles.backText}>‹  Challenges</Text></Pressable>
+    <PageHeader eyebrow="SPONSOR A WALK" title={created ? (created.funding_status === 'confirmed' ? 'Your challenge is live.' : 'Fund the reward pool.') : 'Put good movement in reach.'} intro={created ? 'Walk checks the payment directly before inviting participants.' : 'Set a step target, dates, and a reward. The challenge opens only after the full budget arrives.'} />
+    {created ? <View style={styles.invoiceCard}>
+      <StatusPill label={created.funding_status === 'confirmed' ? 'FUNDING CONFIRMED' : 'WAITING FOR PAYMENT'} tone={created.funding_status === 'confirmed' ? 'success' : 'warning'} />
+      <Text style={styles.invoiceTitle}>{created.title || title}</Text>
+      <Text style={styles.note}>{created.funding_status === 'confirmed' ? 'The paid invoice is verified. Walkers can now join when the challenge dates begin.' : 'Send the exact reward budget on the CKB testnet demo network. The challenge remains closed until it settles.'}</Text>
+      {created.funding_status !== 'confirmed' ? <><Text style={styles.amount}>Pool: {budgetCkb} CKB · {Math.floor(Number(budgetCkb) / Number(rewardCkb))} possible rewards</Text><View style={styles.invoiceBox}><Text selectable style={styles.invoice}>{created.funding_invoice}</Text></View><Pressable accessibilityRole="button" onPress={() => void Share.share({ title: 'Walk sponsor funding', message: created.funding_invoice }, { dialogTitle: 'Share funding invoice' })} style={styles.share}><Share2 color={colors.lime} size={17}/><Text style={styles.shareText}>Share funding invoice</Text></Pressable></> : null}
+      {error ? <Text accessibilityRole="alert" style={styles.error}>{error}</Text> : null}
+      {created.funding_status === 'confirmed' ? <ActionButton label="See your challenge" onPress={() => router.replace({ pathname: '/challenges/[id]', params: { id: created.id } })} tone="lime" /> : <ActionButton busy={busy} label="Check payment status" onPress={() => verifyFunding(true)} tone="lime" />}
+    </View> : <View style={styles.form}>
+      <Text style={styles.label}>Challenge name</Text><TextInput accessibilityLabel="Challenge name" maxLength={80} onChangeText={setTitle} placeholder="A week of fresh air" placeholderTextColor={colors.muted} style={styles.input} value={title}/>
+      <Text style={styles.label}>What’s the challenge about?</Text><TextInput accessibilityLabel="Challenge description" multiline maxLength={500} onChangeText={setDescription} placeholder="Invite people to build a steady walking habit." placeholderTextColor={colors.muted} style={[styles.input, styles.multiline]} value={description}/>
+      <Text style={styles.label}>Step goal per participant</Text><TextInput accessibilityLabel="Step goal per participant" keyboardType="number-pad" onChangeText={setTarget} placeholder="50,000" placeholderTextColor={colors.muted} style={styles.input} value={target}/>
+      <View style={styles.row}><View style={styles.flex}><Text style={styles.label}>Starts · YYYY-MM-DD</Text><TextInput accessibilityLabel="Challenge start date" onChangeText={setStartsOn} placeholder="2026-12-07" placeholderTextColor={colors.muted} style={styles.input} value={startsOn}/></View><View style={styles.flex}><Text style={styles.label}>Ends · YYYY-MM-DD</Text><TextInput accessibilityLabel="Challenge end date" onChangeText={setEndsOn} placeholder="2026-12-14" placeholderTextColor={colors.muted} style={styles.input} value={endsOn}/></View></View>
+      <View style={styles.row}><View style={styles.flex}><Text style={styles.label}>Reward per finisher · CKB</Text><TextInput accessibilityLabel="Reward per finisher in CKB" keyboardType="decimal-pad" onChangeText={setRewardCkb} placeholder="1" placeholderTextColor={colors.muted} style={styles.input} value={rewardCkb}/></View><View style={styles.flex}><Text style={styles.label}>Total budget · CKB</Text><TextInput accessibilityLabel="Total challenge budget in CKB" keyboardType="decimal-pad" onChangeText={setBudgetCkb} placeholder="10" placeholderTextColor={colors.muted} style={styles.input} value={budgetCkb}/></View></View>
+      <View style={styles.budget}><Text style={styles.budgetTitle}>Budget check</Text><Text style={styles.budgetCopy}>{validAmounts ? `${budgetCkb} CKB covers up to ${Math.floor(Number(budgetCkb) / Number(rewardCkb))}. Extra budget remains protected in the challenge pool.` : 'Set a positive reward and a budget that can cover it.'}</Text></View>
+      {error ? <Text accessibilityRole="alert" style={styles.error}>{error}</Text> : null}
+      <ActionButton busy={busy} disabled={!valid} label="Create funding invoice" onPress={create}/>
+      <Text style={styles.demoNote}>This build uses CKB testnet. No real funds are used.</Text>
     </View>}
-  </ScrollView>;
+  </ScrollView></SafeAreaView>;
 }
 
+function validCkb(value: string) { return /^\d+(\.\d{1,8})?$/.test(value.trim()) && Number(value) > 0; }
 function dateKey(value: Date) { return `${value.getFullYear()}-${String(value.getMonth() + 1).padStart(2, '0')}-${String(value.getDate()).padStart(2, '0')}`; }
 function ckbToShannons(value: string) { const [whole = '0', fraction = ''] = value.trim().split('.'); return (BigInt(whole || '0') * 100000000n + BigInt((fraction + '00000000').slice(0, 8))).toString(); }
-
-const styles = StyleSheet.create({
-  screen: { flex: 1, backgroundColor: colors.background }, content: { padding: spacing.lg, paddingBottom: 60, paddingTop: 56 },
-  back: { color: colors.forest, fontSize: 14, fontWeight: '800', marginBottom: 34 }, eyebrow: { color: colors.moss, fontSize: 11, fontWeight: '800', letterSpacing: 2 },
-  title: { color: colors.forest, fontSize: 36, fontWeight: '900', letterSpacing: -1.2, lineHeight: 40, marginTop: 8 }, intro: { color: colors.muted, fontSize: 15, lineHeight: 23, marginTop: 14 },
-  form: { marginTop: 26 }, input: { backgroundColor: colors.card, borderColor: colors.border, borderRadius: 14, borderWidth: 1, color: colors.forest, fontSize: 15, marginTop: 12, minHeight: 54, paddingHorizontal: 15 },
-  multiline: { minHeight: 100, paddingTop: 15, textAlignVertical: 'top' }, row: { flexDirection: 'row', gap: 10 }, flex: { flex: 1 },
-  button: { alignItems: 'center', backgroundColor: colors.forest, borderRadius: 15, marginTop: 22, padding: 17 }, buttonText: { color: '#FFFFFF', fontWeight: '800' }, disabled: { opacity: 0.45 }, error: { color: '#A13B2A', marginTop: 12 },
-  invoiceCard: { backgroundColor: colors.forest, borderRadius: 28, gap: 17, marginTop: 28, padding: 24 },
-  invoiceTitle: { color: '#FFFFFF', fontSize: 25, fontWeight: '900' }, invoiceBox: { backgroundColor: '#0E3025', borderRadius: 14, flexDirection: 'row', gap: 10, padding: 14 }, invoice: { color: '#D6E0DA', flex: 1, fontSize: 10, lineHeight: 16 }, note: { color: '#D6E0DA', fontSize: 13, lineHeight: 20 },
-});
+const styles = StyleSheet.create({ screen: { backgroundColor: colors.background, flex: 1 }, content: { paddingHorizontal: 22, paddingTop: 12, paddingBottom: 36 }, back: { alignSelf: 'flex-start', justifyContent: 'center', minHeight: 42, paddingRight: 12 }, backText: { color: colors.forest, fontSize: 14, fontWeight: '800' }, form: { marginTop: 2 }, label: { color: colors.forest, fontSize: 11, fontWeight: '900', marginBottom: 6, marginTop: 15 }, input: { backgroundColor: '#FFFEFA', borderColor: colors.border, borderRadius: 12, borderWidth: 1, color: colors.ink, fontSize: 14, minHeight: 48, paddingHorizontal: 13 }, multiline: { minHeight: 77, paddingTop: 12, textAlignVertical: 'top' }, row: { flexDirection: 'row', gap: 10 }, flex: { flex: 1 }, budget: { backgroundColor: '#E8F0D6', borderRadius: 13, marginVertical: 15, padding: 13 }, budgetTitle: { color: colors.forest, fontSize: 12, fontWeight: '900' }, budgetCopy: { color: colors.forestSoft, fontSize: 11, lineHeight: 16, marginTop: 4 }, error: { color: colors.danger, fontSize: 12, marginBottom: 11 }, demoNote: { color: colors.muted, fontSize: 10, lineHeight: 15, marginTop: 12, textAlign: 'center' }, invoiceCard: { backgroundColor: colors.forest, borderRadius: 21, gap: 13, marginTop: 4, padding: 19 }, invoiceTitle: { color: '#FFFFFF', fontSize: 23, fontWeight: '900' }, note: { color: '#D6E0DA', fontSize: 12, lineHeight: 18 }, amount: { color: colors.lime, fontSize: 13, fontWeight: '900' }, invoiceBox: { backgroundColor: '#0E3025', borderRadius: 12, padding: 12 }, invoice: { color: '#E1E9E4', fontSize: 10, lineHeight: 16 }, share: { alignItems: 'center', alignSelf: 'flex-start', flexDirection: 'row', gap: 8, minHeight: 42, paddingHorizontal: 5 }, shareText: { color: '#FFFFFF', fontSize: 12, fontWeight: '800' } });

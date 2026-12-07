@@ -43,8 +43,14 @@ foreach ($taskName in $taskNames) {
 
 $apiResponse = Invoke-RestMethod -Uri 'http://127.0.0.1:8787/health' -TimeoutSec 5
 if ($apiResponse.status -ne 'ok') { throw 'Walk API health check failed.' }
+$tunnelMarker = '127.0.0.1:8787'
+$namedSettingsPath = Join-Path $PSScriptRoot 'runtime\cloudflare-tunnel.json'
+if (Test-Path -LiteralPath $namedSettingsPath) {
+  $namedSettings = Get-Content -LiteralPath $namedSettingsPath -Raw | ConvertFrom-Json
+  $tunnelMarker = [string]$namedSettings.name
+}
 $tunnelProcess = Get-CimInstance Win32_Process -Filter "Name='cloudflared.exe'" | Where-Object {
-  $_.ExecutablePath -eq (Join-Path $projectRoot 'tools\cloudflared.exe') -and $_.CommandLine.Contains('127.0.0.1:8787')
+  $_.ExecutablePath -eq (Join-Path $projectRoot 'tools\cloudflared.exe') -and $_.CommandLine.Contains($tunnelMarker)
 }
 if (-not $tunnelProcess) { throw 'Walk tunnel process is not running. Check backend/runtime/walk-tunnel-task.log.' }
 

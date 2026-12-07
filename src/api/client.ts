@@ -42,7 +42,11 @@ export async function apiRequest<T>(path: string, options: RequestInit = {}): Pr
     throw new Error('Walk could not reach the shared service. Check your connection and try again.');
   } finally { clearTimeout(timeout); }
   const payload = await response.json().catch(() => ({}));
-  if (!response.ok) throw new Error(payload.error ?? `Walk service returned ${response.status}.`);
+  if (!response.ok) {
+    const error = new Error(payload.error ?? `Walk service returned ${response.status}.`);
+    Object.assign(error, { status: response.status });
+    throw error;
+  }
   return payload as T;
 }
 
@@ -59,9 +63,12 @@ export async function getSharedUser() {
   if (!(await getApiToken())) return null;
   try {
     return (await apiRequest<{ user: SharedUser }>('/v1/me')).user;
-  } catch {
-    await clearApiToken();
-    return null;
+  } catch (error) {
+    if ((error as Error & { status?: number }).status === 401) {
+      await clearApiToken();
+      return null;
+    }
+    throw error;
   }
 }
 

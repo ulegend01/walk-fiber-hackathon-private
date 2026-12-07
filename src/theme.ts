@@ -5,7 +5,7 @@ export const colors = {
   forestSoft: '#2C5A49',
   ink: '#112A22',
   lime: '#DDF58A',
-  moss: '#78943D',
+  moss: '#566B31',
   muted: '#65746D',
   border: '#DEE4DC',
   sand: '#EAE4D7',

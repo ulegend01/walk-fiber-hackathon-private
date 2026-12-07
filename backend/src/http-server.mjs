@@ -19,6 +19,7 @@ export function createHttpServer({ service, allowedOrigins = [], publicHtml = ''
       if (request.method === 'GET' && url.pathname === '/v1/me') return send(response, 200, { user });
       if (request.method === 'GET' && url.pathname === '/v1/communities') return send(response, 200, { communities: service.listCommunities(user) });
       if (request.method === 'POST' && url.pathname === '/v1/communities') return send(response, 201, service.createCommunity(user, body));
+      if (request.method === 'GET' && url.pathname === '/v1/community-discovery') return send(response, 200, { communities: service.discoverCommunities(user) });
       if (request.method === 'POST' && url.pathname === '/v1/invitations/accept') return send(response, 200, service.acceptInvitation(user, body.token));
       if (request.method === 'POST' && url.pathname === '/v1/activity/nonce') return send(response, 201, service.issueActivityNonce(user));
       if (request.method === 'POST' && url.pathname === '/v1/activity/sync') {
@@ -31,12 +32,22 @@ export function createHttpServer({ service, allowedOrigins = [], publicHtml = ''
 
       let match = url.pathname.match(/^\/v1\/communities\/([^/]+)\/invitations$/);
       if (request.method === 'POST' && match) return send(response, 201, service.createInvitation(user, match[1], body));
+      match = url.pathname.match(/^\/v1\/communities\/([^/]+)$/);
+      if (request.method === 'GET' && match) return send(response, 200, service.communityDetail(user, match[1]));
+      match = url.pathname.match(/^\/v1\/communities\/([^/]+)\/members$/);
+      if (request.method === 'GET' && match) return send(response, 200, { members: service.communityMembers(user, match[1]) });
+      match = url.pathname.match(/^\/v1\/communities\/([^/]+)\/join$/);
+      if (request.method === 'POST' && match) return send(response, 200, service.joinPublicCommunity(user, match[1]));
       match = url.pathname.match(/^\/v1\/communities\/([^/]+)\/leaderboard$/);
       if (request.method === 'GET' && match) return send(response, 200, { leaderboard: service.leaderboard(user, match[1], url.searchParams.get('from'), url.searchParams.get('to')) });
       match = url.pathname.match(/^\/v1\/challenges\/([^/]+)\/verify-funding$/);
       if (request.method === 'POST' && match) return send(response, 200, await service.verifyChallengeFunding(user, match[1]));
+      match = url.pathname.match(/^\/v1\/challenges\/([^/]+)$/);
+      if (request.method === 'GET' && match) return send(response, 200, { challenge: service.challengeDetail(user, match[1]) });
       match = url.pathname.match(/^\/v1\/challenges\/([^/]+)\/join$/);
       if (request.method === 'POST' && match) return send(response, 200, service.joinChallenge(user, match[1]));
+      match = url.pathname.match(/^\/v1\/challenges\/([^/]+)\/participants$/);
+      if (request.method === 'GET' && match) return send(response, 200, { participants: service.challengeParticipants(user, match[1]) });
       match = url.pathname.match(/^\/v1\/challenges\/([^/]+)\/claim$/);
       if (request.method === 'POST' && match) return send(response, 201, await service.createRewardClaim(user, match[1], body));
       match = url.pathname.match(/^\/v1\/challenges\/([^/]+)\/eligibility$/);

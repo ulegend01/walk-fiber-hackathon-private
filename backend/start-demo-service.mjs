@@ -1,5 +1,5 @@
 import { execFileSync, spawn } from 'node:child_process';
-import { closeSync, mkdirSync, openSync } from 'node:fs';
+import { closeSync, existsSync, mkdirSync, openSync, readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -9,6 +9,7 @@ const runtimeDirectory = resolve(backendDirectory, 'runtime');
 const apiLog = resolve(runtimeDirectory, 'walk-api-task.log');
 const tunnelLog = resolve(runtimeDirectory, 'walk-tunnel-task.log');
 const tunnelConsoleLog = resolve(runtimeDirectory, 'walk-tunnel-console.log');
+const namedTunnelSettings = resolve(runtimeDirectory, 'cloudflare-tunnel.json');
 const cloudflared = resolve(projectRoot, 'tools', 'cloudflared.exe');
 const serviceEnvironment = {
   PATH: process.env.PATH ?? '',
@@ -38,10 +39,11 @@ async function apiIsHealthy() {
   }
 }
 
-function tunnelIsRunning() {
+function tunnelIsRunning(marker = '127.0.0.1:8787') {
   if (process.platform !== 'win32') return false;
   const quotedPath = cloudflared.replaceAll("'", "''");
-  const query = `$p=Get-CimInstance Win32_Process -Filter "Name='cloudflared.exe'" | Where-Object { $_.ExecutablePath -eq '${quotedPath}' -and $_.CommandLine.Contains('127.0.0.1:8787') }; if ($p) { 'running' }`;
+  const quotedMarker = marker.replaceAll("'", "''");
+  const query = `$p=Get-CimInstance Win32_Process -Filter "Name='cloudflared.exe'" | Where-Object { $_.ExecutablePath -eq '${quotedPath}' -and $_.CommandLine.Contains('${quotedMarker}') }; if ($p) { 'running' }`;
   try {
     return execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', query], {
       encoding: 'utf8',
@@ -85,12 +87,33 @@ async function startApi() {
 }
 
 async function startTunnel() {
-  if (tunnelIsRunning()) return;
+  let args;
+  let marker = '127.0.0.1:8787';
+  if (existsSync(namedTunnelSettings)) {
+    const settings = JSON.parse(readFileSync(namedTunnelSettings, 'utf8'));
+    if (!/^[A-Za-z0-9][A-Za-z0-9_-]{2,48}$/.test(settings.name ?? '')
+      || !isAbsolute(settings.configPath ?? '')
+      || !/^([a-z0-9-]+\.)+[a-z]{2,}$/i.test(settings.hostname ?? '')
+      || !existsSync(settings.configPath)) {
+      throw new Error('Named tunnel settings must contain a valid name, hostname, and external config file path.');
+    }
+    const configText = readFileSync(settings.configPath, 'utf8');
+    if (!configText.includes(settings.hostname)
+      || !configText.includes('http://127.0.0.1:8787')
+      || !configText.includes('credentials-file:')
+      || !configText.includes('http_status:404')) {
+      throw new Error('Named tunnel config must route its public hostname to the loopback Walk API and end with HTTP 404.');
+    }
+    marker = settings.name;
+    args = ['tunnel', '--config', settings.configPath, '--logfile', tunnelLog, 'run', settings.name];
+  } else {
+    args = ['tunnel', '--no-autoupdate', '--url', 'http://127.0.0.1:8787', '--logfile', tunnelLog];
+  }
+  if (tunnelIsRunning(marker)) return;
   if (!(await apiIsHealthy())) throw new Error('The Walk API must be healthy before its tunnel starts.');
-  const args = ['tunnel', '--no-autoupdate', '--url', 'http://127.0.0.1:8787', '--logfile', tunnelLog];
   spawnDetached(cloudflared, args, tunnelConsoleLog, serviceEnvironment);
   for (let attempt = 0; attempt < 20; attempt += 1) {
-    if (tunnelIsRunning()) return;
+    if (tunnelIsRunning(marker)) return;
     await new Promise(resolveDelay => setTimeout(resolveDelay, 500));
   }
   throw new Error('Cloudflare tunnel process did not remain running.');

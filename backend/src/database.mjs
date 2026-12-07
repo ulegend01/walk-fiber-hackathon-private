@@ -33,6 +33,7 @@ export function openDatabase(path) {
       slug TEXT NOT NULL UNIQUE,
       name TEXT NOT NULL,
       description TEXT NOT NULL,
+      visibility TEXT NOT NULL DEFAULT 'private' CHECK (visibility IN ('public','private')),
       owner_id TEXT NOT NULL,
       created_at TEXT NOT NULL,
       FOREIGN KEY (owner_id) REFERENCES users(id) ON DELETE CASCADE
@@ -143,6 +144,10 @@ export function openDatabase(path) {
     CREATE INDEX IF NOT EXISTS idx_claim_status ON reward_claims(status);
     CREATE INDEX IF NOT EXISTS idx_membership_user ON community_memberships(user_id);
   `);
+  const communityColumns = database.prepare('PRAGMA table_info(communities)').all().map(column => column.name);
+  if (!communityColumns.includes('visibility')) {
+    database.exec("ALTER TABLE communities ADD COLUMN visibility TEXT NOT NULL DEFAULT 'private' CHECK (visibility IN ('public','private'))");
+  }
   return database;
 }
 

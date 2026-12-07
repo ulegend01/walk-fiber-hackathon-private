@@ -1,86 +1,32 @@
 import { router } from 'expo-router';
 import { useState } from 'react';
-import { KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
+import { KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { authenticateSharedAccount, isSharedBackendConfigured } from '../src/api/client';
-import { colors, spacing } from '../src/theme';
+import { ActionButton } from '../src/components/ui';
+import { colors } from '../src/theme';
 
 export default function AuthRoute() {
-  const [mode, setMode] = useState<'register' | 'login'>('register');
-  const [email, setEmail] = useState('');
-  const [password, setPassword] = useState('');
-  const [displayName, setDisplayName] = useState('');
-  const [handle, setHandle] = useState('');
-  const [error, setError] = useState('');
-  const [busy, setBusy] = useState(false);
+  const [mode, setMode] = useState<'register' | 'login'>('register'); const [email, setEmail] = useState(''); const [password, setPassword] = useState(''); const [displayName, setDisplayName] = useState(''); const [handle, setHandle] = useState(''); const [error, setError] = useState(''); const [busy, setBusy] = useState(false);
   const configured = isSharedBackendConfigured();
-
   async function submit() {
-    setBusy(true);
-    setError('');
-    try {
-      await authenticateSharedAccount(mode, {
-        email,
-        password,
-        ...(mode === 'register' ? { displayName, handle } : {}),
-      });
-      router.replace('/(tabs)/profile');
-    } catch (caught) {
-      setError(caught instanceof Error ? caught.message : 'Could not authenticate.');
-    } finally {
-      setBusy(false);
-    }
+    try { setBusy(true); setError(''); await authenticateSharedAccount(mode, { email, password, ...(mode === 'register' ? { displayName, handle } : {}) }); router.replace('/(tabs)/profile'); }
+    catch (caught) { setError(caught instanceof Error ? caught.message : 'Could not sign in right now.'); }
+    finally { setBusy(false); }
   }
-
-  return (
-    <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={styles.screen}>
-      <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
-        <Text style={styles.logo}>walk.</Text>
-        <Text style={styles.eyebrow}>SHARED WALK</Text>
-        <Text style={styles.title}>{mode === 'register' ? 'Move together.' : 'Welcome back.'}</Text>
-        <Text style={styles.intro}>A shared account synchronises memberships, verified leaderboards, and funded reward claims. Your Health Connect records stay excluded until device attestation succeeds.</Text>
-
-        <View style={styles.toggle}>
-          {(['register', 'login'] as const).map(value => (
-            <TouchableOpacity key={value} onPress={() => setMode(value)} style={[styles.toggleButton, mode === value && styles.toggleActive]}>
-              <Text style={[styles.toggleText, mode === value && styles.toggleTextActive]}>{value === 'register' ? 'Create account' : 'Sign in'}</Text>
-            </TouchableOpacity>
-          ))}
-        </View>
-        {!configured ? <Text style={styles.notice}>This APK has no public Walk API URL yet. Private fitness features remain available; shared sign-in activates in builds configured with EXPO_PUBLIC_WALK_API_URL.</Text> : null}
-        {mode === 'register' ? <>
-          <TextInput autoCapitalize="words" onChangeText={setDisplayName} placeholder="Display name" placeholderTextColor={colors.muted} style={styles.input} value={displayName} />
-          <TextInput autoCapitalize="none" onChangeText={setHandle} placeholder="handle" placeholderTextColor={colors.muted} style={styles.input} value={handle} />
-        </> : null}
-        <TextInput autoCapitalize="none" keyboardType="email-address" onChangeText={setEmail} placeholder="Email" placeholderTextColor={colors.muted} style={styles.input} value={email} />
-        <TextInput onChangeText={setPassword} placeholder="Password (10+ characters)" placeholderTextColor={colors.muted} secureTextEntry style={styles.input} value={password} />
-        {error ? <Text style={styles.error}>{error}</Text> : null}
-        <TouchableOpacity disabled={busy || !configured} onPress={submit} style={[styles.button, (!configured || busy) && styles.disabled]}>
-          <Text style={styles.buttonText}>{busy ? 'Securing account…' : mode === 'register' ? 'Create shared account' : 'Sign in'}</Text>
-        </TouchableOpacity>
-        <TouchableOpacity onPress={() => router.back()}><Text style={styles.back}>Keep using Walk privately</Text></TouchableOpacity>
-      </ScrollView>
-    </KeyboardAvoidingView>
-  );
+  const valid = configured && email.includes('@') && password.length >= 10 && (mode === 'login' || (displayName.trim().length >= 2 && /^[a-z0-9_]{3,24}$/.test(handle.toLowerCase())));
+  return <SafeAreaView edges={['top']} style={styles.screen}><KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={styles.flex}><ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
+    <Text style={styles.logo}>walk.</Text><Text style={styles.eyebrow}>ACCOUNT, WHEN YOU WANT IT</Text><Text style={styles.title}>{mode === 'register' ? 'Move together.' : 'Welcome back.'}</Text><Text style={styles.intro}>An account syncs your profile and communities. Your step history stays on this phone; shared rewards require verified activity.</Text>
+    <View style={styles.toggle}>{(['register', 'login'] as const).map(value => <Pressable key={value} accessibilityRole="tab" accessibilityState={{ selected: mode === value }} onPress={() => { setMode(value); setError(''); }} style={[styles.toggleButton, mode === value && styles.toggleActive]}><Text style={[styles.toggleText, mode === value && styles.toggleTextActive]}>{value === 'register' ? 'Create account' : 'Sign in'}</Text></Pressable>)}</View>
+    {!configured ? <View style={styles.notice}><Text style={styles.noticeTitle}>Shared accounts aren’t available here</Text><Text style={styles.noticeBody}>You can still use Walk privately for daily activity, goals, and free challenges.</Text></View> : null}
+    {mode === 'register' ? <><TextInput accessibilityLabel="Your name" autoCapitalize="words" onChangeText={setDisplayName} placeholder="Your name" placeholderTextColor={colors.muted} style={styles.input} value={displayName}/><TextInput accessibilityLabel="Choose a handle" autoCapitalize="none" autoCorrect={false} onChangeText={setHandle} placeholder="Choose a handle" placeholderTextColor={colors.muted} style={styles.input} value={handle}/></> : null}
+    <TextInput accessibilityLabel="Email address" autoCapitalize="none" keyboardType="email-address" onChangeText={setEmail} placeholder="Email address" placeholderTextColor={colors.muted} style={styles.input} value={email}/><TextInput accessibilityLabel="Password" onChangeText={setPassword} placeholder="Password · 10 characters or more" placeholderTextColor={colors.muted} secureTextEntry style={styles.input} value={password}/>
+    <Text style={styles.privacy}>We use your email and password to keep your account secure. Wallets are optional, and aren’t needed for ordinary fitness features.</Text>
+    {error ? <Text accessibilityRole="alert" style={styles.error}>{error}</Text> : null}
+    <ActionButton busy={busy} disabled={!valid} label={mode === 'register' ? 'Create account' : 'Sign in'} onPress={submit}/>
+    <Pressable accessibilityRole="button" onPress={() => router.back()} style={styles.back}><Text style={styles.backText}>Keep using Walk privately</Text></Pressable>
+  </ScrollView></KeyboardAvoidingView></SafeAreaView>;
 }
 
-const styles = StyleSheet.create({
-  screen: { flex: 1, backgroundColor: colors.background },
-  content: { padding: spacing.lg, paddingBottom: 48, paddingTop: 64 },
-  logo: { color: colors.forest, fontSize: 34, fontWeight: '900', letterSpacing: -2, marginBottom: 42 },
-  eyebrow: { color: colors.moss, fontSize: 11, fontWeight: '800', letterSpacing: 2 },
-  title: { color: colors.forest, fontSize: 38, fontWeight: '900', letterSpacing: -1.2, marginTop: 8 },
-  intro: { color: colors.muted, fontSize: 15, lineHeight: 23, marginTop: 14 },
-  toggle: { backgroundColor: '#E4E9E1', borderRadius: 14, flexDirection: 'row', marginTop: 28, padding: 4 },
-  toggleButton: { alignItems: 'center', borderRadius: 11, flex: 1, padding: 11 },
-  toggleActive: { backgroundColor: colors.card },
-  toggleText: { color: colors.muted, fontWeight: '700' },
-  toggleTextActive: { color: colors.forest },
-  notice: { backgroundColor: '#FFF4CF', borderRadius: 12, color: '#745B13', fontSize: 12, lineHeight: 18, marginTop: 16, padding: 14 },
-  input: { backgroundColor: colors.card, borderColor: colors.border, borderRadius: 14, borderWidth: 1, color: colors.forest, fontSize: 16, marginTop: 14, minHeight: 54, paddingHorizontal: 16 },
-  error: { color: '#A13B2A', fontSize: 13, marginTop: 12 },
-  button: { alignItems: 'center', backgroundColor: colors.forest, borderRadius: 16, marginTop: 22, padding: 18 },
-  disabled: { opacity: 0.45 },
-  buttonText: { color: '#FFFFFF', fontSize: 15, fontWeight: '800' },
-  back: { color: colors.forest, fontWeight: '800', marginTop: 20, textAlign: 'center' },
-});
+const styles = StyleSheet.create({ screen: { backgroundColor: colors.background, flex: 1 }, flex: { flex: 1 }, content: { padding: 22, paddingTop: 14, paddingBottom: 38 }, logo: { color: colors.forest, fontSize: 30, fontWeight: '900', letterSpacing: -2, marginBottom: 34 }, eyebrow: { color: colors.moss, fontSize: 10, fontWeight: '900', letterSpacing: 1.6 }, title: { color: colors.ink, fontSize: 30, fontWeight: '900', letterSpacing: -0.9, marginTop: 6 }, intro: { color: colors.muted, fontSize: 14, lineHeight: 21, marginTop: 8 }, toggle: { backgroundColor: '#E4E9E1', borderRadius: 13, flexDirection: 'row', marginTop: 22, padding: 4 }, toggleButton: { alignItems: 'center', borderRadius: 10, flex: 1, justifyContent: 'center', minHeight: 41 }, toggleActive: { backgroundColor: '#FFFEFA' }, toggleText: { color: colors.muted, fontSize: 12, fontWeight: '700' }, toggleTextActive: { color: colors.forest, fontWeight: '900' }, notice: { backgroundColor: '#F5E7BD', borderRadius: 13, marginTop: 14, padding: 13 }, noticeTitle: { color: '#624C15', fontSize: 12, fontWeight: '900' }, noticeBody: { color: '#624C15', fontSize: 11, lineHeight: 17, marginTop: 3 }, input: { backgroundColor: '#FFFEFA', borderColor: colors.border, borderRadius: 13, borderWidth: 1, color: colors.ink, fontSize: 15, marginTop: 12, minHeight: 51, paddingHorizontal: 14 }, privacy: { color: colors.muted, fontSize: 11, lineHeight: 17, marginVertical: 16 }, error: { color: colors.danger, fontSize: 12, marginBottom: 10 }, back: { alignItems: 'center', justifyContent: 'center', marginTop: 9, minHeight: 44 }, backText: { color: colors.forest, fontSize: 12, fontWeight: '900' } });

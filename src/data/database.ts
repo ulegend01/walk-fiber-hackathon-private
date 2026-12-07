@@ -190,6 +190,15 @@ export async function upsertVerifiedActivity(
   });
 }
 
+export async function getVerifiedActivity(userId: string, fromDate: string, toDate: string) {
+  const database = await getDatabase();
+  return database.getAllAsync<{ local_date: string; steps: number; captured_at: string }>(
+    `SELECT local_date,steps,captured_at FROM verified_daily_activity
+     WHERE user_id=? AND local_date BETWEEN ? AND ? ORDER BY local_date DESC`,
+    userId, fromDate, toDate
+  );
+}
+
 export async function ensureStarterChallenge() {
   const database = await getDatabase();
   await database.runAsync(
@@ -311,4 +320,20 @@ export async function listUserCommunities(userId: string): Promise<LocalCommunit
     memberCount: row.member_count,
     createdAt: row.created_at,
   }));
+}
+
+export async function getLocalCommunity(communityId: string): Promise<LocalCommunity | null> {
+  const database = await getDatabase();
+  const row = await database.getFirstAsync<{ id: string; slug: string; name: string; description: string; visibility: 'public' | 'private'; owner_id: string; member_count: number; created_at: string }>(
+    'SELECT * FROM communities WHERE id=?', communityId
+  );
+  return row ? { id: row.id, slug: row.slug, name: row.name, description: row.description, visibility: row.visibility, ownerId: row.owner_id, memberCount: row.member_count, createdAt: row.created_at } : null;
+}
+
+export async function getLocalCommunityMembers(communityId: string) {
+  const database = await getDatabase();
+  return database.getAllAsync<{ id: string; display_name: string; handle: string; role: string }>(
+    `SELECT p.id,p.display_name,p.handle,m.role FROM community_memberships m
+     JOIN profiles p ON p.id=m.user_id WHERE m.community_id=? ORDER BY m.joined_at`, communityId
+  );
 }

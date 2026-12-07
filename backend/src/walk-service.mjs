@@ -61,11 +61,12 @@ export class WalkService {
   createCommunity(user, input) {
     const name = String(input.name ?? '').trim();
     if (name.length < 3 || name.length > 60) throw bad('Community name must be 3–60 characters.');
+    const visibility = input.visibility === 'public' ? 'public' : 'private';
     const communityId = id('com');
     const slug = `${slugify(name)}-${communityId.slice(-8)}`;
     transaction(this.db, () => {
-      this.db.prepare(`INSERT INTO communities (id,slug,name,description,owner_id,created_at)
-        VALUES (?,?,?,?,?,?)`).run(communityId, slug, name, String(input.description ?? '').trim().slice(0, 300), user.id, this.iso());
+      this.db.prepare(`INSERT INTO communities (id,slug,name,description,visibility,owner_id,created_at)
+        VALUES (?,?,?,?,?,?,?)`).run(communityId, slug, name, String(input.description ?? '').trim().slice(0, 300), visibility, user.id, this.iso());
       this.db.prepare(`INSERT INTO community_memberships (community_id,user_id,role,joined_at)
         VALUES (?,?,'owner',?)`).run(communityId, user.id, this.iso());
       this.audit(user.id, 'community.created', 'community', communityId, {});
@@ -78,6 +79,41 @@ export class WalkService {
       (SELECT COUNT(*) FROM community_memberships x WHERE x.community_id=c.id) member_count
       FROM communities c JOIN community_memberships m ON m.community_id=c.id
       WHERE m.user_id=? ORDER BY c.created_at DESC`).all(user.id);
+  }
+
+  discoverCommunities(user) {
+    return this.db.prepare(`SELECT c.id,c.slug,c.name,c.description,c.visibility,c.created_at,
+      (SELECT COUNT(*) FROM community_memberships x WHERE x.community_id=c.id) member_count,
+      EXISTS(SELECT 1 FROM community_memberships m WHERE m.community_id=c.id AND m.user_id=?) joined
+      FROM communities c WHERE c.visibility='public' ORDER BY c.created_at DESC LIMIT 100`).all(user.id);
+  }
+
+  communityDetail(user, communityId) {
+    const community = this.getCommunity(communityId);
+    if (community.visibility !== 'public' && !this.membership(communityId, user.id)) throw notFound('Community not found.');
+    const role = this.membership(communityId, user.id)?.role ?? null;
+    const end = this.iso().slice(0, 10);
+    const startDate = new Date(`${end}T00:00:00.000Z`);
+    startDate.setUTCDate(startDate.getUTCDate() - 6);
+    const start = startDate.toISOString().slice(0, 10);
+    const leaderboard = role ? this.leaderboard(user, communityId, start, end) : [];
+    return { ...community, role, joined: Boolean(role), leaderboard };
+  }
+
+  communityMembers(user, communityId) {
+    if (!this.membership(communityId, user.id)) throw forbidden('Community membership is required.');
+    return this.db.prepare(`SELECT u.id user_id,u.display_name,u.handle,m.role,m.joined_at
+      FROM community_memberships m JOIN users u ON u.id=m.user_id
+      WHERE m.community_id=? ORDER BY CASE m.role WHEN 'owner' THEN 0 WHEN 'moderator' THEN 1 ELSE 2 END,u.handle`).all(communityId);
+  }
+
+  joinPublicCommunity(user, communityId) {
+    const community = this.getCommunity(communityId);
+    if (community.visibility !== 'public') throw notFound('Community not found.');
+    this.db.prepare(`INSERT OR IGNORE INTO community_memberships (community_id,user_id,role,joined_at)
+      VALUES (?,?,'member',?)`).run(communityId, user.id, this.iso());
+    this.audit(user.id, 'community.public_joined', 'community', communityId, {});
+    return this.communityDetail(user, communityId);
   }
 
   createInvitation(user, communityId, input = {}) {
@@ -121,7 +157,7 @@ export class WalkService {
       localDate: String(day.localDate),
       steps: clampInteger(day.steps, 0, 200000, 'steps'),
     }));
-    if (days.some(day => !DAY.test(day.localDate))) throw bad('Activity dates must use YYYY-MM-DD.');
+    if (days.some(day => !isValidDay(day.localDate))) throw bad('Activity dates must be valid calendar days in YYYY-MM-DD format.');
     const nonceRow = this.db.prepare(`SELECT * FROM activity_nonces WHERE nonce_hash=? AND user_id=?
       AND expires_at>? AND consumed_at IS NULL`).get(sha256(String(input.nonce ?? '')), user.id, this.iso());
     if (!nonceRow) throw bad('Activity nonce is invalid, expired, or already used.');
@@ -149,8 +185,8 @@ export class WalkService {
 
   leaderboard(user, communityId, from, to) {
     if (!this.membership(communityId, user.id)) throw forbidden('Community membership is required.');
-    const start = DAY.test(from ?? '') ? from : '0000-01-01';
-    const end = DAY.test(to ?? '') ? to : '9999-12-31';
+    const start = isValidDay(from ?? '') ? from : '0000-01-01';
+    const end = isValidDay(to ?? '') ? to : '9999-12-31';
     return this.db.prepare(`SELECT u.id user_id,u.display_name,u.handle,
       COALESCE(SUM(a.steps),0) steps,COUNT(a.local_date) active_days
       FROM community_memberships m JOIN users u ON u.id=m.user_id
@@ -164,7 +200,7 @@ export class WalkService {
     const budget = positiveAmount(input.budgetShannons, 'budgetShannons');
     const reward = positiveAmount(input.rewardPerUser, 'rewardPerUser');
     if (reward > budget) throw bad('Per-user reward cannot exceed the challenge budget.');
-    if (!DAY.test(input.startsOn) || !DAY.test(input.endsOn) || input.startsOn > input.endsOn) throw bad('Challenge dates are invalid.');
+    if (!isValidDay(input.startsOn) || !isValidDay(input.endsOn) || input.startsOn > input.endsOn) throw bad('Challenge dates are invalid.');
     if (input.communityId && !this.membership(input.communityId, user.id)) throw forbidden('Sponsor must belong to the selected community.');
     const challengeId = id('chl');
     const invoiceResult = await this.fiber.createFundingInvoice({ amountShannons: budget.toString(), description: `Walk sponsor budget ${challengeId}` });
@@ -194,15 +230,48 @@ export class WalkService {
   }
 
   listChallenges(user) {
-    return this.db.prepare(`SELECT c.*,u.display_name sponsor_name,
-      (SELECT COUNT(*) FROM challenge_participations p WHERE p.challenge_id=c.id) participant_count,
-      EXISTS(SELECT 1 FROM challenge_participations p WHERE p.challenge_id=c.id AND p.user_id=?) joined,
-      EXISTS(SELECT 1 FROM reward_claims r WHERE r.challenge_id=c.id AND r.user_id=?) claimed
-      FROM sponsored_challenges c JOIN users u ON u.id=c.sponsor_id ORDER BY c.created_at DESC`).all(user.id, user.id);
+    const rows = this.db.prepare(`SELECT c.id FROM sponsored_challenges c
+      WHERE c.sponsor_id=? OR ?='admin' OR (c.funding_status='confirmed' AND
+        (c.community_id IS NULL OR EXISTS(SELECT 1 FROM community_memberships m WHERE m.community_id=c.community_id AND m.user_id=?)))
+      ORDER BY c.created_at DESC`).all(user.id, user.role, user.id);
+    return rows.map(row => this.challengeDetail(user, row.id));
+  }
+
+  challengeDetail(user, challengeId) {
+    const challenge = this.getChallenge(challengeId);
+    const joined = Boolean(this.db.prepare('SELECT 1 FROM challenge_participations WHERE challenge_id=? AND user_id=?').get(challengeId, user.id));
+    if (challenge.funding_status !== 'confirmed' && challenge.sponsor_id !== user.id && user.role !== 'admin') throw notFound('Challenge not found.');
+    this.assertChallengeAccess(user, challenge);
+    const participantCount = Number(this.db.prepare('SELECT COUNT(*) count FROM challenge_participations WHERE challenge_id=?').get(challengeId).count);
+    const claimed = Boolean(this.db.prepare('SELECT 1 FROM reward_claims WHERE challenge_id=? AND user_id=?').get(challengeId, user.id));
+    const today = this.iso().slice(0, 10);
+    const phase = challenge.funding_status !== 'confirmed' ? 'funding'
+      : challenge.status === 'cancelled' ? 'cancelled'
+      : challenge.status === 'completed' || challenge.ends_on < today ? 'completed'
+      : challenge.starts_on > today ? 'upcoming' : 'active';
+    const verifiedSteps = joined ? Number(this.db.prepare(`SELECT COALESCE(SUM(steps),0) total FROM verified_activity
+      WHERE user_id=? AND local_date BETWEEN ? AND ? AND source='health-connect'`).get(user.id, challenge.starts_on, challenge.ends_on).total) : 0;
+    const detail = {
+      id: challenge.id, title: challenge.title, description: challenge.description,
+      target_steps: challenge.target_steps, starts_on: challenge.starts_on, ends_on: challenge.ends_on,
+      reward_per_user: challenge.reward_per_user,
+      budget_shannons: challenge.budget_shannons,
+      reserved_shannons: challenge.reserved_shannons,
+      paid_shannons: challenge.paid_shannons,
+      funding_status: challenge.funding_status, status: challenge.status, phase,
+      sponsor_name: this.db.prepare('SELECT display_name FROM users WHERE id=?').get(challenge.sponsor_id).display_name,
+      participant_count: participantCount, joined: Number(joined), claimed: Number(claimed),
+      verified_steps: verifiedSteps,
+      funded: challenge.funding_status === 'confirmed',
+      can_manage_funding: challenge.sponsor_id === user.id || user.role === 'admin',
+      ...(challenge.sponsor_id === user.id ? { funding_invoice: challenge.funding_invoice, funding_payment_hash: challenge.funding_payment_hash } : {}),
+    };
+    return detail;
   }
 
   rewardEligibility(user, challengeId) {
     const challenge = this.getChallenge(challengeId);
+    this.assertChallengeAccess(user, challenge);
     const joined = Boolean(this.db.prepare('SELECT 1 FROM challenge_participations WHERE challenge_id=? AND user_id=?').get(challengeId, user.id));
     const verifiedSteps = Number(this.db.prepare(`SELECT COALESCE(SUM(steps),0) total FROM verified_activity WHERE user_id=? AND local_date BETWEEN ? AND ? AND source='health-connect'`).get(user.id, challenge.starts_on, challenge.ends_on).total);
     const existingClaim = this.db.prepare('SELECT status FROM reward_claims WHERE challenge_id=? AND user_id=?').get(challengeId, user.id);
@@ -210,9 +279,28 @@ export class WalkService {
     return { challengeId, eligible: funded && joined && verifiedSteps >= challenge.target_steps && !existingClaim, funded, joined, verifiedSteps, targetSteps: challenge.target_steps, claimStatus: existingClaim?.status ?? null, reason: !funded ? 'Challenge funding is not confirmed.' : !joined ? 'Join the challenge first.' : verifiedSteps < challenge.target_steps ? 'More verified steps are needed.' : existingClaim ? 'A claim already exists.' : null };
   }
 
+  challengeParticipants(user, challengeId) {
+    const challenge = this.getChallenge(challengeId);
+    if (challenge.funding_status !== 'confirmed' && challenge.sponsor_id !== user.id && user.role !== 'admin') throw notFound('Challenge not found.');
+    this.assertChallengeAccess(user, challenge);
+    if (!this.db.prepare('SELECT 1 FROM challenge_participations WHERE challenge_id=? AND user_id=?').get(challengeId, user.id)
+      && challenge.sponsor_id !== user.id && user.role !== 'admin') throw forbidden('Join this challenge to see its participants.');
+    return this.db.prepare(`SELECT u.display_name,u.handle,p.joined_at,
+      COALESCE((SELECT SUM(a.steps) FROM verified_activity a WHERE a.user_id=p.user_id
+        AND a.local_date BETWEEN ? AND ? AND a.source='health-connect'),0) verified_steps
+      FROM challenge_participations p JOIN users u ON u.id=p.user_id
+      WHERE p.challenge_id=? ORDER BY verified_steps DESC,p.joined_at ASC,u.handle ASC`)
+      .all(challenge.starts_on, challenge.ends_on, challengeId)
+      .map((row, index) => ({ ...row, rank: index + 1 }));
+  }
+
   joinChallenge(user, challengeId) {
     const challenge = this.getChallenge(challengeId);
+    this.assertChallengeAccess(user, challenge);
+    if (challenge.sponsor_id === user.id) throw forbidden('Sponsors cannot claim rewards from their own challenge.');
     if (challenge.status !== 'active' || challenge.funding_status !== 'confirmed') throw bad('Challenge is not funded and active.');
+    const today = this.iso().slice(0, 10);
+    if (challenge.starts_on > today || challenge.ends_on < today) throw bad('Challenge is outside its participation dates.');
     this.db.prepare(`INSERT OR IGNORE INTO challenge_participations (challenge_id,user_id,joined_at)
       VALUES (?,?,?)`).run(challengeId, user.id, this.iso());
     return { joined: true, challengeId };
@@ -320,6 +408,12 @@ export class WalkService {
     return this.db.prepare('SELECT * FROM community_memberships WHERE community_id=? AND user_id=?').get(communityId, userId);
   }
 
+  assertChallengeAccess(user, challenge) {
+    if (challenge.community_id && !this.membership(challenge.community_id, user.id) && challenge.sponsor_id !== user.id && user.role !== 'admin') {
+      throw notFound('Challenge not found.');
+    }
+  }
+
   audit(actorId, action, entityType, entityId, detail) {
     this.db.prepare(`INSERT INTO audit_events (id,actor_id,action,entity_type,entity_id,detail_json,created_at)
       VALUES (?,?,?,?,?,?,?)`).run(id('evt'), actorId, action, entityType, entityId, JSON.stringify(detail), this.iso());
@@ -346,6 +440,11 @@ function clampInteger(value, min, max, name) {
   return Number(value);
 }
 function slugify(value) { return value.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 40) || 'community'; }
+function isValidDay(value) {
+  if (!DAY.test(String(value))) return false;
+  const date = new Date(`${value}T00:00:00.000Z`);
+  return Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === value;
+}
 function httpError(status, message) { const error = new Error(message); error.status = status; return error; }
 const bad = message => httpError(400, message);
 const unauthorized = message => httpError(401, message);

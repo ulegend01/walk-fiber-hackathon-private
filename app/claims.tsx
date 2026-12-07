@@ -1,74 +1,65 @@
 import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
-import { Footprints } from 'lucide-react-native';
+import { CheckCircle2, Footprints } from 'lucide-react-native';
 import { useCallback, useState } from 'react';
-import { ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
+import { Pressable, RefreshControl, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { apiRequest } from '../src/api/client';
-import { ActionButton, PageHeader, SectionTitle, StatePanel, StatusPill } from '../src/components/ui';
-import { colors, spacing } from '../src/theme';
+import { ActionButton, SectionTitle, StatePanel, StatusPill } from '../src/components/ui';
+import { colors } from '../src/theme';
 
-type Claim = { id: string; challenge_id: string; amount_shannons: string; status: string; fiber_payment_hash: string | null; failure_reason: string | null };
+type Claim = { id: string; challenge_id: string; amount_shannons: string; status: 'queued' | 'paying' | 'paid' | 'failed'; fiber_payment_hash: string | null; failure_reason: string | null; created_at: string; paid_at: string | null };
 type Eligibility = { eligible: boolean; funded: boolean; joined: boolean; verifiedSteps: number; targetSteps: number; claimStatus: string | null; reason: string | null };
+type Challenge = { id: string; title: string; target_steps: number; reward_per_user: string; starts_on: string; ends_on: string };
 
 export default function ClaimsRoute() {
   const params = useLocalSearchParams<{ challengeId?: string; title?: string }>();
-  const [invoice, setInvoice] = useState('');
-  const [claims, setClaims] = useState<Claim[]>([]);
-  const [message, setMessage] = useState('');
-  const [eligibility, setEligibility] = useState<Eligibility | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [busy, setBusy] = useState(false);
+  const challengeId = params.challengeId;
+  const [invoice, setInvoice] = useState(''); const [claims, setClaims] = useState<Claim[]>([]); const [message, setMessage] = useState(''); const [eligibility, setEligibility] = useState<Eligibility | null>(null); const [challenge, setChallenge] = useState<Challenge | null>(null); const [loading, setLoading] = useState(true); const [busy, setBusy] = useState(false);
 
-  const refresh = useCallback(() => {
-    setLoading(true);
-    void Promise.all([apiRequest<{ claims: Claim[] }>('/v1/claims'), params.challengeId ? apiRequest<Eligibility>(`/v1/challenges/${params.challengeId}/eligibility`) : Promise.resolve(null)])
-      .then(([result, state]) => { setClaims(result.claims); setEligibility(state); })
-      .catch(caught => setMessage(caught instanceof Error ? caught.message : 'Could not load claims.'))
-      .finally(() => setLoading(false));
-  }, [params.challengeId]);
-  useFocusEffect(refresh);
-
-  async function claim() {
-    if (!params.challengeId) return;
+  const refresh = useCallback(async () => {
+    setLoading(true); setMessage('');
     try {
-      setBusy(true);
-      setMessage('');
-      await apiRequest(`/v1/challenges/${params.challengeId}/claim`, { method: 'POST', body: JSON.stringify({ payoutInvoice: invoice.trim() }) });
-      setInvoice('');
-      setMessage('Claim reserved. The payout worker will verify and settle it through Fiber.');
-      refresh();
-    } catch (caught) {
-      setMessage(caught instanceof Error ? caught.message : 'Claim could not be created.');
-    } finally { setBusy(false); }
+      const results = await Promise.all([
+        apiRequest<{ claims: Claim[] }>('/v1/claims'),
+        challengeId ? apiRequest<Eligibility>(`/v1/challenges/${challengeId}/eligibility`) : Promise.resolve(null),
+        challengeId ? apiRequest<{ challenge: Challenge }>(`/v1/challenges/${challengeId}`) : Promise.resolve(null),
+      ]);
+      setClaims(results[0].claims); setEligibility(results[1]); setChallenge(results[2]?.challenge ?? null);
+    } catch (caught) { setMessage(caught instanceof Error ? caught.message : 'Reward status could not be loaded.'); }
+    finally { setLoading(false); }
+  }, [challengeId]);
+  useFocusEffect(useCallback(() => { void refresh(); }, [refresh]));
+
+  async function submitClaim() {
+    if (!challengeId || !invoice.trim() || !eligibility?.eligible) return;
+    try { setBusy(true); setMessage(''); await apiRequest(`/v1/challenges/${challengeId}/claim`, { method: 'POST', body: JSON.stringify({ payoutInvoice: invoice.trim() }) }); setInvoice(''); setMessage('Claim received. Walk is checking it against the confirmed reward pool.'); await refresh(); }
+    catch (caught) { setMessage(caught instanceof Error ? caught.message : 'This reward could not be claimed. Check the invoice and try again.'); }
+    finally { setBusy(false); }
   }
 
-  return <ScrollView style={styles.screen} contentContainerStyle={styles.content}>
-    <TouchableOpacity onPress={() => router.back()}><Text style={styles.back}>← Challenges</Text></TouchableOpacity>
-    <PageHeader eyebrow="REWARD" title="Your progress, verified." intro={params.title ? params.title : 'See eligible rewards and settlement receipts.'} />
-    {eligibility ? <View style={styles.progressCard}><View style={styles.progressTop}><Footprints color={colors.lime} size={22}/><StatusPill label={eligibility.eligible ? 'READY TO CLAIM' : eligibility.claimStatus ? eligibility.claimStatus.toUpperCase() : 'IN PROGRESS'} tone={eligibility.eligible ? 'success' : 'neutral'} /></View><Text style={styles.progressValue}>{eligibility.verifiedSteps.toLocaleString()} <Text style={styles.progressUnit}>/ {eligibility.targetSteps.toLocaleString()} steps</Text></Text><View style={styles.track}><View style={[styles.fill, { width: `${Math.min(eligibility.verifiedSteps / eligibility.targetSteps, 1) * 100}%` }]} /></View>{eligibility.reason ? <Text style={styles.progressReason}>{eligibility.reason}</Text> : null}</View> : null}
-    {params.challengeId && eligibility?.eligible ? <View style={styles.claimCard}>
-      <Text style={styles.cardTitle}>Where should we send it?</Text>
-      <Text style={styles.body}>Paste an invoice for the exact reward amount. Walk checks it before reserving funds, then records the payment receipt here.</Text>
-      <TextInput autoCapitalize="none" multiline onChangeText={setInvoice} placeholder="fibt…" placeholderTextColor={colors.muted} style={styles.invoiceInput} value={invoice} />
-      <ActionButton busy={busy} disabled={!invoice.trim()} label="Claim reward" onPress={claim} />
+  const percentage = eligibility ? Math.min(eligibility.verifiedSteps / Math.max(eligibility.targetSteps, 1), 1) * 100 : 0;
+  const existingClaim = challengeId ? claims.find(item => item.challenge_id === challengeId) : undefined;
+  return <SafeAreaView edges={['top']} style={styles.screen}><ScrollView contentContainerStyle={styles.content} refreshControl={<RefreshControl refreshing={loading} onRefresh={() => void refresh()} tintColor={colors.forest} colors={[colors.forest]} />}>
+    <Pressable accessibilityRole="button" onPress={() => router.back()} style={styles.back}><Text style={styles.backText}>‹  Challenge</Text></Pressable>
+    <Text style={styles.eyebrow}>REWARDS</Text><Text style={styles.title}>{challengeId ? 'Your reward' : 'Reward history'}</Text>
+    {challengeId ? <Text style={styles.intro}>{challenge?.title ?? params.title ?? 'Checking this challenge’s verified progress.'}</Text> : <Text style={styles.intro}>See claim updates and confirmed payment receipts.</Text>}
+
+    {challengeId && eligibility ? <View style={styles.progressCard}><View style={styles.progressTop}><View style={styles.progressIcon}><Footprints color={colors.forest} size={17}/></View><StatusPill label={existingClaim ? humanStatus(existingClaim.status).toUpperCase() : eligibility.eligible ? 'READY TO CLAIM' : eligibility.joined ? 'IN PROGRESS' : 'NOT JOINED'} tone={existingClaim?.status === 'paid' ? 'success' : eligibility.eligible ? 'success' : 'neutral'}/></View>
+      <Text style={styles.progressValue}>{eligibility.verifiedSteps.toLocaleString()} <Text style={styles.progressUnit}>/ {eligibility.targetSteps.toLocaleString()}</Text></Text><View style={styles.track}><View style={[styles.fill, { width: `${percentage}%` }]}/></View>
+      <Text style={styles.reason}>{eligibility.reason || 'You have met the activity requirement with verified Health Connect steps.'}</Text>
     </View> : null}
-    {message ? <Text style={styles.message}>{message}</Text> : null}
-    <SectionTitle>Receipts</SectionTitle>
-    {loading ? <StatePanel title="Checking your rewards" body="Verifying participation and confirmed activity…" /> : claims.length === 0 ? <StatePanel title="Nothing claimed yet" body="When you finish an eligible challenge, your claim and payment receipt will appear here." /> : claims.map(item => <View key={item.id} style={styles.historyCard}>
-      <View style={styles.historyTop}><StatusPill label={item.status.toUpperCase()} tone={item.status === 'paid' ? 'success' : item.status === 'failed' ? 'danger' : 'warning'} /><Text style={styles.amount}>{(Number(item.amount_shannons) / 100000000).toLocaleString()} CKB</Text></View>
-      <Text style={styles.hash}>{item.fiber_payment_hash ?? 'Payment not settled yet'}</Text>
-      {item.failure_reason ? <Text style={styles.failure}>{item.failure_reason}</Text> : null}
-    </View>)}
-  </ScrollView>;
+
+    {challengeId && eligibility?.eligible && !existingClaim ? <View style={styles.claimCard}><Text style={styles.cardTitle}>Where should Walk send it?</Text><Text style={styles.body}>Enter an invoice for exactly {formatCkb(challenge?.reward_per_user ?? '0')} CKB. Walk checks its amount and the available sponsor budget before reserving the claim.</Text><TextInput accessibilityLabel="Reward payout invoice" autoCapitalize="none" autoCorrect={false} multiline onChangeText={setInvoice} placeholder="Paste your CKB testnet invoice" placeholderTextColor={colors.muted} style={styles.invoiceInput} value={invoice}/><ActionButton busy={busy} disabled={!invoice.trim()} label="Claim reward" onPress={submitClaim}/><Text style={styles.testnet}>This hackathon demonstration pays on CKB testnet.</Text></View> : null}
+    {challengeId && existingClaim ? <View style={styles.receiptBanner}><CheckCircle2 color={colors.forest} size={18}/><Text style={styles.receiptText}>{humanStatus(existingClaim.status)} · {formatCkb(existingClaim.amount_shannons)} CKB</Text></View> : null}
+    {message ? <Text accessibilityRole="alert" style={styles.message}>{message}</Text> : null}
+    <SectionTitle>Recent claims</SectionTitle>
+    {loading && claims.length === 0 ? <StatePanel title="Checking reward status" body="Loading your claims and payment receipts…" /> : claims.length === 0 ? <StatePanel title="Nothing claimed yet" body="When you finish an eligible sponsored challenge, the claim and any settled receipt appear here." /> : claims.map(claim => <View key={claim.id} style={styles.historyCard}><View style={styles.historyTop}><StatusPill label={humanStatus(claim.status).toUpperCase()} tone={claim.status === 'paid' ? 'success' : claim.status === 'failed' ? 'danger' : 'warning'}/><Text style={styles.amount}>{formatCkb(claim.amount_shannons)} CKB</Text></View><Text style={styles.date}>{claim.paid_at ? `Paid ${formatDate(claim.paid_at)}` : `Requested ${formatDate(claim.created_at)}`}</Text>{claim.fiber_payment_hash ? <Text selectable style={styles.hash}>Receipt · {claim.fiber_payment_hash}</Text> : null}{claim.failure_reason ? <Text style={styles.failure}>{claim.failure_reason}</Text> : null}</View>)}
+    {message && !challengeId ? <ActionButton label="Try again" onPress={refresh} tone="light"/> : null}
+  </ScrollView></SafeAreaView>;
 }
 
-const styles = StyleSheet.create({
-  screen: { flex: 1, backgroundColor: colors.background }, content: { padding: spacing.lg, paddingBottom: 60, paddingTop: 56 }, back: { color: colors.forest, fontSize: 14, fontWeight: '800', marginBottom: 34 },
-  progressCard: { backgroundColor: colors.forest, borderRadius: 26, marginTop: 26, padding: 22 }, progressTop: { alignItems: 'center', flexDirection: 'row', justifyContent: 'space-between' }, progressValue: { color: '#FFFFFF', fontSize: 30, fontWeight: '900', marginTop: 20 }, progressUnit: { color: '#BFD0C8', fontSize: 14, fontWeight: '700' }, progressReason: { color: '#D1DED8', fontSize: 12, lineHeight: 18, marginTop: 12 }, track: { backgroundColor: '#315A4B', borderRadius: 8, height: 8, marginTop: 14, overflow: 'hidden' }, fill: { backgroundColor: colors.lime, borderRadius: 8, height: 8 },
-  claimCard: { backgroundColor: colors.card, borderRadius: 22, marginTop: 26, padding: 22 }, cardTitle: { color: colors.forest, fontSize: 20, fontWeight: '900' }, body: { color: colors.muted, fontSize: 14, lineHeight: 21, marginTop: 8 },
-  invoiceInput: { backgroundColor: colors.background, borderColor: colors.border, borderRadius: 13, borderWidth: 1, color: colors.forest, marginTop: 16, minHeight: 90, padding: 14, textAlignVertical: 'top' },
-  button: { alignItems: 'center', backgroundColor: colors.forest, borderRadius: 13, marginTop: 14, padding: 15 }, buttonText: { color: '#FFFFFF', fontWeight: '800', textAlign: 'center' }, disabled: { opacity: 0.45 },
-  message: { color: colors.forest, fontSize: 13, lineHeight: 19, marginTop: 16 }, section: { color: colors.forest, fontSize: 19, fontWeight: '800', marginBottom: 12, marginTop: 28 },
-  empty: { backgroundColor: colors.card, borderRadius: 16, padding: 18 }, historyCard: { backgroundColor: colors.card, borderRadius: 16, marginBottom: 10, padding: 18 }, historyTop: { flexDirection: 'row', justifyContent: 'space-between' },
-  status: { color: colors.moss, fontSize: 10, fontWeight: '900', letterSpacing: 1.2 }, amount: { color: colors.forest, fontSize: 15, fontWeight: '900' }, hash: { color: colors.muted, fontSize: 10, marginTop: 12 }, failure: { color: '#A13B2A', fontSize: 12, marginTop: 8 },
-});
+function humanStatus(status: Claim['status']) { return status === 'queued' ? 'Claim received' : status === 'paying' ? 'Reward sending' : status === 'paid' ? 'Reward paid' : 'Needs attention'; }
+function formatCkb(value: string) { return (Number(value) / 100_000_000).toLocaleString(undefined, { maximumFractionDigits: 8 }); }
+function formatDate(value: string) { const date = new Date(value); return date.toLocaleDateString(undefined, { month: 'short', day: 'numeric' }); }
+const styles = StyleSheet.create({ screen: { backgroundColor: colors.background, flex: 1 }, content: { paddingHorizontal: 22, paddingTop: 12, paddingBottom: 35 }, back: { alignSelf: 'flex-start', justifyContent: 'center', minHeight: 42, paddingRight: 10 }, backText: { color: colors.forest, fontSize: 13, fontWeight: '800' }, eyebrow: { color: colors.moss, fontSize: 10, fontWeight: '900', letterSpacing: 1.7, marginTop: 16 }, title: { color: colors.ink, fontSize: 29, fontWeight: '900', letterSpacing: -0.8, marginTop: 5 }, intro: { color: colors.muted, fontSize: 13, lineHeight: 19, marginTop: 6, marginBottom: 17 }, progressCard: { backgroundColor: colors.forest, borderRadius: 19, padding: 18 }, progressTop: { alignItems: 'center', flexDirection: 'row', justifyContent: 'space-between' }, progressIcon: { alignItems: 'center', backgroundColor: colors.lime, borderRadius: 11, height: 32, justifyContent: 'center', width: 32 }, progressValue: { color: '#FFFFFF', fontSize: 27, fontWeight: '900', marginTop: 14 }, progressUnit: { color: '#D6E0DA', fontSize: 13, fontWeight: '700' }, track: { backgroundColor: '#345B4C', borderRadius: 6, height: 7, marginTop: 11, overflow: 'hidden' }, fill: { backgroundColor: colors.lime, borderRadius: 6, height: 7 }, reason: { color: '#D6E0DA', fontSize: 11, lineHeight: 17, marginTop: 10 }, claimCard: { backgroundColor: '#FFFEFA', borderColor: colors.border, borderRadius: 17, borderWidth: 1, marginTop: 13, padding: 16 }, cardTitle: { color: colors.ink, fontSize: 15, fontWeight: '900' }, body: { color: colors.muted, fontSize: 12, lineHeight: 18, marginTop: 6 }, invoiceInput: { backgroundColor: colors.background, borderColor: colors.border, borderRadius: 12, borderWidth: 1, color: colors.ink, fontSize: 12, marginTop: 13, minHeight: 82, padding: 12, textAlignVertical: 'top' }, testnet: { color: colors.muted, fontSize: 10, marginTop: 8, textAlign: 'center' }, receiptBanner: { alignItems: 'center', backgroundColor: '#E8F0D6', borderRadius: 14, flexDirection: 'row', gap: 8, marginTop: 12, padding: 13 }, receiptText: { color: colors.forest, fontSize: 12, fontWeight: '900' }, message: { color: colors.forest, fontSize: 12, lineHeight: 18, marginTop: 12 }, historyCard: { backgroundColor: '#FFFEFA', borderColor: colors.border, borderRadius: 15, borderWidth: 1, marginBottom: 8, padding: 14 }, historyTop: { alignItems: 'center', flexDirection: 'row', justifyContent: 'space-between' }, amount: { color: colors.forest, fontSize: 14, fontWeight: '900' }, date: { color: colors.muted, fontSize: 10, marginTop: 7 }, hash: { color: colors.forestSoft, fontSize: 9, lineHeight: 15, marginTop: 8 }, failure: { color: colors.danger, fontSize: 11, lineHeight: 16, marginTop: 7 } });

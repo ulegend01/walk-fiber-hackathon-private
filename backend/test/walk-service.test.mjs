@@ -54,6 +54,8 @@ test('secure shared challenge and payout lifecycle', async () => {
   const admin = service.authenticate(adminSession.token);
 
   const community = service.createCommunity(sponsor, { name: 'Morning Miles', description: 'Verified walkers' });
+  assert.equal(community.visibility, 'private');
+  assert.deepEqual(service.discoverCommunities(walker), []);
   const invite = service.createInvitation(sponsor, community.id, { maxUses: 2 });
   service.acceptInvitation(walker, invite.token);
   service.acceptInvitation(second, invite.token);
@@ -66,6 +68,13 @@ test('secure shared challenge and payout lifecycle', async () => {
   assert.deepEqual(board.map(entry => entry.rank), [1, 2, 3]);
   assert.equal(board.filter(entry => entry.steps === 12000).length, 2);
   assert.equal(service.listCommunities(second)[0].member_count, 3);
+  assert.equal(service.communityMembers(walker, community.id).length, 3);
+  assert.throws(() => service.communityMembers(admin, community.id), /membership/i);
+  const publicCircle = service.createCommunity(sponsor, { name: 'Open Morning Walkers', visibility: 'public' });
+  assert.equal(service.discoverCommunities(walker).some(item => item.id === publicCircle.id), true);
+  assert.throws(() => service.communityMembers(walker, publicCircle.id), /membership/i);
+  assert.equal(service.joinPublicCommunity(walker, publicCircle.id).joined, true);
+  assert.equal(service.communityMembers(walker, publicCircle.id).length, 2);
 
   const replayNonce = service.issueActivityNonce(walker).nonce;
   await service.syncActivity(walker, { nonce: replayNonce, source: 'health-connect', days: [{ localDate: '2026-12-05', steps: 1 }] }, 'valid-attestation');
@@ -81,6 +90,13 @@ test('secure shared challenge and payout lifecycle', async () => {
   assert.equal(challenge.funding_status, 'pending');
   challenge = await service.verifyChallengeFunding(sponsor, challenge.id);
   assert.equal(challenge.funding_status, 'confirmed');
+  const walkerChallengeDetails = service.challengeDetail(walker, challenge.id);
+  assert.equal(walkerChallengeDetails.phase, 'active');
+  assert.equal(walkerChallengeDetails.participant_count, 0);
+  assert.equal('funding_invoice' in walkerChallengeDetails, false);
+  assert.equal('funding_payment_hash' in walkerChallengeDetails, false);
+  const sponsorChallenge = service.challengeDetail(sponsor, challenge.id);
+  assert.equal(sponsorChallenge.funding_invoice, 'funding-invoice');
   service.joinChallenge(walker, challenge.id);
   service.joinChallenge(second, challenge.id);
   const walkerChallenge = service.listChallenges(walker).find(item => item.id === challenge.id);

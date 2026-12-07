@@ -1,128 +1,84 @@
 import { Link, useFocusEffect } from 'expo-router';
-import { LinearGradient } from 'expo-linear-gradient';
-import { Sparkles, Users } from 'lucide-react-native';
+import { Award, ChevronRight, Users } from 'lucide-react-native';
 import { useCallback, useState } from 'react';
-import { ActivityIndicator, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { apiRequest, getSharedUser, type SharedUser } from '../../src/api/client';
 import { ActionButton, PageHeader, SectionTitle, StatePanel, StatusPill } from '../../src/components/ui';
-import { joinLocalChallenge, listLocalChallenges, type LocalChallenge } from '../../src/data/database';
-import { colors, spacing } from '../../src/theme';
+import { listLocalChallenges, type LocalChallenge } from '../../src/data/database';
+import { colors } from '../../src/theme';
 
+type Phase = 'active' | 'upcoming' | 'completed' | 'funding' | 'cancelled';
 type SponsoredChallenge = {
-  id: string;
-  title: string;
-  description: string;
-  target_steps: number;
-  reward_per_user: string;
-  budget_shannons: string;
-  paid_shannons: string;
-  funding_status: 'pending' | 'confirmed' | 'failed';
-  status: 'draft' | 'active' | 'completed' | 'cancelled';
-  sponsor_name: string;
-  participant_count: number;
-  sponsor_id: string;
-  joined: number;
-  claimed: number;
+  id: string; title: string; description: string; target_steps: number; reward_per_user: string;
+  budget_shannons: string; paid_shannons: string; funding_status: 'pending' | 'confirmed' | 'failed';
+  status: 'draft' | 'active' | 'completed' | 'cancelled'; phase: Phase; sponsor_name: string;
+  participant_count: number; joined: number; claimed: number; can_manage_funding?: boolean;
+  starts_on: string; ends_on: string; verified_steps: number;
 };
+type Filter = 'active' | 'upcoming' | 'completed';
 
 export default function ChallengesRoute() {
-  const [challenges, setChallenges] = useState<LocalChallenge[]>([]);
+  const [freeChallenges, setFreeChallenges] = useState<LocalChallenge[]>([]);
   const [sponsored, setSponsored] = useState<SponsoredChallenge[]>([]);
   const [account, setAccount] = useState<SharedUser | null>(null);
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(true);
-  const [busyId, setBusyId] = useState<string | null>(null);
+  const [filter, setFilter] = useState<Filter>('active');
 
-  const refresh = useCallback(() => {
-    setLoading(true);
-    setError('');
-    void listLocalChallenges().then(setChallenges);
-    void (async () => {
-      const shared = await getSharedUser();
-      setAccount(shared);
-      if (!shared) { setSponsored([]); setLoading(false); return; }
-      try {
+  const refresh = useCallback(async () => {
+    setLoading(true); setError('');
+    try {
+      const [local, user] = await Promise.all([listLocalChallenges(), getSharedUser()]);
+      setFreeChallenges(local); setAccount(user);
+      if (user) {
         const result = await apiRequest<{ challenges: SponsoredChallenge[] }>('/v1/challenges');
         setSponsored(result.challenges);
-      } catch (caught) {
-        setError(caught instanceof Error ? caught.message : 'Could not load sponsored challenges.');
-      } finally { setLoading(false); }
-    })();
-  }, []);
-  useFocusEffect(refresh);
-
-  async function joinFree(id: string) {
-    await joinLocalChallenge(id);
-    refresh();
-  }
-  async function joinSponsored(id: string) {
-    try {
-      setBusyId(id);
-      setError('');
-      await apiRequest(`/v1/challenges/${id}/join`, { method: 'POST', body: '{}' });
-      refresh();
+      } else setSponsored([]);
     } catch (caught) {
-      setError(caught instanceof Error ? caught.message : 'Could not join challenge.');
-    } finally { setBusyId(null); }
-  }
-  async function verifyFunding(id: string) {
-    try {
-      setBusyId(id); setError('');
-      await apiRequest(`/v1/challenges/${id}/verify-funding`, { method: 'POST', body: '{}' });
-      refresh();
-    } catch (caught) { setError(caught instanceof Error ? caught.message : 'Funding could not be verified.'); }
-    finally { setBusyId(null); }
-  }
+      setError(caught instanceof Error ? caught.message : 'Challenges could not be refreshed.');
+    } finally { setLoading(false); }
+  }, []);
+  useFocusEffect(useCallback(() => { void refresh(); }, [refresh]));
 
-  return (
-    <ScrollView style={styles.screen} contentContainerStyle={styles.content}>
-      <PageHeader eyebrow="MOVE WITH PURPOSE" title="Challenges" intro="Join for the momentum. A few challenges include sponsor-funded rewards, but movement always comes first." />
+  const results = sponsored.filter(challenge => challenge.phase === filter);
+  const pendingFunding = account && ['sponsor', 'admin'].includes(account.role) ? sponsored.filter(challenge => challenge.phase === 'funding' && challenge.can_manage_funding) : [];
+  const statusFor = (phase: Phase) => phase === 'active' ? 'IN PROGRESS' : phase === 'upcoming' ? 'COMING UP' : phase === 'completed' ? 'COMPLETED' : 'FUNDING';
+  const createLink = account && ['sponsor', 'admin'].includes(account.role) ? <Link href="/sponsor" style={styles.createLink}>Sponsor a challenge</Link> : undefined;
 
-      <SectionTitle>For you</SectionTitle>
-      {challenges.slice(0, 1).map(challenge => <LinearGradient colors={['#174536', '#0D2E24']} end={{ x: 1, y: 1 }} key={challenge.id} style={styles.freeCard}>
-        <View style={styles.freeIcon}><Sparkles color={colors.lime} size={19} /></View><Text style={styles.freeBadge}>NO REWARD · JUST MOMENTUM</Text><Text style={styles.darkTitle}>{challenge.title}</Text><Text style={styles.darkBody}>{challenge.description}</Text>
-        <ActionButton disabled={challenge.joinedAt !== null} label={challenge.joinedAt ? 'You’re in' : 'Join challenge'} onPress={() => joinFree(challenge.id)} tone="lime" />
-      </LinearGradient>)}
+  return <SafeAreaView edges={['top']} style={styles.screen}>
+    <ScrollView contentContainerStyle={styles.content} refreshControl={<RefreshControl refreshing={loading} onRefresh={() => void refresh()} tintColor={colors.forest} colors={[colors.forest]} />}>
+      <PageHeader eyebrow="MOVE WITH PURPOSE" title="Challenges" intro="Small goals feel better together. Choose a free challenge or follow a funded one." />
+      <View style={styles.filters} accessibilityRole="tablist">
+        {(['active', 'upcoming', 'completed'] as const).map(value => <Pressable key={value} accessibilityRole="tab" accessibilityState={{ selected: filter === value }} onPress={() => setFilter(value)} style={[styles.filter, filter === value && styles.filterActive]}><Text style={[styles.filterText, filter === value && styles.filterTextActive]}>{value[0].toUpperCase() + value.slice(1)}</Text></Pressable>)}
+      </View>
 
-      <SectionTitle aside={account && ['sponsor', 'admin'].includes(account.role) ? <Link href="/sponsor" style={styles.createLink}>Create challenge</Link> : undefined}>With rewards</SectionTitle>
-      {error ? <StatePanel title="Couldn’t refresh challenges" body={error} action={<ActionButton label="Try again" onPress={refresh} tone="light" />} /> : null}
-      {loading ? <View style={styles.loading}><ActivityIndicator color={colors.forest} /><Text style={styles.body}>Finding active challenges…</Text></View> : !account ? <StatePanel title="Rewards, when you want them" body="Sign in to see confirmed sponsor challenges. Your private fitness experience stays available either way." action={<Link href="/auth" style={styles.signIn}>Sign in</Link>} /> : sponsored.length === 0 ? <StatePanel title="A quiet moment" body="There are no sponsor challenges to join right now. Free challenges remain available above." /> : sponsored.map(challenge => {
-        const funded = challenge.funding_status === 'confirmed' && challenge.status === 'active';
-        return <View key={challenge.id} style={styles.sponsorCard}>
-          <View style={styles.badgeRow}><StatusPill label={funded ? 'REWARD READY' : 'FUNDING PENDING'} tone={funded ? 'success' : 'warning'} /><Text style={styles.sponsorName}>by {challenge.sponsor_name}</Text></View>
-          <Text style={styles.cardTitle}>{challenge.title}</Text>
-          <Text style={styles.body}>{challenge.description}</Text>
-          <View style={styles.statsRow}><View><Text style={styles.statValue}>{challenge.target_steps.toLocaleString()}</Text><Text style={styles.statLabel}>STEP TARGET</Text></View><View><Text style={styles.statValue}>{formatCkb(challenge.reward_per_user)} CKB</Text><Text style={styles.statLabel}>PER FINISHER</Text></View><View style={styles.people}><Users color={colors.muted} size={14}/><Text style={styles.statValue}>{challenge.participant_count}</Text></View></View>
-          {challenge.sponsor_id === account.id && !funded ? <ActionButton busy={busyId === challenge.id} label="Check funding status" onPress={() => verifyFunding(challenge.id)} tone="light" /> : funded && !challenge.joined ? <ActionButton busy={busyId === challenge.id} label="Join challenge" onPress={() => joinSponsored(challenge.id)} /> : funded ? <Link href={{ pathname: '/claims', params: { challengeId: challenge.id, title: challenge.title } }} style={styles.claimLink}>{challenge.claimed ? 'View reward status' : 'View progress'}  →</Link> : null}
-        </View>;
-      })}
-      <Text style={styles.disclaimer}>Reward progress comes only from verified device activity. Manually entered steps never qualify.</Text>
+      {filter === 'active' && pendingFunding.length ? <><SectionTitle>Needs funding</SectionTitle>{pendingFunding.map(challenge => <Link key={challenge.id} href={{ pathname: '/challenges/[id]', params: { id: challenge.id } }} asChild><Pressable accessibilityRole="button" style={styles.challengeCard}><StatusPill label="WAITING FOR PAYMENT" tone="warning"/><Text style={styles.title}>{challenge.title}</Text><Text style={styles.body}>The full pool hasn’t been received. Open this challenge to check payment status.</Text></Pressable></Link>)}</> : null}
+
+      {filter === 'active' ? <>
+        <SectionTitle>Start for free</SectionTitle>
+        {freeChallenges.map(challenge => <Link key={challenge.id} href={{ pathname: '/challenges/[id]', params: { id: challenge.id } }} asChild><Pressable accessibilityRole="button" style={styles.freeCard}><View style={styles.cardTop}><View style={styles.icon}><Award color={colors.forest} size={19} /></View><StatusPill label="FREE" tone="success" /></View><Text style={styles.freeTitle}>{challenge.title}</Text><Text style={styles.body}>{challenge.description}</Text><View style={styles.cardFooter}><Text style={styles.goal}>{challenge.targetSteps.toLocaleString()} steps · {challenge.durationDays} days</Text><ChevronRight color={colors.forest} size={19} /></View></Pressable></Link>)}
+      </> : null}
+
+      <SectionTitle aside={createLink}>With a sponsor</SectionTitle>
+      {error ? <StatePanel title="Couldn’t load challenges" body={error} action={<ActionButton label="Try again" onPress={refresh} tone="light" />} /> : loading && sponsored.length === 0 ? <StatePanel title="Finding your next challenge" body="Refreshing activity and reward details…" /> : !account ? <StatePanel title="Walk on your terms" body="Free challenges are ready on this phone. Sign in to see sponsor rewards and shared progress." /> : results.length === 0 ? <StatePanel title={filter === 'active' ? 'A clear path ahead' : filter === 'upcoming' ? 'Nothing scheduled yet' : 'Your history is ready'} body={filter === 'active' ? 'There are no funded challenges in progress right now.' : filter === 'upcoming' ? 'New sponsor challenges will appear here before they begin.' : 'Completed funded challenges will show up here.'} /> : results.map(challenge => <Link key={challenge.id} href={{ pathname: '/challenges/[id]', params: { id: challenge.id } }} asChild><Pressable accessibilityRole="button" style={styles.challengeCard}>
+        <View style={styles.cardTop}><StatusPill label={statusFor(challenge.phase)} tone={challenge.phase === 'active' ? 'success' : challenge.phase === 'upcoming' ? 'warning' : 'neutral'} /><Text style={styles.sponsor}>by {challenge.sponsor_name}</Text></View>
+        <Text style={styles.title}>{challenge.title}</Text><Text style={styles.body}>{challenge.description}</Text>
+        <View style={styles.stats}><View><Text style={styles.statValue}>{Number(challenge.target_steps).toLocaleString()}</Text><Text style={styles.statLabel}>STEP GOAL</Text></View><View><Text style={styles.statValue}>{formatCkb(challenge.budget_shannons)} CKB</Text><Text style={styles.statLabel}>REWARD POOL</Text></View><View style={styles.participants}><Users color={colors.muted} size={15}/><Text style={styles.statValue}>{challenge.participant_count}</Text></View></View>
+        <View style={styles.cardFooter}><Text style={styles.goal}>{shortDate(challenge.starts_on)} — {shortDate(challenge.ends_on)}</Text><ChevronRight color={colors.forest} size={19} /></View>
+      </Pressable></Link>)}
+      <Text style={styles.privacy}>Reward progress uses shared activity only after device verification. Steps entered by hand never qualify.</Text>
     </ScrollView>
-  );
+  </SafeAreaView>;
 }
 
 function formatCkb(shannons: string) { return (Number(shannons) / 100_000_000).toLocaleString(undefined, { maximumFractionDigits: 2 }); }
+function shortDate(date: string) { return new Date(`${date}T12:00:00`).toLocaleDateString(undefined, { month: 'short', day: 'numeric' }); }
 
 const styles = StyleSheet.create({
-  screen: { flex: 1, backgroundColor: colors.background },
-  content: { padding: spacing.lg, paddingBottom: 110, paddingTop: 64 },
-  createLink: { color: colors.moss, fontSize: 14, fontWeight: '800' },
-  freeCard: { borderRadius: 28, gap: 14, padding: 24 }, freeIcon: { alignItems: 'center', backgroundColor: '#315E4D', borderRadius: 22, height: 42, justifyContent: 'center', width: 42 },
-  freeBadge: { color: colors.lime, fontSize: 10, fontWeight: '800', letterSpacing: 1.5 },
-  darkTitle: { color: '#FFFFFF', fontSize: 22, fontWeight: '900', marginTop: 8 },
-  darkBody: { color: '#D6E0DA', fontSize: 14, lineHeight: 21, marginTop: 8 },
-  loading: { alignItems: 'center', backgroundColor: colors.card, borderRadius: 20, gap: 10, padding: 28 },
-  sponsorCard: { backgroundColor: colors.card, borderRadius: 22, marginBottom: 14, padding: 22 },
-  badgeRow: { alignItems: 'center', flexDirection: 'row', justifyContent: 'space-between' },
-  sponsorName: { color: colors.muted, fontSize: 11, fontWeight: '700' },
-  cardTitle: { color: colors.forest, fontSize: 21, fontWeight: '900', marginTop: 10 },
-  body: { color: colors.muted, fontSize: 14, lineHeight: 21, marginTop: 8 },
-  signIn: { color: colors.forest, fontSize: 14, fontWeight: '800', marginTop: 14 },
-  statsRow: { alignItems: 'flex-end', flexDirection: 'row', justifyContent: 'space-between', marginBottom: 20, marginTop: 20 }, people: { alignItems: 'center', flexDirection: 'row', gap: 5 },
-  statValue: { color: colors.forest, fontSize: 17, fontWeight: '900' },
-  statLabel: { color: colors.muted, fontSize: 8, fontWeight: '800', letterSpacing: 0.8, marginTop: 3 },
-  claimLink: { color: colors.moss, fontSize: 13, fontWeight: '800', marginTop: 15, textAlign: 'center' },
-  disabled: { opacity: 0.45 },
-  disclaimer: { color: colors.muted, fontSize: 12, lineHeight: 18, marginTop: 22 },
+  screen: { flex: 1, backgroundColor: colors.background }, content: { paddingHorizontal: 22, paddingTop: 14, paddingBottom: 34 },
+  filters: { backgroundColor: '#E8EBE3', borderRadius: 13, flexDirection: 'row', padding: 4 }, filter: { alignItems: 'center', borderRadius: 10, flex: 1, justifyContent: 'center', minHeight: 38 }, filterActive: { backgroundColor: '#FFFEFA' }, filterText: { color: colors.muted, fontSize: 12, fontWeight: '800' }, filterTextActive: { color: colors.forest },
+  createLink: { color: colors.forest, fontSize: 12, fontWeight: '800' }, freeCard: { backgroundColor: colors.forest, borderRadius: 19, marginBottom: 10, padding: 18 }, cardTop: { alignItems: 'center', flexDirection: 'row', justifyContent: 'space-between' }, icon: { alignItems: 'center', backgroundColor: colors.lime, borderRadius: 14, height: 37, justifyContent: 'center', width: 37 }, freeTitle: { color: '#FFFFFF', fontSize: 19, fontWeight: '900', marginTop: 14 }, body: { color: colors.muted, fontSize: 13, lineHeight: 19, marginTop: 6 },
+  challengeCard: { backgroundColor: '#FFFEFA', borderColor: colors.border, borderRadius: 18, borderWidth: 1, marginBottom: 10, padding: 17 }, sponsor: { color: colors.muted, fontSize: 11, fontWeight: '700' }, title: { color: colors.ink, fontSize: 18, fontWeight: '900', marginTop: 10 }, stats: { alignItems: 'center', borderBottomColor: colors.border, borderBottomWidth: 1, flexDirection: 'row', justifyContent: 'space-between', marginTop: 15, paddingBottom: 13 }, statValue: { color: colors.forest, fontSize: 14, fontWeight: '900' }, statLabel: { color: colors.muted, fontSize: 9, fontWeight: '800', marginTop: 3 }, participants: { alignItems: 'center', flexDirection: 'row', gap: 5 }, cardFooter: { alignItems: 'center', flexDirection: 'row', justifyContent: 'space-between', marginTop: 12 }, goal: { color: colors.muted, fontSize: 11, fontWeight: '700' }, privacy: { color: colors.muted, fontSize: 11, lineHeight: 17, marginTop: 16 },
 });

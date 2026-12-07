@@ -1,0 +1,137 @@
+import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
+import { ArrowLeft, CalendarDays, Footprints, Users } from 'lucide-react-native';
+import { useCallback, useState } from 'react';
+import { Pressable, ScrollView, Share, StyleSheet, Text, View } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
+
+import { apiRequest } from '../../src/api/client';
+import { ActionButton, Avatar, SectionTitle, StatePanel, StatusPill } from '../../src/components/ui';
+import { getProfile, getVerifiedActivity, joinLocalChallenge, listLocalChallenges, type LocalChallenge } from '../../src/data/database';
+import { getOrCreateLocalSubjectId } from '../../src/data/session';
+import { colors } from '../../src/theme';
+
+type Challenge = {
+  id: string; title: string; description: string; target_steps: number; reward_per_user?: string;
+  budget_shannons?: string; reserved_shannons?: string; paid_shannons?: string;
+  funding_status?: string; status?: string; phase?: string; sponsor_name?: string;
+  participant_count?: number; joined?: number; claimed?: number; can_manage_funding?: boolean;
+  starts_on?: string; ends_on?: string; verified_steps?: number; funding_invoice?: string;
+};
+type Eligibility = { eligible: boolean; funded: boolean; joined: boolean; verifiedSteps: number; targetSteps: number; claimStatus: string | null; reason: string | null };
+type Participant = { display_name: string; handle: string; joined_at: string; verified_steps: number; rank: number };
+
+export default function ChallengeDetailRoute() {
+  const { id } = useLocalSearchParams<{ id: string }>();
+  const [detail, setDetail] = useState<Challenge | null>(null);
+  const [local, setLocal] = useState<LocalChallenge | null>(null);
+  const [eligibility, setEligibility] = useState<Eligibility | null>(null);
+  const [participants, setParticipants] = useState<Participant[]>([]);
+  const [progress, setProgress] = useState(0);
+  const [busy, setBusy] = useState(false);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+
+  const refresh = useCallback(async () => {
+    if (!id) return;
+    setLoading(true); setError('');
+    try {
+      const localChallenge = (await listLocalChallenges()).find(item => item.id === id) ?? null;
+      setLocal(localChallenge);
+      if (localChallenge) {
+        setDetail(null); setEligibility(null);
+        setParticipants([]);
+        if (localChallenge.joinedAt) {
+          const start = new Date(localChallenge.joinedAt);
+          const end = new Date(start); end.setDate(end.getDate() + localChallenge.durationDays - 1);
+          const key = (date: Date) => `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
+          const subject = await getOrCreateLocalSubjectId(); const profile = await getProfile(subject);
+          const rows = profile ? await getVerifiedActivity(profile.id, key(start), key(new Date())) : [];
+          setProgress(rows.reduce((total, row) => row.local_date <= key(end) ? total + row.steps : total, 0));
+        } else setProgress(0);
+      } else {
+        const response = await apiRequest<{ challenge: Challenge }>(`/v1/challenges/${id}`);
+        setDetail(response.challenge); setProgress(response.challenge.verified_steps ?? 0);
+        if (response.challenge.joined) {
+          const [state, participantList] = await Promise.all([
+            apiRequest<Eligibility>(`/v1/challenges/${id}/eligibility`),
+            apiRequest<{ participants: Participant[] }>(`/v1/challenges/${id}/participants`),
+          ]);
+          setEligibility(state); setParticipants(participantList.participants);
+        } else if (response.challenge.can_manage_funding) {
+          const participantList = await apiRequest<{ participants: Participant[] }>(`/v1/challenges/${id}/participants`);
+          setEligibility(null); setParticipants(participantList.participants);
+        } else { setEligibility(null); setParticipants([]); }
+      }
+    } catch (caught) { setError(caught instanceof Error ? caught.message : 'Challenge details could not be loaded.'); }
+    finally { setLoading(false); }
+  }, [id]);
+  useFocusEffect(useCallback(() => { void refresh(); }, [refresh]));
+
+  async function join() {
+    if (!id) return;
+    try { setBusy(true); setError(''); if (local) await joinLocalChallenge(local.id); else await apiRequest(`/v1/challenges/${id}/join`, { method: 'POST', body: '{}' }); await refresh(); }
+    catch (caught) { setError(caught instanceof Error ? caught.message : 'Could not join this challenge.'); }
+    finally { setBusy(false); }
+  }
+  async function verifyFunding() {
+    if (!id) return;
+    try { setBusy(true); setError(''); await apiRequest(`/v1/challenges/${id}/verify-funding`, { method: 'POST', body: '{}' }); await refresh(); }
+    catch (caught) { setError(caught instanceof Error ? caught.message : 'Could not check funding.'); }
+    finally { setBusy(false); }
+  }
+  async function shareInvoice() { if (detail?.funding_invoice) await Share.share({ message: detail.funding_invoice, title: 'Walk challenge funding invoice' }); }
+
+  const challenge = detail ?? local;
+  if (loading && !challenge) return <SafeAreaView edges={['top']} style={styles.screen}><View style={styles.content}><Back onPress={() => router.back()} /><StatePanel title="Opening challenge" body="Loading its rules and verified progress…" /></View></SafeAreaView>;
+  if (!challenge) return <SafeAreaView edges={['top']} style={styles.screen}><View style={styles.content}><Back onPress={() => router.back()} /><StatePanel title="Challenge unavailable" body={error || 'This challenge could not be found.'} action={<ActionButton label="Try again" onPress={refresh} tone="light" />} /></View></SafeAreaView>;
+
+  const target = detail?.target_steps ?? local!.targetSteps;
+  const value = detail ? (detail.verified_steps ?? progress) : progress;
+  const percent = Math.min(value / Math.max(target, 1), 1);
+  const isLocal = Boolean(local);
+  const joined = detail ? Boolean(detail.joined) : Boolean(local?.joinedAt);
+  const phase = detail?.phase ?? (joined && value >= target ? 'completed' : joined ? 'active' : 'upcoming');
+  const funded = detail?.funding_status === 'confirmed';
+  const canVerifyFunding = Boolean(detail?.can_manage_funding && detail.funding_status !== 'confirmed');
+  const hostedId = detail?.id ?? String(id);
+  const hostedTitle = detail?.title ?? challenge.title;
+  const phaseLabel = isLocal ? (phase === 'completed' ? 'COMPLETE' : joined ? 'IN PROGRESS' : 'READY TO JOIN') : phase === 'active' ? 'IN PROGRESS' : phase === 'upcoming' ? (funded === false && detail ? 'FUNDING IN PROGRESS' : 'COMING UP') : phase.toUpperCase();
+
+  return <SafeAreaView edges={['top']} style={styles.screen}>
+    <ScrollView contentContainerStyle={styles.content}>
+      <Back onPress={() => router.back()} />
+      <View style={styles.hero}>
+        <View style={styles.heroTop}><StatusPill label={phaseLabel} tone={phase === 'active' || (isLocal && joined) ? 'success' : phase === 'upcoming' || phase === 'funding' ? 'warning' : 'neutral'} />{detail?.sponsor_name ? <Text style={styles.byline}>with {detail.sponsor_name}</Text> : <Text style={styles.byline}>a free Walk challenge</Text>}</View>
+        <Text style={styles.title}>{challenge.title}</Text><Text style={styles.description}>{challenge.description}</Text>
+        {detail ? <View style={styles.heroMeta}><View style={styles.heroMetaItem}><Users color={colors.lime} size={16}/><Text style={styles.heroMetaText}>{detail.participant_count ?? 0} participants</Text></View><View style={styles.heroMetaItem}><CalendarDays color={colors.lime} size={16}/><Text style={styles.heroMetaText}>{detail.starts_on ? formatDate(detail.starts_on) : 'Dates pending'} — {detail.ends_on ? formatDate(detail.ends_on) : ''}</Text></View></View> : <View style={styles.heroMeta}><View style={styles.heroMetaItem}><CalendarDays color={colors.lime} size={16}/><Text style={styles.heroMetaText}>{local?.durationDays} days · on this phone</Text></View></View>}
+      </View>
+
+      <SectionTitle>Progress</SectionTitle>
+      <View style={styles.progressCard}><View style={styles.progressTop}><View style={styles.progressIcon}><Footprints color={colors.forest} size={17}/></View><Text style={styles.progressCaption}>{isLocal ? 'ON-DEVICE ACTIVITY' : 'VERIFIED ACTIVITY'}</Text></View><Text style={styles.progressValue}>{value.toLocaleString()} <Text style={styles.progressTarget}>/ {target.toLocaleString()} steps</Text></Text><View style={styles.track}><View style={[styles.fill, { width: `${Math.round(percent * 100)}%` }]} /></View><Text style={styles.helper}>{isLocal ? 'Activity read on this phone helps you track progress. Local challenges do not create reward eligibility.' : eligibility?.reason || (joined ? 'Verified Health Connect activity counts for this challenge.' : 'Join this challenge to begin tracking eligible progress.')}</Text></View>
+
+      <SectionTitle>What to know</SectionTitle>
+      <View style={styles.rules}><Rule label="Your goal" value={`${target.toLocaleString()} ${isLocal ? 'on-device steps' : 'verified steps'}`} /><Rule label="Time window" value={detail?.starts_on && detail.ends_on ? `${formatDate(detail.starts_on)} to ${formatDate(detail.ends_on)}` : `${local?.durationDays} days after joining`} /><Rule label="People walking" value={detail ? `${detail.participant_count ?? 0}` : 'Just you'} />{detail ? <Rule label="Reward pool" value={`${formatCkb(detail.budget_shannons ?? '0')} CKB total`} /> : <Rule label="Cost" value="Free" />}</View>
+
+      {!isLocal && detail?.funding_status === 'confirmed' ? <View style={styles.pool}><Text style={styles.poolTitle}>Sponsor reward</Text><Text style={styles.poolAmount}>{formatCkb(detail.reward_per_user ?? '0')} CKB <Text style={styles.poolSub}>per eligible finisher</Text></Text><Text style={styles.poolNote}>The pool is held against the sponsor’s confirmed funding. Rewards are only available after the activity and eligibility checks pass.</Text></View> : null}
+      {!isLocal && joined ? <><SectionTitle>Participants</SectionTitle>{participants.length ? participants.map(person => <View key={person.handle} style={styles.participant}><Text style={styles.participantRank}>{person.rank}</Text><Avatar name={person.display_name} size={36}/><View style={styles.participantCopy}><Text style={styles.participantName}>{person.display_name}</Text><Text style={styles.participantHandle}>@{person.handle}</Text></View><Text style={styles.participantSteps}>{person.verified_steps.toLocaleString()}</Text></View>) : <StatePanel title="You’re the first walker" body="Other participants appear here after they join. No sample profiles are added." />}</> : null}
+      {!isLocal && detail && detail.funding_status !== 'confirmed' ? <View style={styles.waitPanel}><Text style={styles.waitTitle}>Waiting for sponsor funding</Text><Text style={styles.waitCopy}>This challenge stays closed until the full reward pool has been received.</Text>{detail.funding_invoice ? <><Text style={styles.invoiceLabel}>Funding invoice</Text><Text selectable style={styles.invoice}>{detail.funding_invoice}</Text><ActionButton label="Share funding invoice" onPress={shareInvoice} tone="light" /></> : null}{canVerifyFunding ? <ActionButton busy={busy} label="Check payment status" onPress={verifyFunding} tone="dark" /> : null}</View> : null}
+      {error ? <Text style={styles.error}>{error}</Text> : null}
+      {isLocal && !joined ? <ActionButton busy={busy} label="Join free challenge" onPress={join} /> : null}
+      {!isLocal && detail?.phase === 'active' && !joined ? <ActionButton busy={busy} label="Join challenge" onPress={join} /> : null}
+      {!isLocal && joined && eligibility?.eligible ? <ActionButton label="Claim your reward" onPress={() => router.push({ pathname: '/claims', params: { challengeId: hostedId, title: hostedTitle } })} tone="lime" /> : null}
+      {!isLocal && joined && eligibility && !eligibility.eligible && eligibility.claimStatus ? <ActionButton label="View claim receipt" onPress={() => router.push({ pathname: '/claims', params: { challengeId: hostedId, title: hostedTitle } })} tone="light" /> : null}
+      {isLocal && joined && phase === 'completed' ? <View style={styles.success}><Text style={styles.successText}>Challenge complete. Your steps were read from Health Connect on this phone.</Text></View> : null}
+    </ScrollView>
+  </SafeAreaView>;
+}
+
+function Back({ onPress }: { onPress: () => void }) { return <Pressable accessibilityRole="button" onPress={onPress} style={styles.back}><ArrowLeft color={colors.forest} size={18}/><Text style={styles.backText}>Challenges</Text></Pressable>; }
+function Rule({ label, value }: { label: string; value: string }) { return <View style={styles.rule}><Text style={styles.ruleLabel}>{label}</Text><Text style={styles.ruleValue}>{value}</Text></View>; }
+function formatDate(value: string) { return new Date(`${value}T12:00:00`).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' }); }
+function formatCkb(value: string) { return (Number(value) / 100_000_000).toLocaleString(undefined, { maximumFractionDigits: 2 }); }
+
+const styles = StyleSheet.create({
+  screen: { backgroundColor: colors.background, flex: 1 }, content: { padding: 22, paddingTop: 12, paddingBottom: 36 }, back: { alignItems: 'center', alignSelf: 'flex-start', flexDirection: 'row', gap: 7, marginBottom: 17, minHeight: 42, paddingRight: 10 }, backText: { color: colors.forest, fontSize: 13, fontWeight: '800' },
+  hero: { backgroundColor: colors.forest, borderRadius: 22, padding: 20 }, heroTop: { alignItems: 'center', flexDirection: 'row', justifyContent: 'space-between' }, byline: { color: '#D6E0DA', fontSize: 11, fontWeight: '700' }, title: { color: '#FFFFFF', fontSize: 25, fontWeight: '900', letterSpacing: -0.7, lineHeight: 30, marginTop: 16 }, description: { color: '#DAE4DE', fontSize: 14, lineHeight: 21, marginTop: 8 }, heroMeta: { borderTopColor: '#385E4F', borderTopWidth: 1, gap: 12, marginTop: 17, paddingTop: 14 }, heroMetaItem: { alignItems: 'center', flexDirection: 'row', gap: 8 }, heroMetaText: { color: '#FFFFFF', fontSize: 12, fontWeight: '700' },
+  progressCard: { backgroundColor: '#FFFEFA', borderColor: colors.border, borderRadius: 18, borderWidth: 1, padding: 18 }, progressTop: { alignItems: 'center', flexDirection: 'row', gap: 9 }, progressIcon: { alignItems: 'center', backgroundColor: colors.lime, borderRadius: 12, height: 32, justifyContent: 'center', width: 32 }, progressCaption: { color: colors.muted, fontSize: 10, fontWeight: '900', letterSpacing: 1 }, progressValue: { color: colors.forest, fontSize: 26, fontWeight: '900', marginTop: 14 }, progressTarget: { color: colors.muted, fontSize: 13, fontWeight: '700' }, track: { backgroundColor: '#E7EBE2', borderRadius: 7, height: 8, marginTop: 12, overflow: 'hidden' }, fill: { backgroundColor: colors.moss, borderRadius: 7, height: 8 }, helper: { color: colors.muted, fontSize: 12, lineHeight: 18, marginTop: 11 }, rules: { backgroundColor: '#FFFEFA', borderColor: colors.border, borderRadius: 17, borderWidth: 1, paddingHorizontal: 16 }, rule: { alignItems: 'center', borderBottomColor: colors.border, borderBottomWidth: 1, flexDirection: 'row', justifyContent: 'space-between', minHeight: 48 }, ruleLabel: { color: colors.muted, fontSize: 12 }, ruleValue: { color: colors.ink, fontSize: 12, fontWeight: '800', maxWidth: '58%', textAlign: 'right' }, pool: { backgroundColor: '#E8F0D6', borderRadius: 17, marginTop: 16, padding: 17 }, poolTitle: { color: colors.forest, fontSize: 14, fontWeight: '900' }, poolAmount: { color: colors.forest, fontSize: 22, fontWeight: '900', marginTop: 6 }, poolSub: { color: colors.forestSoft, fontSize: 12, fontWeight: '700' }, poolNote: { color: colors.forestSoft, fontSize: 12, lineHeight: 18, marginTop: 5 }, waitPanel: { backgroundColor: '#F5E7BD', borderRadius: 16, gap: 9, marginTop: 14, padding: 15 }, waitTitle: { color: '#624C15', fontSize: 14, fontWeight: '900' }, waitCopy: { color: '#624C15', fontSize: 12, lineHeight: 18 }, invoiceLabel: { color: '#624C15', fontSize: 11, fontWeight: '900', marginTop: 5 }, invoice: { backgroundColor: '#FFFEFA', borderRadius: 9, color: colors.ink, fontSize: 9, lineHeight: 15, padding: 9 }, participant: { alignItems: 'center', backgroundColor: '#FFFEFA', borderColor: colors.border, borderRadius: 14, borderWidth: 1, flexDirection: 'row', gap: 8, marginBottom: 7, padding: 10 }, participantRank: { color: colors.moss, fontSize: 14, fontWeight: '900', width: 18 }, participantCopy: { flex: 1 }, participantName: { color: colors.ink, fontSize: 12, fontWeight: '900' }, participantHandle: { color: colors.muted, fontSize: 10, marginTop: 3 }, participantSteps: { color: colors.forest, fontSize: 12, fontWeight: '900' }, error: { color: colors.danger, fontSize: 13, marginVertical: 10 }, success: { backgroundColor: '#E8F0D6', borderRadius: 15, marginTop: 15, padding: 15 }, successText: { color: colors.forest, fontSize: 13, fontWeight: '800', lineHeight: 19 },
+});
