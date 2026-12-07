@@ -1,0 +1,314 @@
+import * as SQLite from 'expo-sqlite';
+
+import type { ProfileInput, UserProfile } from '../domain';
+
+const DATABASE_NAME = 'walk.db';
+let databasePromise: Promise<SQLite.SQLiteDatabase> | null = null;
+
+export type LocalChallenge = {
+  id: string;
+  title: string;
+  description: string;
+  kind: 'free';
+  targetSteps: number;
+  durationDays: number;
+  joinedAt: string | null;
+};
+
+export type LocalCommunity = {
+  id: string;
+  slug: string;
+  name: string;
+  description: string;
+  visibility: 'public' | 'private';
+  ownerId: string;
+  memberCount: number;
+  createdAt: string;
+};
+
+async function migrate(database: SQLite.SQLiteDatabase) {
+  await database.execAsync(`
+    PRAGMA journal_mode = WAL;
+    PRAGMA foreign_keys = ON;
+
+    CREATE TABLE IF NOT EXISTS profiles (
+      id TEXT PRIMARY KEY NOT NULL,
+      auth_subject_id TEXT NOT NULL UNIQUE,
+      handle TEXT NOT NULL UNIQUE,
+      display_name TEXT NOT NULL,
+      bio TEXT NOT NULL DEFAULT '',
+      avatar_uri TEXT,
+      daily_step_goal INTEGER NOT NULL,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS verified_daily_activity (
+      user_id TEXT NOT NULL,
+      local_date TEXT NOT NULL,
+      steps INTEGER NOT NULL CHECK (steps >= 0),
+      source TEXT NOT NULL CHECK (source = 'health-connect'),
+      captured_at TEXT NOT NULL,
+      PRIMARY KEY (user_id, local_date),
+      FOREIGN KEY (user_id) REFERENCES profiles(id) ON DELETE CASCADE
+    );
+
+    CREATE TABLE IF NOT EXISTS local_challenges (
+      id TEXT PRIMARY KEY NOT NULL,
+      title TEXT NOT NULL,
+      description TEXT NOT NULL,
+      kind TEXT NOT NULL CHECK (kind = 'free'),
+      target_steps INTEGER NOT NULL,
+      duration_days INTEGER NOT NULL,
+      joined_at TEXT
+    );
+
+    CREATE TABLE IF NOT EXISTS communities (
+      id TEXT PRIMARY KEY NOT NULL,
+      slug TEXT NOT NULL UNIQUE,
+      name TEXT NOT NULL,
+      description TEXT NOT NULL DEFAULT '',
+      visibility TEXT NOT NULL CHECK (visibility IN ('public', 'private')),
+      owner_id TEXT NOT NULL,
+      member_count INTEGER NOT NULL DEFAULT 1 CHECK (member_count >= 1),
+      created_at TEXT NOT NULL,
+      FOREIGN KEY (owner_id) REFERENCES profiles(id) ON DELETE CASCADE
+    );
+
+    CREATE TABLE IF NOT EXISTS community_memberships (
+      community_id TEXT NOT NULL,
+      user_id TEXT NOT NULL,
+      role TEXT NOT NULL CHECK (role IN ('owner', 'moderator', 'member')),
+      joined_at TEXT NOT NULL,
+      PRIMARY KEY (community_id, user_id),
+      FOREIGN KEY (community_id) REFERENCES communities(id) ON DELETE CASCADE,
+      FOREIGN KEY (user_id) REFERENCES profiles(id) ON DELETE CASCADE
+    );
+
+    CREATE TABLE IF NOT EXISTS reward_claims (
+      id TEXT PRIMARY KEY NOT NULL,
+      challenge_id TEXT NOT NULL,
+      user_id TEXT NOT NULL,
+      amount_shannons TEXT NOT NULL,
+      status TEXT NOT NULL,
+      fiber_payment_hash TEXT,
+      created_at TEXT NOT NULL,
+      paid_at TEXT,
+      FOREIGN KEY (user_id) REFERENCES profiles(id) ON DELETE CASCADE
+    );
+  `);
+}
+export async function getDatabase() {
+  if (!databasePromise) {
+    databasePromise = SQLite.openDatabaseAsync(DATABASE_NAME).then(async database => {
+      await migrate(database);
+      return database;
+    });
+  }
+  return databasePromise;
+}
+
+export async function getProfile(authSubjectId: string): Promise<UserProfile | null> {
+  const database = await getDatabase();
+  const row = await database.getFirstAsync<{
+    id: string;
+    auth_subject_id: string;
+    handle: string;
+    display_name: string;
+    bio: string;
+    avatar_uri: string | null;
+    daily_step_goal: number;
+    created_at: string;
+    updated_at: string;
+  }>('SELECT * FROM profiles WHERE auth_subject_id = ?', authSubjectId);
+
+  if (!row) return null;
+  return {
+    id: row.id,
+    authSubjectId: row.auth_subject_id,
+    handle: row.handle,
+    displayName: row.display_name,
+    bio: row.bio,
+    avatarUri: row.avatar_uri,
+    dailyStepGoal: row.daily_step_goal,
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+  };
+}
+
+export async function saveProfile(authSubjectId: string, input: ProfileInput) {
+  const database = await getDatabase();
+  const existing = await getProfile(authSubjectId);
+  const now = new Date().toISOString();
+  const id = existing?.id ?? `profile-${authSubjectId}`;
+
+  await database.runAsync(
+    `INSERT INTO profiles (
+      id, auth_subject_id, handle, display_name, bio, avatar_uri,
+      daily_step_goal, created_at, updated_at
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+    ON CONFLICT(auth_subject_id) DO UPDATE SET
+      handle = excluded.handle,
+      display_name = excluded.display_name,
+      bio = excluded.bio,
+      avatar_uri = excluded.avatar_uri,
+      daily_step_goal = excluded.daily_step_goal,
+      updated_at = excluded.updated_at`,
+    id,
+    authSubjectId,
+    input.handle,
+    input.displayName,
+    input.bio,
+    input.avatarUri ?? null,
+    input.dailyStepGoal,
+    existing?.createdAt ?? now,
+    now
+  );
+  return getProfile(authSubjectId);
+}
+
+export async function upsertVerifiedActivity(
+  userId: string,
+  activity: readonly { localDate: string; steps: number }[]
+) {
+  const database = await getDatabase();
+  const capturedAt = new Date().toISOString();
+  await database.withTransactionAsync(async () => {
+    for (const day of activity) {
+      await database.runAsync(
+        `INSERT INTO verified_daily_activity
+          (user_id, local_date, steps, source, captured_at)
+         VALUES (?, ?, ?, 'health-connect', ?)
+         ON CONFLICT(user_id, local_date) DO UPDATE SET
+          steps = excluded.steps, captured_at = excluded.captured_at`,
+        userId,
+        day.localDate,
+        day.steps,
+        capturedAt
+      );
+    }
+  });
+}
+
+export async function ensureStarterChallenge() {
+  const database = await getDatabase();
+  await database.runAsync(
+    `INSERT OR IGNORE INTO local_challenges
+      (id, title, description, kind, target_steps, duration_days, joined_at)
+     VALUES (?, ?, ?, 'free', ?, ?, NULL)`,
+    'local-56000-seven-days',
+    '56K in seven days',
+    'A free, device-local challenge: reach 56,000 verified steps across seven days.',
+    56000,
+    7
+  );
+}
+
+export async function listLocalChallenges(): Promise<LocalChallenge[]> {
+  await ensureStarterChallenge();
+  const database = await getDatabase();
+  const rows = await database.getAllAsync<{
+    id: string;
+    title: string;
+    description: string;
+    kind: 'free';
+    target_steps: number;
+    duration_days: number;
+    joined_at: string | null;
+  }>('SELECT * FROM local_challenges ORDER BY title');
+  return rows.map(row => ({
+    id: row.id,
+    title: row.title,
+    description: row.description,
+    kind: row.kind,
+    targetSteps: row.target_steps,
+    durationDays: row.duration_days,
+    joinedAt: row.joined_at,
+  }));
+}
+
+export async function joinLocalChallenge(id: string) {
+  const database = await getDatabase();
+  await database.runAsync(
+    'UPDATE local_challenges SET joined_at = ? WHERE id = ?',
+    new Date().toISOString(),
+    id
+  );
+}
+
+function communitySlug(name: string) {
+  const normalized = name
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-|-$/g, '')
+    .slice(0, 36);
+  return `${normalized || 'community'}-${Date.now().toString(36)}`;
+}
+
+export async function createLocalCommunity(
+  ownerId: string,
+  input: { name: string; description: string; visibility: 'public' | 'private' }
+) {
+  const name = input.name.trim();
+  if (name.length < 3 || name.length > 48) {
+    throw new Error('Community name must be between 3 and 48 characters.');
+  }
+  const database = await getDatabase();
+  const slug = communitySlug(name);
+  const id = `community-${slug}`;
+  const createdAt = new Date().toISOString();
+  await database.withTransactionAsync(async () => {
+    await database.runAsync(
+      `INSERT INTO communities
+        (id, slug, name, description, visibility, owner_id, member_count, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, 1, ?)`,
+      id,
+      slug,
+      name,
+      input.description.trim().slice(0, 240),
+      input.visibility,
+      ownerId,
+      createdAt
+    );
+    await database.runAsync(
+      `INSERT INTO community_memberships
+        (community_id, user_id, role, joined_at)
+       VALUES (?, ?, 'owner', ?)`,
+      id,
+      ownerId,
+      createdAt
+    );
+  });
+  return id;
+}
+
+export async function listUserCommunities(userId: string): Promise<LocalCommunity[]> {
+  const database = await getDatabase();
+  const rows = await database.getAllAsync<{
+    id: string;
+    slug: string;
+    name: string;
+    description: string;
+    visibility: 'public' | 'private';
+    owner_id: string;
+    member_count: number;
+    created_at: string;
+  }>(
+    `SELECT c.* FROM communities c
+     INNER JOIN community_memberships m ON m.community_id = c.id
+     WHERE m.user_id = ?
+     ORDER BY c.created_at DESC`,
+    userId
+  );
+  return rows.map(row => ({
+    id: row.id,
+    slug: row.slug,
+    name: row.name,
+    description: row.description,
+    visibility: row.visibility,
+    ownerId: row.owner_id,
+    memberCount: row.member_count,
+    createdAt: row.created_at,
+  }));
+}

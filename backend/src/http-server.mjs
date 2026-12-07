@@ -1,0 +1,89 @@
+import { Buffer } from 'node:buffer';
+import { createServer } from 'node:http';
+
+export function createHttpServer({ service, allowedOrigins = [] }) {
+  return createServer(async (request, response) => {
+    try {
+      const url = new URL(request.url, 'http://walk.local');
+      applyCors(request, response, allowedOrigins);
+      if (request.method === 'OPTIONS') return send(response, 204, null);
+      if (request.method === 'GET' && url.pathname === '/health') return send(response, 200, { status: 'ok' });
+
+      const body = ['POST', 'PUT', 'PATCH'].includes(request.method) ? await readJson(request) : {};
+      if (request.method === 'POST' && url.pathname === '/v1/auth/register') return send(response, 201, service.register(body));
+      if (request.method === 'POST' && url.pathname === '/v1/auth/login') return send(response, 200, service.login(body));
+
+      const user = service.authenticate(bearer(request));
+      if (request.method === 'GET' && url.pathname === '/v1/me') return send(response, 200, { user });
+      if (request.method === 'GET' && url.pathname === '/v1/communities') return send(response, 200, { communities: service.listCommunities(user) });
+      if (request.method === 'POST' && url.pathname === '/v1/communities') return send(response, 201, service.createCommunity(user, body));
+      if (request.method === 'POST' && url.pathname === '/v1/invitations/accept') return send(response, 200, service.acceptInvitation(user, body.token));
+      if (request.method === 'POST' && url.pathname === '/v1/activity/nonce') return send(response, 201, service.issueActivityNonce(user));
+      if (request.method === 'POST' && url.pathname === '/v1/activity/sync') {
+        return send(response, 200, await service.syncActivity(user, body, request.headers['x-walk-attestation']));
+      }
+      if (request.method === 'GET' && url.pathname === '/v1/challenges') return send(response, 200, { challenges: service.listChallenges() });
+      if (request.method === 'POST' && url.pathname === '/v1/sponsor/challenges') return send(response, 201, await service.createSponsoredChallenge(user, body));
+      if (request.method === 'GET' && url.pathname === '/v1/claims') return send(response, 200, { claims: service.listClaims(user) });
+      if (request.method === 'POST' && url.pathname === '/v1/admin/payouts/process') return send(response, 200, { claims: await service.processQueuedClaims(user) });
+
+      let match = url.pathname.match(/^\/v1\/communities\/([^/]+)\/invitations$/);
+      if (request.method === 'POST' && match) return send(response, 201, service.createInvitation(user, match[1], body));
+      match = url.pathname.match(/^\/v1\/communities\/([^/]+)\/leaderboard$/);
+      if (request.method === 'GET' && match) return send(response, 200, { leaderboard: service.leaderboard(user, match[1], url.searchParams.get('from'), url.searchParams.get('to')) });
+      match = url.pathname.match(/^\/v1\/challenges\/([^/]+)\/verify-funding$/);
+      if (request.method === 'POST' && match) return send(response, 200, await service.verifyChallengeFunding(user, match[1]));
+      match = url.pathname.match(/^\/v1\/challenges\/([^/]+)\/join$/);
+      if (request.method === 'POST' && match) return send(response, 200, service.joinChallenge(user, match[1]));
+      match = url.pathname.match(/^\/v1\/challenges\/([^/]+)\/claim$/);
+      if (request.method === 'POST' && match) return send(response, 201, await service.createRewardClaim(user, match[1], body));
+
+      send(response, 404, { error: 'Route not found.' });
+    } catch (error) {
+      const status = Number(error.status) || 500;
+      if (status >= 500) console.error(error);
+      send(response, status, { error: status >= 500 ? 'Internal server error.' : error.message });
+    }
+  });
+}
+
+function bearer(request) {
+  const value = String(request.headers.authorization ?? '');
+  return value.startsWith('Bearer ') ? value.slice(7) : '';
+}
+
+async function readJson(request) {
+  let size = 0;
+  const chunks = [];
+  for await (const chunk of request) {
+    size += chunk.length;
+    if (size > 128 * 1024) {
+      const error = new Error('Request body is too large.');
+      error.status = 413;
+      throw error;
+    }
+    chunks.push(chunk);
+  }
+  if (chunks.length === 0) return {};
+  try { return JSON.parse(Buffer.concat(chunks).toString('utf8')); }
+  catch { const error = new Error('Request body must be valid JSON.'); error.status = 400; throw error; }
+}
+
+function applyCors(request, response, allowedOrigins) {
+  const origin = request.headers.origin;
+  if (origin && allowedOrigins.includes(origin)) {
+    response.setHeader('access-control-allow-origin', origin);
+    response.setHeader('vary', 'Origin');
+    response.setHeader('access-control-allow-headers', 'authorization,content-type,x-walk-attestation');
+    response.setHeader('access-control-allow-methods', 'GET,POST,OPTIONS');
+  }
+  response.setHeader('x-content-type-options', 'nosniff');
+  response.setHeader('cache-control', 'no-store');
+}
+
+function send(response, status, value) {
+  response.statusCode = status;
+  if (value === null) return response.end();
+  response.setHeader('content-type', 'application/json; charset=utf-8');
+  response.end(JSON.stringify(value));
+}

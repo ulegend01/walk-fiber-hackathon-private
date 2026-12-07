@@ -1,0 +1,159 @@
+import { mkdirSync } from 'node:fs';
+import { dirname } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
+
+export function openDatabase(path) {
+  if (path !== ':memory:') mkdirSync(dirname(path), { recursive: true });
+  const database = new DatabaseSync(path);
+  database.exec(`
+    PRAGMA journal_mode = WAL;
+    PRAGMA foreign_keys = ON;
+    PRAGMA busy_timeout = 5000;
+
+    CREATE TABLE IF NOT EXISTS users (
+      id TEXT PRIMARY KEY,
+      email TEXT NOT NULL UNIQUE,
+      password_hash TEXT NOT NULL,
+      display_name TEXT NOT NULL,
+      handle TEXT NOT NULL UNIQUE,
+      role TEXT NOT NULL CHECK (role IN ('user', 'sponsor', 'admin')),
+      created_at TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS sessions (
+      token_hash TEXT PRIMARY KEY,
+      user_id TEXT NOT NULL,
+      expires_at TEXT NOT NULL,
+      created_at TEXT NOT NULL,
+      FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+    );
+
+    CREATE TABLE IF NOT EXISTS communities (
+      id TEXT PRIMARY KEY,
+      slug TEXT NOT NULL UNIQUE,
+      name TEXT NOT NULL,
+      description TEXT NOT NULL,
+      owner_id TEXT NOT NULL,
+      created_at TEXT NOT NULL,
+      FOREIGN KEY (owner_id) REFERENCES users(id) ON DELETE CASCADE
+    );
+
+    CREATE TABLE IF NOT EXISTS community_memberships (
+      community_id TEXT NOT NULL,
+      user_id TEXT NOT NULL,
+      role TEXT NOT NULL CHECK (role IN ('owner', 'moderator', 'member')),
+      joined_at TEXT NOT NULL,
+      PRIMARY KEY (community_id, user_id),
+      FOREIGN KEY (community_id) REFERENCES communities(id) ON DELETE CASCADE,
+      FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+    );
+
+    CREATE TABLE IF NOT EXISTS community_invitations (
+      id TEXT PRIMARY KEY,
+      community_id TEXT NOT NULL,
+      token_hash TEXT NOT NULL UNIQUE,
+      created_by TEXT NOT NULL,
+      expires_at TEXT NOT NULL,
+      max_uses INTEGER NOT NULL CHECK (max_uses BETWEEN 1 AND 100),
+      uses INTEGER NOT NULL DEFAULT 0 CHECK (uses >= 0),
+      created_at TEXT NOT NULL,
+      FOREIGN KEY (community_id) REFERENCES communities(id) ON DELETE CASCADE,
+      FOREIGN KEY (created_by) REFERENCES users(id) ON DELETE CASCADE
+    );
+
+    CREATE TABLE IF NOT EXISTS activity_nonces (
+      nonce_hash TEXT PRIMARY KEY,
+      user_id TEXT NOT NULL,
+      expires_at TEXT NOT NULL,
+      consumed_at TEXT,
+      FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+    );
+
+    CREATE TABLE IF NOT EXISTS verified_activity (
+      user_id TEXT NOT NULL,
+      local_date TEXT NOT NULL,
+      steps INTEGER NOT NULL CHECK (steps BETWEEN 0 AND 200000),
+      source TEXT NOT NULL CHECK (source = 'health-connect'),
+      evidence_hash TEXT NOT NULL UNIQUE,
+      attestation_id TEXT NOT NULL,
+      captured_at TEXT NOT NULL,
+      PRIMARY KEY (user_id, local_date),
+      FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+    );
+
+    CREATE TABLE IF NOT EXISTS sponsored_challenges (
+      id TEXT PRIMARY KEY,
+      sponsor_id TEXT NOT NULL,
+      community_id TEXT,
+      title TEXT NOT NULL,
+      description TEXT NOT NULL,
+      target_steps INTEGER NOT NULL CHECK (target_steps > 0),
+      starts_on TEXT NOT NULL,
+      ends_on TEXT NOT NULL,
+      reward_per_user TEXT NOT NULL,
+      budget_shannons TEXT NOT NULL,
+      reserved_shannons TEXT NOT NULL DEFAULT '0',
+      paid_shannons TEXT NOT NULL DEFAULT '0',
+      funding_status TEXT NOT NULL CHECK (funding_status IN ('pending', 'confirmed', 'failed')),
+      funding_invoice TEXT NOT NULL,
+      funding_payment_hash TEXT NOT NULL UNIQUE,
+      status TEXT NOT NULL CHECK (status IN ('draft', 'active', 'completed', 'cancelled')),
+      created_at TEXT NOT NULL,
+      FOREIGN KEY (sponsor_id) REFERENCES users(id) ON DELETE RESTRICT,
+      FOREIGN KEY (community_id) REFERENCES communities(id) ON DELETE SET NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS challenge_participations (
+      challenge_id TEXT NOT NULL,
+      user_id TEXT NOT NULL,
+      joined_at TEXT NOT NULL,
+      PRIMARY KEY (challenge_id, user_id),
+      FOREIGN KEY (challenge_id) REFERENCES sponsored_challenges(id) ON DELETE CASCADE,
+      FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+    );
+
+    CREATE TABLE IF NOT EXISTS reward_claims (
+      id TEXT PRIMARY KEY,
+      challenge_id TEXT NOT NULL,
+      user_id TEXT NOT NULL,
+      amount_shannons TEXT NOT NULL,
+      payout_invoice TEXT NOT NULL,
+      payout_payment_hash TEXT NOT NULL UNIQUE,
+      status TEXT NOT NULL CHECK (status IN ('queued', 'paying', 'paid', 'failed')),
+      fiber_payment_hash TEXT,
+      failure_reason TEXT,
+      created_at TEXT NOT NULL,
+      paid_at TEXT,
+      UNIQUE (challenge_id, user_id),
+      FOREIGN KEY (challenge_id) REFERENCES sponsored_challenges(id) ON DELETE RESTRICT,
+      FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE RESTRICT
+    );
+
+    CREATE TABLE IF NOT EXISTS audit_events (
+      id TEXT PRIMARY KEY,
+      actor_id TEXT,
+      action TEXT NOT NULL,
+      entity_type TEXT NOT NULL,
+      entity_id TEXT NOT NULL,
+      detail_json TEXT NOT NULL,
+      created_at TEXT NOT NULL
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_activity_date ON verified_activity(local_date);
+    CREATE INDEX IF NOT EXISTS idx_claim_status ON reward_claims(status);
+    CREATE INDEX IF NOT EXISTS idx_membership_user ON community_memberships(user_id);
+  `);
+  return database;
+}
+
+export function transaction(database, work) {
+  database.exec('BEGIN IMMEDIATE');
+  try {
+    const result = work();
+    database.exec('COMMIT');
+    return result;
+  } catch (error) {
+    database.exec('ROLLBACK');
+    throw error;
+  }
+}

@@ -11,6 +11,9 @@ expo-env.d.ts
 
 # Native
 .kotlin/
+.gradle-user-home/
+backend/data/
+.env
 *.orig.*
 *.jks
 *.p8
@@ -35,7 +38,9 @@ yarn-error.*
 
 # typescript
 *.tsbuildinfo
+.domain-test-build/
 
 # generated native folders
 /ios
 /android
+/artifacts/
