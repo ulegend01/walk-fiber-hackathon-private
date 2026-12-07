@@ -1,4 +1,5 @@
 import { resolve } from 'node:path';
+import { readFileSync } from 'node:fs';
 
 import { DenyAllAttestationVerifier, RemoteAttestationVerifier } from './attestation.mjs';
 import { openDatabase } from './database.mjs';
@@ -14,11 +15,13 @@ const attestation = process.env.WALK_ATTESTATION_VERIFY_URL
   ? new RemoteAttestationVerifier({
       verifyUrl: process.env.WALK_ATTESTATION_VERIFY_URL,
       apiKey: process.env.WALK_ATTESTATION_API_KEY,
+      policy: process.env.WALK_ATTESTATION_POLICY ?? 'production-play',
     })
   : new DenyAllAttestationVerifier();
 const service = new WalkService({ database, fiber, attestation });
 const allowedOrigins = String(process.env.WALK_ALLOWED_ORIGINS ?? '').split(',').map(value => value.trim()).filter(Boolean);
-const server = createHttpServer({ service, allowedOrigins });
+const publicHtml = readFileSync(resolve('backend', 'public', 'index.html'), 'utf8');
+const server = createHttpServer({ service, allowedOrigins, publicHtml, requireHttps: process.env.WALK_REQUIRE_HTTPS === 'true' });
 
 server.listen(port, host, () => {
   console.log(`Walk API listening on http://${host}:${port}`);

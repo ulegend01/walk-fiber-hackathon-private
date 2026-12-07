@@ -13,6 +13,8 @@ expo-env.d.ts
 .kotlin/
 .gradle-user-home/
 backend/data/
+backend/runtime/
+tools/
 .env
 *.orig.*
 *.jks

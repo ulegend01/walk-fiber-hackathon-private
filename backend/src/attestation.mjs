@@ -1,8 +1,9 @@
 export class RemoteAttestationVerifier {
-  constructor({ verifyUrl, apiKey, packageName = 'com.walklab.healthconnect', fetchImpl = fetch }) {
+  constructor({ verifyUrl, apiKey, policy = 'production-play', packageName = 'com.walklab.healthconnect', fetchImpl = fetch }) {
     this.verifyUrl = verifyUrl;
     this.apiKey = apiKey;
     this.packageName = packageName;
+    this.policy = policy;
     this.fetch = fetchImpl;
   }
 
@@ -16,14 +17,14 @@ export class RemoteAttestationVerifier {
         authorization: `Bearer ${this.apiKey}`,
         'content-type': 'application/json',
       },
-      body: JSON.stringify({ token, nonce, payloadHash, packageName: this.packageName }),
+      body: JSON.stringify({ token, nonce, payloadHash, packageName: this.packageName, policy: this.policy }),
     });
     if (!response.ok) throw new Error('Activity attestation verification failed.');
     const result = await response.json();
-    if (result.valid !== true || result.packageName !== this.packageName || !result.attestationId) {
+    if (result.valid !== true || result.packageName !== this.packageName || result.payloadHash !== payloadHash || result.policy !== this.policy || !result.attestationId) {
       throw new Error('Device attestation was rejected.');
     }
-    return { attestationId: String(result.attestationId) };
+    return { attestationId: String(result.attestationId), policy: this.policy };
   }
 }
 

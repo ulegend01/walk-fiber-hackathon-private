@@ -1,12 +1,16 @@
 export const colors = {
-  background: '#F3F5EF',
+  background: '#F4F3EC',
   card: '#FFFFFF',
-  forest: '#173F30',
-  forestSoft: '#365B4D',
-  lime: '#D6EF99',
-  moss: '#7D9C45',
-  muted: '#65776C',
-  border: '#E1E7DF',
+  forest: '#153D30',
+  forestSoft: '#2C5A49',
+  ink: '#112A22',
+  lime: '#DDF58A',
+  moss: '#78943D',
+  muted: '#65746D',
+  border: '#DEE4DC',
+  sand: '#EAE4D7',
+  peach: '#F3B38C',
+  danger: '#A43E2D',
   warning: '#8A5D12',
 } as const;
 export const spacing = {

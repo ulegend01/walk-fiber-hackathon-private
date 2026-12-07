@@ -1,13 +1,14 @@
 import React, { useEffect, useMemo, useState } from 'react';
+import { LinearGradient } from 'expo-linear-gradient';
+import { CalendarDays, Flame, RefreshCw, ShieldCheck } from 'lucide-react-native';
 import {
-  ActivityIndicator,
   ScrollView,
   StatusBar,
   StyleSheet,
   Text,
-  TouchableOpacity,
   View,
 } from 'react-native';
+import Svg, { Circle } from 'react-native-svg';
 
 import {
   aggregateRecord,
@@ -18,6 +19,8 @@ import {
 
 import { getProfile, upsertVerifiedActivity } from './src/data/database';
 import { getOrCreateLocalSubjectId } from './src/data/session';
+import { ActionButton, SectionTitle, StatusPill } from './src/components/ui';
+import { colors } from './src/theme';
 
 type DailyActivity = {
   date: string;
@@ -180,79 +183,28 @@ export default function App() {
 
   return (
     <ScrollView style={styles.screen} contentContainerStyle={styles.content}>
-      <StatusBar barStyle="dark-content" backgroundColor="#F3F5EF" />
+      <StatusBar barStyle="dark-content" backgroundColor={colors.background} />
 
-      <Text style={styles.logo}>walk.</Text>
-      <Text style={styles.caption}>HEALTH CONNECT ACTIVITY</Text>
-      <Text style={styles.heading}>Your movement, clearly.</Text>
+      <View style={styles.brandRow}><Text style={styles.logo}>walk.</Text><StatusPill label={lastSync ? `SYNCED ${lastSync}` : 'PRIVATE'} tone={lastSync ? 'success' : 'neutral'} /></View>
+      <Text style={styles.caption}>{greeting().toUpperCase()}</Text>
+      <Text style={styles.heading}>Find your rhythm.</Text>
 
-      <View style={styles.mainCard}>
-        <Text style={styles.cardLabel}>TODAY&apos;S STEPS</Text>
-        <Text style={styles.stepCount}>
-          {todaySteps === null ? '—' : todaySteps.toLocaleString()}
-        </Text>
-        <Text style={styles.cardLabel}>
-          Daily goal: {dailyGoal.toLocaleString()} steps
-        </Text>
-        <View
-          accessibilityRole="progressbar"
-          accessibilityValue={{ min: 0, max: 100, now: Math.round(progress * 100) }}
-          style={styles.progressTrack}
-        >
-          <View style={[styles.progressFill, { width: `${progress * 100}%` }]} />
-        </View>
-        <Text style={styles.cardLabel}>
-          {todaySteps === null
-            ? 'Waiting for activity data'
-            : `${Math.round(progress * 100)}% completed`}
-        </Text>
-      </View>
+      <LinearGradient colors={['#194A39', '#0E3025']} end={{ x: 1, y: 1 }} style={styles.mainCard}>
+        <View><Text style={styles.cardLabel}>TODAY</Text><Text style={styles.stepCount}>{todaySteps === null ? '—' : todaySteps.toLocaleString()}</Text><Text style={styles.goalCopy}>of {dailyGoal.toLocaleString()} steps</Text></View>
+        <ProgressRing progress={progress} />
+      </LinearGradient>
 
       {history.length > 0 && (
         <View style={styles.metricsRow}>
-          <View style={styles.metricCard}>
-            <Text style={styles.metricValue}>{weeklyTotal.toLocaleString()}</Text>
-            <Text style={styles.metricLabel}>7-day steps</Text>
-          </View>
-          <View style={styles.metricCard}>
-            <Text style={styles.metricValue}>{streak}</Text>
-            <Text style={styles.metricLabel}>day streak</Text>
-          </View>
-          <View style={styles.metricCard}>
-            <Text style={styles.metricValue}>{goalDays}/7</Text>
-            <Text style={styles.metricLabel}>goals met</Text>
-          </View>
+          <View style={styles.metric}><Flame color={colors.peach} size={20}/><Text style={styles.metricValue}>{streak} days</Text><Text style={styles.metricLabel}>current streak</Text></View>
+          <View style={styles.metric}><CalendarDays color={colors.moss} size={20}/><Text style={styles.metricValue}>{goalDays} of 7</Text><Text style={styles.metricLabel}>goals reached</Text></View>
         </View>
       )}
 
-      <View style={styles.statusCard}>
-        <Text style={styles.sectionTitle}>Connection status</Text>
-        <Text accessibilityLiveRegion="polite" style={styles.muted}>
-          {status}
-        </Text>
-        {lastSync !== '' && <Text style={styles.muted}>Last sync: {lastSync}</Text>}
-      </View>
+      <View style={styles.connection}><View style={styles.connectionIcon}>{todaySteps === null ? <RefreshCw color={colors.forest} size={20}/> : <ShieldCheck color={colors.forest} size={20}/>}</View><View style={styles.connectionCopy}><Text style={styles.connectionTitle}>{todaySteps === null ? 'Connect your activity' : 'Health Connect active'}</Text><Text accessibilityLiveRegion="polite" style={styles.muted}>{status}</Text></View></View>
+      <ActionButton busy={loading} label={todaySteps === null ? 'Connect Health Connect' : 'Refresh today'} onPress={connectAndRead} />
 
-      <TouchableOpacity
-        accessibilityRole="button"
-        accessibilityLabel={
-          todaySteps === null ? 'Connect Health Connect' : 'Refresh activity'
-        }
-        activeOpacity={0.8}
-        disabled={loading}
-        onPress={connectAndRead}
-        style={[styles.button, loading && styles.buttonDisabled]}
-      >
-        {loading ? (
-          <ActivityIndicator color="#FFFFFF" />
-        ) : (
-          <Text style={styles.buttonText}>
-            {todaySteps === null ? 'Connect Health Connect' : 'Refresh activity'}
-          </Text>
-        )}
-      </TouchableOpacity>
-
-      <Text style={styles.sectionTitle}>Last 7 days</Text>
+      <SectionTitle aside={history.length ? <Text style={styles.weekTotal}>{weeklyTotal.toLocaleString()} total</Text> : undefined}>This week</SectionTitle>
       {history.length === 0 ? (
         <Text style={styles.muted}>Connect Health Connect to see your activity.</Text>
       ) : (
@@ -276,45 +228,38 @@ export default function App() {
         })
       )}
 
-      <Text style={styles.disclaimer}>
-        Steps are aggregated on-device by Health Connect. Walk does not create simulated
-        activity, claim rewards, or upload health data in this build.
-      </Text>
+      <Text style={styles.disclaimer}>Your device reads activity through Health Connect. Reward progress is shared only after device verification succeeds.</Text>
     </ScrollView>
   );
 }
 
+function ProgressRing({ progress }: { progress: number }) {
+  const radius = 42; const circumference = 2 * Math.PI * radius;
+  return <View style={styles.ring}><Svg height="104" width="104" viewBox="0 0 104 104"><Circle cx="52" cy="52" fill="none" r={radius} stroke="#315D4D" strokeWidth="9"/><Circle cx="52" cy="52" fill="none" r={radius} rotation="-90" origin="52,52" stroke={colors.lime} strokeDasharray={`${circumference} ${circumference}`} strokeDashoffset={circumference * (1 - progress)} strokeLinecap="round" strokeWidth="9"/></Svg><Text style={styles.ringText}>{Math.round(progress * 100)}%</Text></View>;
+}
+
+function greeting() { const hour = new Date().getHours(); return hour < 12 ? 'Good morning' : hour < 18 ? 'Good afternoon' : 'Good evening'; }
+
 const styles = StyleSheet.create({
-  screen: { flex: 1, backgroundColor: '#F3F5EF' },
+  screen: { flex: 1, backgroundColor: colors.background },
   content: {
     padding: 24,
     paddingTop: (StatusBar.currentHeight ?? 24) + 24,
     paddingBottom: 50,
   },
-  logo: {
-    fontSize: 34,
-    fontWeight: '900',
-    color: '#173F30',
-    letterSpacing: -2,
-    marginBottom: 25,
-  },
-  caption: { fontSize: 11, fontWeight: '700', letterSpacing: 2, color: '#65776C' },
+  brandRow: { alignItems: 'center', flexDirection: 'row', justifyContent: 'space-between', marginBottom: 34 }, logo: { fontSize: 30, fontWeight: '900', color: colors.forest, letterSpacing: -2 },
+  caption: { fontSize: 10, fontWeight: '900', letterSpacing: 2, color: colors.moss },
   heading: {
     fontSize: 30,
     fontWeight: '800',
-    color: '#173F30',
+    color: colors.ink,
     marginTop: 8,
     marginBottom: 24,
   },
-  mainCard: {
-    backgroundColor: '#173F30',
-    borderRadius: 26,
-    padding: 30,
-    alignItems: 'center',
-    marginBottom: 16,
-  },
-  cardLabel: { fontSize: 13, color: '#D6EF99' },
-  stepCount: { fontSize: 60, fontWeight: '800', color: '#FFFFFF', marginVertical: 18 },
+  mainCard: { alignItems: 'center', borderRadius: 30, flexDirection: 'row', justifyContent: 'space-between', marginBottom: 14, padding: 25 },
+  cardLabel: { fontSize: 10, fontWeight: '900', letterSpacing: 1.8, color: colors.lime },
+  stepCount: { fontSize: 52, fontWeight: '900', color: '#FFFFFF', letterSpacing: -2.5, marginTop: 8 }, goalCopy: { color: '#C4D2CC', fontSize: 13, marginTop: 2 },
+  ring: { alignItems: 'center', height: 104, justifyContent: 'center', width: 104 }, ringText: { color: '#FFFFFF', fontSize: 14, fontWeight: '900', position: 'absolute' },
   progressTrack: {
     width: '100%',
     height: 10,
@@ -324,31 +269,10 @@ const styles = StyleSheet.create({
     marginVertical: 22,
   },
   progressFill: { height: '100%', backgroundColor: '#D6EF99', borderRadius: 10 },
-  metricsRow: { flexDirection: 'row', gap: 8, marginBottom: 16 },
-  metricCard: {
-    flex: 1,
-    minHeight: 92,
-    backgroundColor: '#FFFFFF',
-    borderRadius: 16,
-    padding: 12,
-    justifyContent: 'center',
-  },
-  metricValue: { color: '#173F30', fontSize: 19, fontWeight: '800' },
-  metricLabel: { color: '#65776C', fontSize: 11, marginTop: 5 },
-  statusCard: { backgroundColor: '#FFFFFF', padding: 20, borderRadius: 16, marginBottom: 16 },
-  sectionTitle: { fontSize: 17, fontWeight: '700', color: '#173F30', marginBottom: 12 },
+  metricsRow: { flexDirection: 'row', gap: 10, marginBottom: 14 }, metric: { backgroundColor: '#FFFEFA', borderRadius: 19, flex: 1, padding: 17 }, metricValue: { color: colors.ink, fontSize: 18, fontWeight: '900', marginTop: 11 }, metricLabel: { color: colors.muted, fontSize: 11, marginTop: 3 },
+  connection: { alignItems: 'center', backgroundColor: colors.sand, borderRadius: 19, flexDirection: 'row', gap: 13, marginBottom: 12, padding: 16 }, connectionIcon: { alignItems: 'center', backgroundColor: colors.lime, borderRadius: 14, height: 43, justifyContent: 'center', width: 43 }, connectionCopy: { flex: 1 }, connectionTitle: { color: colors.ink, fontSize: 14, fontWeight: '900' },
   muted: { fontSize: 14, color: '#65776C', lineHeight: 22 },
-  button: {
-    backgroundColor: '#173F30',
-    minHeight: 56,
-    padding: 18,
-    borderRadius: 14,
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginBottom: 28,
-  },
-  buttonDisabled: { opacity: 0.65 },
-  buttonText: { color: '#FFFFFF', fontWeight: '700', fontSize: 15 },
+  weekTotal: { color: colors.muted, fontSize: 12, fontWeight: '700' },
   historyRow: {
     backgroundColor: '#FFFFFF',
     padding: 17,

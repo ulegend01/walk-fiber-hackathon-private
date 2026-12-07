@@ -1,8 +1,10 @@
 import { Link, useFocusEffect } from 'expo-router';
+import { Check } from 'lucide-react-native';
 import { useCallback, useState } from 'react';
 import { ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
 
 import { apiRequest, getSharedUser, type SharedUser } from '../../src/api/client';
+import { ActionButton, PageHeader, SectionTitle, StatePanel } from '../../src/components/ui';
 import { createLocalCommunity, getProfile, listUserCommunities, type LocalCommunity } from '../../src/data/database';
 import { getOrCreateLocalSubjectId } from '../../src/data/session';
 import { colors, spacing } from '../../src/theme';
@@ -21,9 +23,13 @@ export default function CommunityRoute() {
   const [inviteToken, setInviteToken] = useState('');
   const [createdInvite, setCreatedInvite] = useState('');
   const [error, setError] = useState<string | null>(null);
+  const [activeCommunityId, setActiveCommunityId] = useState<string | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [busy, setBusy] = useState(false);
 
   const refresh = useCallback(() => {
     void (async () => {
+      setLoading(true);
       const subjectId = await getOrCreateLocalSubjectId();
       const profile = await getProfile(subjectId);
       setProfileId(profile?.id ?? null);
@@ -38,15 +44,17 @@ export default function CommunityRoute() {
       try {
         const result = await apiRequest<{ communities: SharedCommunity[] }>('/v1/communities');
         setSharedCommunities(result.communities);
-        if (result.communities[0]) {
-          const board = await apiRequest<{ leaderboard: Leader[] }>(`/v1/communities/${result.communities[0].id}/leaderboard`);
+        const selected = result.communities.find(item => item.id === activeCommunityId) ?? result.communities[0];
+        setActiveCommunityId(selected?.id ?? null);
+        if (selected) {
+          const board = await apiRequest<{ leaderboard: Leader[] }>(`/v1/communities/${selected.id}/leaderboard`);
           setLeaders(board.leaderboard);
         } else setLeaders([]);
       } catch (caught) {
         setError(caught instanceof Error ? caught.message : 'Could not synchronise communities.');
-      }
+      } finally { setLoading(false); }
     })();
-  }, []);
+  }, [activeCommunityId]);
   useFocusEffect(refresh);
 
   async function createCommunity() {
@@ -78,22 +86,21 @@ export default function CommunityRoute() {
   }
 
   async function createInvite() {
-    if (!sharedCommunities[0]) return;
+    if (!activeCommunityId) return;
     try {
+      setBusy(true);
       setError(null);
-      const result = await apiRequest<{ token: string }>(`/v1/communities/${sharedCommunities[0].id}/invitations`, { method: 'POST', body: JSON.stringify({ maxUses: 1 }) });
+      const result = await apiRequest<{ token: string }>(`/v1/communities/${activeCommunityId}/invitations`, { method: 'POST', body: JSON.stringify({ maxUses: 1 }) });
       setCreatedInvite(result.token);
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : 'Invitation could not be created.');
-    }
+    } finally { setBusy(false); }
   }
 
   const communities = sharedUser ? sharedCommunities : localCommunities;
   return (
     <ScrollView style={styles.screen} contentContainerStyle={styles.content}>
-      <Text style={styles.eyebrow}>TOGETHER, DAILY</Text>
-      <Text style={styles.title}>Your circles</Text>
-      <Text style={styles.intro}>{sharedUser ? `Synchronised as @${sharedUser.handle}` : 'Private on this device. Sign in whenever you want to invite people.'}</Text>
+      <PageHeader eyebrow="TOGETHER, DAILY" title="Your circles" intro={sharedUser ? `Moving with others as @${sharedUser.handle}` : 'Start privately, then invite the people who keep you moving.'} />
 
       <View style={styles.heroCard}>
         <Text style={styles.cardKicker}>{sharedUser ? 'SHARED COMMUNITY' : 'PRIVATE CIRCLE'}</Text>
@@ -117,28 +124,28 @@ export default function CommunityRoute() {
           <TextInput autoCapitalize="none" onChangeText={setInviteToken} placeholder="Paste invitation token" placeholderTextColor={colors.muted} style={styles.lightInput} value={inviteToken} />
           <TouchableOpacity disabled={!inviteToken.trim()} onPress={acceptInvite} style={[styles.smallButton, !inviteToken.trim() && styles.disabled]}><Text style={styles.smallButtonText}>Join</Text></TouchableOpacity>
         </View>
-        {sharedCommunities[0] ? <TouchableOpacity onPress={createInvite}><Text style={styles.createInvite}>Create one-use invite for {sharedCommunities[0].name}</Text></TouchableOpacity> : null}
+        {activeCommunityId ? <ActionButton busy={busy} label="Create one-use invite" onPress={createInvite} tone="light" /> : null}
         {createdInvite ? <Text selectable style={styles.inviteToken}>{createdInvite}</Text> : null}
       </View>}
 
-      <Text style={styles.section}>Circles</Text>
-      {communities.length === 0 ? <View style={styles.emptyCard}><Text style={styles.noteTitle}>Your circle starts empty</Text><Text style={styles.body}>No placeholder members or invented rankings are shown.</Text></View> : communities.map(community => (
-        <View key={community.id} style={styles.communityCard}>
+      <SectionTitle>Circles</SectionTitle>
+      {loading ? <StatePanel title="Synchronising circles" body="Loading memberships and verified activity…" /> : communities.length === 0 ? <StatePanel title="Your circle starts here" body="Create one above or use an invitation. Walk never fills rankings with placeholder people." /> : communities.map(community => (
+        <TouchableOpacity disabled={!sharedUser} onPress={() => { setCreatedInvite(''); setActiveCommunityId(community.id); }} key={community.id} style={[styles.communityCard, activeCommunityId === community.id && styles.communityActive]}>
           <Text style={styles.visibility}>{sharedUser ? 'SYNCED' : 'ON DEVICE'} · {'member_count' in community ? community.member_count : community.memberCount} MEMBER</Text>
-          <Text style={styles.communityName}>{community.name}</Text>
+          <View style={styles.communityTitleRow}><Text style={styles.communityName}>{community.name}</Text>{activeCommunityId === community.id ? <Check color={colors.moss} size={18}/> : null}</View>
           {community.description ? <Text style={styles.body}>{community.description}</Text> : null}
-        </View>
+        </TouchableOpacity>
       ))}
 
-      {sharedUser && sharedCommunities.length > 0 ? <>
-        <Text style={styles.section}>Verified leaderboard</Text>
+      {sharedUser && activeCommunityId ? <>
+        <SectionTitle>Weekly movement</SectionTitle>
         <View style={styles.board}>
           {leaders.map(leader => <View key={leader.user_id} style={styles.leaderRow}>
             <Text style={styles.rank}>{leader.rank}</Text>
             <View style={styles.leaderCopy}><Text style={styles.leaderName}>{leader.display_name}</Text><Text style={styles.leaderHandle}>@{leader.handle} · {leader.active_days} active days</Text></View>
             <Text style={styles.steps}>{Number(leader.steps).toLocaleString()}</Text>
           </View>)}
-          {leaders.length === 0 ? <Text style={styles.body}>Verified Health Connect activity will appear here after attested synchronisation.</Text> : null}
+          {leaders.length === 0 ? <Text style={styles.body}>No verified movement yet. Rankings begin only when real device activity is accepted.</Text> : null}
         </View>
       </> : null}
     </ScrollView>
@@ -173,6 +180,7 @@ const styles = StyleSheet.create({
   section: { color: colors.forest, fontSize: 19, fontWeight: '800', marginBottom: 12, marginTop: 28 },
   emptyCard: { backgroundColor: colors.card, borderColor: colors.border, borderRadius: 18, borderWidth: 1, padding: 20 },
   communityCard: { backgroundColor: colors.card, borderRadius: 18, marginBottom: 12, padding: 20 },
+  communityActive: { borderColor: colors.moss, borderWidth: 1.5 }, communityTitleRow: { alignItems: 'center', flexDirection: 'row', justifyContent: 'space-between' },
   visibility: { color: colors.moss, fontSize: 10, fontWeight: '800', letterSpacing: 1.2 },
   communityName: { color: colors.forest, fontSize: 20, fontWeight: '800', marginTop: 6 },
   noteTitle: { color: colors.forest, fontSize: 17, fontWeight: '800' },

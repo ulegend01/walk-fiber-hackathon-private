@@ -1,11 +1,13 @@
 import { router } from 'expo-router';
+import { Copy } from 'lucide-react-native';
 import { useState } from 'react';
 import { ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
 
 import { apiRequest } from '../src/api/client';
+import { ActionButton, PageHeader, StatusPill } from '../src/components/ui';
 import { colors, spacing } from '../src/theme';
 
-type CreatedChallenge = { id: string; funding_invoice: string; funding_payment_hash: string };
+type CreatedChallenge = { id: string; funding_invoice: string; funding_payment_hash: string; funding_status?: string; status?: string };
 
 export default function SponsorRoute() {
   const [title, setTitle] = useState('');
@@ -15,9 +17,11 @@ export default function SponsorRoute() {
   const [budgetCkb, setBudgetCkb] = useState('10');
   const [created, setCreated] = useState<CreatedChallenge | null>(null);
   const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
 
   async function create() {
     try {
+      setBusy(true);
       setError('');
       const today = new Date();
       const end = new Date(today); end.setDate(end.getDate() + 7);
@@ -32,20 +36,29 @@ export default function SponsorRoute() {
       setCreated(result);
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : 'Could not create challenge.');
-    }
+    } finally { setBusy(false); }
+  }
+
+  async function verifyFunding() {
+    if (!created) return;
+    try {
+      setBusy(true); setError('');
+      const result = await apiRequest<CreatedChallenge>(`/v1/challenges/${created.id}/verify-funding`, { method: 'POST', body: '{}' });
+      setCreated(result);
+    } catch (caught) { setError(caught instanceof Error ? caught.message : 'Could not verify funding.'); }
+    finally { setBusy(false); }
   }
 
   return <ScrollView style={styles.screen} contentContainerStyle={styles.content}>
     <TouchableOpacity onPress={() => router.back()}><Text style={styles.back}>← Challenges</Text></TouchableOpacity>
-    <Text style={styles.eyebrow}>SPONSOR STUDIO</Text><Text style={styles.title}>Fund movement, transparently.</Text>
-    <Text style={styles.intro}>Walk creates a real Fiber invoice for the entire reward budget. The challenge stays inactive until that exact invoice is paid.</Text>
-    {created ? <View style={styles.invoiceCard}><Text style={styles.invoiceKicker}>FUNDING INVOICE READY</Text><Text style={styles.invoiceTitle}>Challenge remains locked</Text><Text selectable style={styles.invoice}>{created.funding_invoice}</Text><Text style={styles.note}>After payment, use the backend funding-verification endpoint. Only a `Paid` invoice activates rewards.</Text></View> : <View style={styles.form}>
+    <PageHeader eyebrow="SPONSOR STUDIO" title="Turn a goal into a shared win." intro="Set the movement goal and reward budget. Walk keeps the challenge closed until the full budget is received." />
+    {created ? <View style={styles.invoiceCard}><StatusPill label={created.funding_status === 'confirmed' ? 'CHALLENGE ACTIVE' : 'AWAITING PAYMENT'} tone={created.funding_status === 'confirmed' ? 'success' : 'warning'} /><Text style={styles.invoiceTitle}>{created.funding_status === 'confirmed' ? 'Ready for walkers' : 'Fund the reward pool'}</Text><Text style={styles.note}>{created.funding_status === 'confirmed' ? 'The budget is confirmed and the challenge is visible to participants.' : 'Pay this one-time testnet invoice from a compatible wallet. The reward pool activates only after settlement.'}</Text><View style={styles.invoiceBox}><Copy color={colors.muted} size={16}/><Text numberOfLines={5} selectable style={styles.invoice}>{created.funding_invoice}</Text></View>{error ? <Text style={styles.error}>{error}</Text> : null}{created.funding_status === 'confirmed' ? <ActionButton label="Return to challenges" onPress={() => router.replace('/(tabs)/challenges')} tone="lime" /> : <ActionButton busy={busy} label="I’ve paid — check status" onPress={verifyFunding} tone="lime" />}</View> : <View style={styles.form}>
       <TextInput onChangeText={setTitle} placeholder="Challenge title" placeholderTextColor={colors.muted} style={styles.input} value={title} />
       <TextInput multiline onChangeText={setDescription} placeholder="Tell walkers why this matters" placeholderTextColor={colors.muted} style={[styles.input, styles.multiline]} value={description} />
       <View style={styles.row}><TextInput keyboardType="number-pad" onChangeText={setTarget} placeholder="Target steps" placeholderTextColor={colors.muted} style={[styles.input, styles.flex]} value={target} /><TextInput keyboardType="decimal-pad" onChangeText={setRewardCkb} placeholder="Reward CKB" placeholderTextColor={colors.muted} style={[styles.input, styles.flex]} value={rewardCkb} /></View>
       <TextInput keyboardType="decimal-pad" onChangeText={setBudgetCkb} placeholder="Total budget CKB" placeholderTextColor={colors.muted} style={styles.input} value={budgetCkb} />
       {error ? <Text style={styles.error}>{error}</Text> : null}
-      <TouchableOpacity disabled={title.trim().length < 3} onPress={create} style={[styles.button, title.trim().length < 3 && styles.disabled]}><Text style={styles.buttonText}>Create funding invoice</Text></TouchableOpacity>
+      <ActionButton busy={busy} disabled={title.trim().length < 3} label="Continue to funding" onPress={create} />
     </View>}
   </ScrollView>;
 }
@@ -60,6 +73,6 @@ const styles = StyleSheet.create({
   form: { marginTop: 26 }, input: { backgroundColor: colors.card, borderColor: colors.border, borderRadius: 14, borderWidth: 1, color: colors.forest, fontSize: 15, marginTop: 12, minHeight: 54, paddingHorizontal: 15 },
   multiline: { minHeight: 100, paddingTop: 15, textAlignVertical: 'top' }, row: { flexDirection: 'row', gap: 10 }, flex: { flex: 1 },
   button: { alignItems: 'center', backgroundColor: colors.forest, borderRadius: 15, marginTop: 22, padding: 17 }, buttonText: { color: '#FFFFFF', fontWeight: '800' }, disabled: { opacity: 0.45 }, error: { color: '#A13B2A', marginTop: 12 },
-  invoiceCard: { backgroundColor: colors.forest, borderRadius: 24, marginTop: 28, padding: 24 }, invoiceKicker: { color: colors.lime, fontSize: 10, fontWeight: '900', letterSpacing: 1.5 },
-  invoiceTitle: { color: '#FFFFFF', fontSize: 23, fontWeight: '900', marginTop: 8 }, invoice: { color: '#D6E0DA', fontSize: 11, lineHeight: 17, marginTop: 18 }, note: { color: '#D6E0DA', fontSize: 12, lineHeight: 18, marginTop: 18 },
+  invoiceCard: { backgroundColor: colors.forest, borderRadius: 28, gap: 17, marginTop: 28, padding: 24 },
+  invoiceTitle: { color: '#FFFFFF', fontSize: 25, fontWeight: '900' }, invoiceBox: { backgroundColor: '#0E3025', borderRadius: 14, flexDirection: 'row', gap: 10, padding: 14 }, invoice: { color: '#D6E0DA', flex: 1, fontSize: 10, lineHeight: 16 }, note: { color: '#D6E0DA', fontSize: 13, lineHeight: 20 },
 });

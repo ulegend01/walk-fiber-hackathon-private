@@ -61,7 +61,11 @@ test('secure shared challenge and payout lifecycle', async () => {
 
   await addActivity(service, walkerSession, [{ localDate: '2026-12-06', steps: 12000 }]);
   await addActivity(service, secondSession, [{ localDate: '2026-12-06', steps: 12000 }]);
-  assert.equal(service.leaderboard(walker, community.id, '2026-12-01', '2026-12-07').length, 3);
+  const board = service.leaderboard(walker, community.id, '2026-12-01', '2026-12-07');
+  assert.equal(board.length, 3);
+  assert.deepEqual(board.map(entry => entry.rank), [1, 2, 3]);
+  assert.equal(board.filter(entry => entry.steps === 12000).length, 2);
+  assert.equal(service.listCommunities(second)[0].member_count, 3);
 
   const replayNonce = service.issueActivityNonce(walker).nonce;
   await service.syncActivity(walker, { nonce: replayNonce, source: 'health-connect', days: [{ localDate: '2026-12-05', steps: 1 }] }, 'valid-attestation');
@@ -79,9 +83,14 @@ test('secure shared challenge and payout lifecycle', async () => {
   assert.equal(challenge.funding_status, 'confirmed');
   service.joinChallenge(walker, challenge.id);
   service.joinChallenge(second, challenge.id);
+  const walkerChallenge = service.listChallenges(walker).find(item => item.id === challenge.id);
+  assert.equal(walkerChallenge.joined, 1);
+  assert.equal(walkerChallenge.participant_count, 2);
+  assert.equal(service.rewardEligibility(walker, challenge.id).eligible, true);
 
   const claim = await service.createRewardClaim(walker, challenge.id, { payoutInvoice: 'reward-invoice' });
   assert.equal(claim.status, 'queued');
+  assert.equal(service.rewardEligibility(walker, challenge.id).claimStatus, 'queued');
   await assert.rejects(() => service.createRewardClaim(walker, challenge.id, { payoutInvoice: 'reward-invoice' }), /already claimed|already used/i);
   await assert.rejects(() => service.createRewardClaim(second, challenge.id, { payoutInvoice: 'reward-invoice' }), /budget is exhausted/i);
   await assert.rejects(() => service.processQueuedClaims(walker), /Administrator/);

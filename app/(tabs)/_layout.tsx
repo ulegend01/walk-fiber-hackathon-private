@@ -1,14 +1,9 @@
 import { Tabs } from 'expo-router';
-import { Text } from 'react-native';
+import { Award, Footprints, UserRound, UsersRound } from 'lucide-react-native';
 
 import { colors } from '../../src/theme';
 
-const icons: Record<string, string> = {
-  index: '●',
-  challenges: '◆',
-  community: '◎',
-  profile: '◐',
-};
+const icons = { index: Footprints, challenges: Award, community: UsersRound, profile: UserRound } as const;
 
 export default function TabLayout() {
   return (
@@ -17,9 +12,9 @@ export default function TabLayout() {
         headerShown: false,
         tabBarActiveTintColor: colors.forest,
         tabBarInactiveTintColor: colors.muted,
-        tabBarStyle: { backgroundColor: colors.card, borderTopColor: colors.border, height: 66, paddingTop: 7 },
-        tabBarLabelStyle: { fontSize: 11, fontWeight: '700', paddingBottom: 8 },
-        tabBarIcon: ({ color }) => <Text style={{ color, fontSize: 17 }}>{icons[route.name] ?? '•'}</Text>,
+        tabBarStyle: { backgroundColor: '#FFFEFA', borderTopColor: colors.border, height: 72, paddingTop: 8 },
+        tabBarLabelStyle: { fontSize: 10, fontWeight: '800', paddingBottom: 9 },
+        tabBarIcon: ({ color, focused }) => { const Icon = icons[route.name as keyof typeof icons] ?? Footprints; return <Icon color={color} fill={focused ? colors.lime : 'transparent'} size={20} strokeWidth={focused ? 2.6 : 2} />; },
       })}
     >
       <Tabs.Screen name="index" options={{ title: 'Today' }} />

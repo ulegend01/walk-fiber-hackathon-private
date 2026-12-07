@@ -32,14 +32,15 @@ export async function clearApiToken() {
 export async function apiRequest<T>(path: string, options: RequestInit = {}): Promise<T> {
   if (!isSharedBackendConfigured()) throw new Error('Shared Walk services are not configured in this build.');
   const token = await getApiToken();
-  const response = await fetch(`${API_URL}${path}`, {
-    ...options,
-    headers: {
-      'content-type': 'application/json',
-      ...(token ? { authorization: `Bearer ${token}` } : {}),
-      ...options.headers,
-    },
-  });
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 15_000);
+  let response: Response;
+  try {
+    response = await fetch(`${API_URL}${path}`, { ...options, signal: controller.signal, headers: { 'content-type': 'application/json', ...(token ? { authorization: `Bearer ${token}` } : {}), ...options.headers } });
+  } catch (error) {
+    if (error instanceof Error && error.name === 'AbortError') throw new Error('Walk took too long to respond. Check your connection and try again.');
+    throw new Error('Walk could not reach the shared service. Check your connection and try again.');
+  } finally { clearTimeout(timeout); }
   const payload = await response.json().catch(() => ({}));
   if (!response.ok) throw new Error(payload.error ?? `Walk service returned ${response.status}.`);
   return payload as T;

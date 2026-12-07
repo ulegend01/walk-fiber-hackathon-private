@@ -1,12 +1,14 @@
 import { Buffer } from 'node:buffer';
 import { createServer } from 'node:http';
 
-export function createHttpServer({ service, allowedOrigins = [] }) {
+export function createHttpServer({ service, allowedOrigins = [], publicHtml = '', requireHttps = false }) {
   return createServer(async (request, response) => {
     try {
       const url = new URL(request.url, 'http://walk.local');
       applyCors(request, response, allowedOrigins);
+      if (requireHttps && request.headers['x-forwarded-proto'] !== 'https' && url.pathname !== '/health') return send(response, 426, { error: 'HTTPS is required.' });
       if (request.method === 'OPTIONS') return send(response, 204, null);
+      if (request.method === 'GET' && url.pathname === '/' && publicHtml) return sendHtml(response, publicHtml);
       if (request.method === 'GET' && url.pathname === '/health') return send(response, 200, { status: 'ok' });
 
       const body = ['POST', 'PUT', 'PATCH'].includes(request.method) ? await readJson(request) : {};
@@ -22,7 +24,7 @@ export function createHttpServer({ service, allowedOrigins = [] }) {
       if (request.method === 'POST' && url.pathname === '/v1/activity/sync') {
         return send(response, 200, await service.syncActivity(user, body, request.headers['x-walk-attestation']));
       }
-      if (request.method === 'GET' && url.pathname === '/v1/challenges') return send(response, 200, { challenges: service.listChallenges() });
+      if (request.method === 'GET' && url.pathname === '/v1/challenges') return send(response, 200, { challenges: service.listChallenges(user) });
       if (request.method === 'POST' && url.pathname === '/v1/sponsor/challenges') return send(response, 201, await service.createSponsoredChallenge(user, body));
       if (request.method === 'GET' && url.pathname === '/v1/claims') return send(response, 200, { claims: service.listClaims(user) });
       if (request.method === 'POST' && url.pathname === '/v1/admin/payouts/process') return send(response, 200, { claims: await service.processQueuedClaims(user) });
@@ -37,6 +39,8 @@ export function createHttpServer({ service, allowedOrigins = [] }) {
       if (request.method === 'POST' && match) return send(response, 200, service.joinChallenge(user, match[1]));
       match = url.pathname.match(/^\/v1\/challenges\/([^/]+)\/claim$/);
       if (request.method === 'POST' && match) return send(response, 201, await service.createRewardClaim(user, match[1], body));
+      match = url.pathname.match(/^\/v1\/challenges\/([^/]+)\/eligibility$/);
+      if (request.method === 'GET' && match) return send(response, 200, service.rewardEligibility(user, match[1]));
 
       send(response, 404, { error: 'Route not found.' });
     } catch (error) {
@@ -86,4 +90,11 @@ function send(response, status, value) {
   if (value === null) return response.end();
   response.setHeader('content-type', 'application/json; charset=utf-8');
   response.end(JSON.stringify(value));
+}
+
+function sendHtml(response, value) {
+  response.statusCode = 200;
+  response.setHeader('content-type', 'text/html; charset=utf-8');
+  response.setHeader('content-security-policy', "default-src 'self'; style-src 'unsafe-inline'; img-src 'self' data:; base-uri 'none'; frame-ancestors 'none'; form-action 'none'");
+  response.end(value);
 }

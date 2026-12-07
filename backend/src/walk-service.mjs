@@ -193,10 +193,21 @@ export class WalkService {
     return this.getChallenge(challengeId);
   }
 
-  listChallenges() {
+  listChallenges(user) {
     return this.db.prepare(`SELECT c.*,u.display_name sponsor_name,
-      (SELECT COUNT(*) FROM challenge_participations p WHERE p.challenge_id=c.id) participant_count
-      FROM sponsored_challenges c JOIN users u ON u.id=c.sponsor_id ORDER BY c.created_at DESC`).all();
+      (SELECT COUNT(*) FROM challenge_participations p WHERE p.challenge_id=c.id) participant_count,
+      EXISTS(SELECT 1 FROM challenge_participations p WHERE p.challenge_id=c.id AND p.user_id=?) joined,
+      EXISTS(SELECT 1 FROM reward_claims r WHERE r.challenge_id=c.id AND r.user_id=?) claimed
+      FROM sponsored_challenges c JOIN users u ON u.id=c.sponsor_id ORDER BY c.created_at DESC`).all(user.id, user.id);
+  }
+
+  rewardEligibility(user, challengeId) {
+    const challenge = this.getChallenge(challengeId);
+    const joined = Boolean(this.db.prepare('SELECT 1 FROM challenge_participations WHERE challenge_id=? AND user_id=?').get(challengeId, user.id));
+    const verifiedSteps = Number(this.db.prepare(`SELECT COALESCE(SUM(steps),0) total FROM verified_activity WHERE user_id=? AND local_date BETWEEN ? AND ? AND source='health-connect'`).get(user.id, challenge.starts_on, challenge.ends_on).total);
+    const existingClaim = this.db.prepare('SELECT status FROM reward_claims WHERE challenge_id=? AND user_id=?').get(challengeId, user.id);
+    const funded = challenge.funding_status === 'confirmed' && challenge.status === 'active';
+    return { challengeId, eligible: funded && joined && verifiedSteps >= challenge.target_steps && !existingClaim, funded, joined, verifiedSteps, targetSteps: challenge.target_steps, claimStatus: existingClaim?.status ?? null, reason: !funded ? 'Challenge funding is not confirmed.' : !joined ? 'Join the challenge first.' : verifiedSteps < challenge.target_steps ? 'More verified steps are needed.' : existingClaim ? 'A claim already exists.' : null };
   }
 
   joinChallenge(user, challengeId) {
