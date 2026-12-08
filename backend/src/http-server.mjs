@@ -11,7 +11,8 @@ export function createHttpServer({ service, allowedOrigins = [], publicHtml = ''
       if (request.method === 'OPTIONS') return send(response, 204, null);
       if (request.method === 'GET' && url.pathname === '/' && publicHtml) return sendHtml(response, publicHtml);
       if (request.method === 'GET' && url.pathname === '/app.js' && publicScript) return sendScript(response, publicScript);
-      if (request.method === 'GET' && url.pathname === '/download/android' && androidApkPath && existsSync(androidApkPath)) {
+      if (request.method === 'GET' && url.pathname === '/download/android') {
+        if (!androidApkPath || !existsSync(androidApkPath)) return send(response, 404, { error: 'The Android package is not currently available.' });
         const stats = statSync(androidApkPath);
         response.statusCode = 200;
         response.setHeader('content-type', 'application/vnd.android.package-archive');
@@ -133,6 +134,6 @@ function sendScript(response, value) {
   response.statusCode = 200;
   response.setHeader('content-type', 'text/javascript; charset=utf-8');
   response.setHeader('content-security-policy', "default-src 'none'; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'");
-  response.setHeader('cache-control', 'public, max-age=300');
+  response.setHeader('cache-control', 'no-cache');
   response.end(value);
 }

@@ -197,7 +197,7 @@ async function loadCommunities(discover = false) {
 
 function communityCard(item, discovery = false) {
   const joined = discovery ? Boolean(item.joined) : true;
-  return `<article class="item"><div class="item-top"><div><h4>${escapeHtml(item.name)}</h4><div class="meta">${escapeHtml(item.member_count ?? 0)} members · ${escapeHtml(item.visibility)} circle</div></div><span class="pill">${joined ? 'Member' : 'Discover'}</span></div><p class="copy">${escapeHtml(item.description || 'A place to keep moving together.')}</p><div class="item-actions">${discovery && !joined ? `<button class="small-button primary" data-action="join-community" data-id="${escapeHtml(item.id)}">Join circle</button>` : ''}${joined ? `<button class="small-button" data-action="community-details" data-id="${escapeHtml(item.id)}">Members & weekly movement</button>` : ''}</div><div class="detail" id="community-detail-${escapeHtml(item.id)}" hidden></div></article>`;
+  return `<article class="item"><div class="item-top"><div><h4>${escapeHtml(item.name)}</h4><div class="meta">${plural(item.member_count ?? 0, "member")} · ${escapeHtml(item.visibility)} circle</div></div><span class="pill">${joined ? 'Member' : 'Discover'}</span></div><p class="copy">${escapeHtml(item.description || 'A place to keep moving together.')}</p><div class="item-actions">${discovery && !joined ? `<button class="small-button primary" data-action="join-community" data-id="${escapeHtml(item.id)}">Join circle</button>` : ''}${joined ? `<button class="small-button" data-action="community-details" data-id="${escapeHtml(item.id)}">Members & weekly movement</button>` : ''}</div><div class="detail" id="community-detail-${escapeHtml(item.id)}" hidden></div></article>`;
 }
 
 $('#new-community').addEventListener('click', () => {
@@ -235,7 +235,7 @@ async function showCommunityDetails(communityId) {
     const leaderMap = new Map((community.leaderboard || []).map(row => [row.user_id, row]));
     const invitation = community.role === 'owner' || community.role === 'moderator' ? `<button class="small-button" data-action="invite-community" data-id="${escapeHtml(communityId)}">Create invitation</button>` : '';
     const inviteForm = `<div class="row" style="margin:12px 0"><div class="field"><label>Have an invite?</label><input data-invite-input placeholder="Paste invite code"></div><button class="small-button" data-action="accept-invite">Join with code</button></div>`;
-    slot.innerHTML = `<p class="copy">${escapeHtml(community.description || 'Walking together, at your own pace.')}</p><p class="meta">${escapeHtml(community.visibility)} circle · ${members.members.length} members</p>${members.members.map(member=>{const board=leaderMap.get(member.user_id);return `<div class="member-row"><span class="rank">${escapeHtml(board?.rank ?? '–')}</span><div class="member-copy"><b>${escapeHtml(member.display_name)}</b><small>@${escapeHtml(member.handle)} · ${escapeHtml(member.role)}</small></div><b class="meta">${escapeHtml(Number(board?.steps ?? 0).toLocaleString())} steps</b></div>`}).join('')||'<p class="copy">No members yet.</p>'}<div class="item-actions">${invitation}</div>${inviteForm}<p class="message" data-community-message role="status"></p>`;
+    slot.innerHTML = `<p class="copy">${escapeHtml(community.description || 'Walking together, at your own pace.')}</p><p class="meta">${escapeHtml(community.visibility)} circle · ${plural(members.members.length, "member")}</p>${members.members.map(member=>{const board=leaderMap.get(member.user_id);return `<div class="member-row"><span class="rank">${escapeHtml(board?.rank ?? '–')}</span><div class="member-copy"><b>${escapeHtml(member.display_name)}</b><small>@${escapeHtml(member.handle)} · ${escapeHtml(member.role)}</small></div><b class="meta">${escapeHtml(Number(board?.steps ?? 0).toLocaleString())} steps</b></div>`}).join('')||'<p class="copy">No members yet.</p>'}<div class="item-actions">${invitation}</div>${inviteForm}<p class="message" data-community-message role="status"></p>`;
   } catch (error) { slot.textContent = error.message; }
 }
 
@@ -296,4 +296,19 @@ async function start() {
   try { await openAccount(); }
   catch { sessionStorage.removeItem(TOKEN_KEY); showWorkspace(false); }
 }
+function plural(count, word) { const n = Number(count) || 0; return n + ' ' + word + (n === 1 ? '' : 's'); }
+
+// Give every label an association to its control so assistive technology announces field names.
+let labelCounter = 0;
+function linkLabels(root) {
+  root.querySelectorAll?.('.field > label:not([for])').forEach(label => {
+    const control = label.parentElement.querySelector('input, select, textarea');
+    if (!control) return;
+    if (!control.id) control.id = 'field-auto-' + (++labelCounter);
+    label.setAttribute('for', control.id);
+  });
+}
+new MutationObserver(records => records.forEach(record => record.addedNodes.forEach(node => { if (node.nodeType === 1) linkLabels(node); })))
+  .observe(document.body, { childList: true, subtree: true });
+linkLabels(document);
 void start();

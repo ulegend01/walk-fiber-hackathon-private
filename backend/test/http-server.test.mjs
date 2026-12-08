@@ -90,3 +90,23 @@ test('authenticated HTTP routes keep private groups private and expose safe chal
   assert.equal((await request(`/v1/challenges/${challenge.value.id}/participants`, sponsorToken)).status, 200);
   assert.equal((await request('/v1/admin/payouts/process', walkerToken, {}, 'POST')).status, 404);
 });
+
+test('APK download is public, served only from the configured file, and a missing file is 404 not 401', async t => {
+  const { mkdtempSync, writeFileSync, rmSync } = await import('node:fs');
+  const { tmpdir } = await import('node:os');
+  const { join } = await import('node:path');
+  const directory = mkdtempSync(join(tmpdir(), 'walk-apk-'));
+  t.after(() => rmSync(directory, { recursive: true, force: true }));
+  const apk = join(directory, 'release.apk');
+  const service = { authenticate() { const error = new Error('Authentication required.'); error.status = 401; throw error; } };
+  const missing = createHttpServer({ service, androidApkPath: apk });
+  await new Promise(done => missing.listen(0, '127.0.0.1', done));
+  t.after(() => missing.close());
+  assert.equal((await fetch(`http://127.0.0.1:${missing.address().port}/download/android`)).status, 404);
+  writeFileSync(apk, Buffer.from('PK-test-apk'));
+  const response = await fetch(`http://127.0.0.1:${missing.address().port}/download/android`);
+  assert.equal(response.status, 200);
+  assert.equal(response.headers.get('content-type'), 'application/vnd.android.package-archive');
+  assert.equal(await response.text(), 'PK-test-apk');
+  assert.equal((await fetch(`http://127.0.0.1:${missing.address().port}/download/%2e%2e/release.apk`)).status, 401);
+});

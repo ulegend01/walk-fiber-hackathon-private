@@ -113,4 +113,24 @@ const paid = domain.markRewardPaid(
 assert.equal(paid.status, 'paid');
 assert.throws(() => domain.markRewardPaid(claim, 'simulated', ''), /paying state/);
 
-console.log('Walk domain tests: 12 assertions passed');
+
+const day = ms => new Date(ms).toISOString().slice(0, 10);
+const rec = (id, start, end, count, method = 2, origin = 'com.example.tracker') => ({ metadata: { id, dataOrigin: origin, recordingMethod: method }, startTime: start, endTime: end, count });
+const part = domain.partitionStepEvidence([
+  rec('ok1', '2026-12-05T08:00:00Z', '2026-12-05T08:30:00Z', 900),
+  rec('manual', '2026-12-05T09:00:00Z', '2026-12-05T09:30:00Z', 500, 3),
+  rec('midnight', '2026-12-05T23:50:00Z', '2026-12-06T00:10:00Z', 300),
+  rec('ovA', '2026-12-05T10:00:00Z', '2026-12-05T10:30:00Z', 600),
+  rec('ovB', '2026-12-05T10:15:00Z', '2026-12-05T10:45:00Z', 600, 2, 'com.other.watch'),
+  rec('inner', '2026-12-05T12:05:00Z', '2026-12-05T12:10:00Z', 50),
+  rec('outer', '2026-12-05T12:00:00Z', '2026-12-05T12:30:00Z', 800),
+  rec('ok2', '2026-12-05T14:00:00Z', '2026-12-05T14:20:00Z', 700),
+], day);
+assert.deepEqual(part.eligible.map(r => r.recordId), ['ok1', 'ok2']);
+assert.deepEqual(Object.fromEntries(part.excluded.map(e => [e.record.recordId, e.reason])), {
+  manual: 'manual-or-unknown', midnight: 'crosses-midnight', ovA: 'overlaps-other-record', ovB: 'overlaps-other-record',
+  inner: 'overlaps-other-record', outer: 'overlaps-other-record',
+});
+assert.equal(part.eligible[0].count, 900);
+
+console.log('Walk domain tests: 15 assertions passed');
