@@ -79,6 +79,43 @@ export function openDatabase(path) {
       FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
     );
 
+    CREATE TABLE IF NOT EXISTS testnet_demo_activity_nonces (
+      nonce_hash TEXT PRIMARY KEY,
+      challenge_id TEXT NOT NULL,
+      user_id TEXT NOT NULL,
+      expires_at TEXT NOT NULL,
+      consumed_at TEXT,
+      FOREIGN KEY (challenge_id) REFERENCES sponsored_challenges(id) ON DELETE CASCADE,
+      FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+    );
+
+    CREATE TABLE IF NOT EXISTS testnet_demo_activity_evidence (
+      id TEXT PRIMARY KEY,
+      challenge_id TEXT NOT NULL,
+      user_id TEXT NOT NULL,
+      evidence_hash TEXT NOT NULL UNIQUE,
+      total_steps INTEGER NOT NULL CHECK (total_steps BETWEEN 0 AND 900000),
+      summary_json TEXT NOT NULL,
+      status TEXT NOT NULL CHECK (status IN ('pending','approved','rejected')),
+      reviewed_by TEXT,
+      review_acknowledged INTEGER NOT NULL DEFAULT 0 CHECK (review_acknowledged IN (0,1)),
+      created_at TEXT NOT NULL,
+      reviewed_at TEXT,
+      FOREIGN KEY (challenge_id) REFERENCES sponsored_challenges(id) ON DELETE CASCADE,
+      FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
+      FOREIGN KEY (reviewed_by) REFERENCES users(id) ON DELETE RESTRICT
+    );
+
+    CREATE TABLE IF NOT EXISTS testnet_demo_activity_record_hashes (
+      record_hash TEXT PRIMARY KEY,
+      challenge_id TEXT NOT NULL,
+      user_id TEXT NOT NULL,
+      evidence_id TEXT NOT NULL,
+      FOREIGN KEY (challenge_id) REFERENCES sponsored_challenges(id) ON DELETE CASCADE,
+      FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
+      FOREIGN KEY (evidence_id) REFERENCES testnet_demo_activity_evidence(id) ON DELETE CASCADE
+    );
+
     CREATE TABLE IF NOT EXISTS verified_activity (
       user_id TEXT NOT NULL,
       local_date TEXT NOT NULL,
@@ -88,6 +125,20 @@ export function openDatabase(path) {
       attestation_id TEXT NOT NULL,
       captured_at TEXT NOT NULL,
       PRIMARY KEY (user_id, local_date),
+      FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+    );
+
+    CREATE TABLE IF NOT EXISTS verified_activity_records (
+      record_hash TEXT PRIMARY KEY,
+      user_id TEXT NOT NULL,
+      local_date TEXT NOT NULL,
+      data_origin TEXT NOT NULL,
+      recording_method INTEGER NOT NULL CHECK (recording_method IN (1,2)),
+      start_ms INTEGER NOT NULL,
+      end_ms INTEGER NOT NULL,
+      steps INTEGER NOT NULL CHECK (steps BETWEEN 1 AND 50000),
+      evidence_hash TEXT NOT NULL,
+      captured_at TEXT NOT NULL,
       FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
     );
 
@@ -151,6 +202,9 @@ export function openDatabase(path) {
     );
 
     CREATE INDEX IF NOT EXISTS idx_activity_date ON verified_activity(local_date);
+    CREATE INDEX IF NOT EXISTS idx_activity_records_user_date ON verified_activity_records(user_id,local_date);
+    CREATE INDEX IF NOT EXISTS idx_demo_activity_review ON testnet_demo_activity_evidence(challenge_id,status,created_at);
+    CREATE INDEX IF NOT EXISTS idx_demo_activity_user ON testnet_demo_activity_evidence(user_id,challenge_id,status);
     CREATE INDEX IF NOT EXISTS idx_claim_status ON reward_claims(status);
     CREATE INDEX IF NOT EXISTS idx_membership_user ON community_memberships(user_id);
   `);

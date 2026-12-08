@@ -1,13 +1,14 @@
 import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { ArrowLeft, CalendarDays, Footprints, Users } from 'lucide-react-native';
 import { useCallback, useState } from 'react';
-import { Pressable, ScrollView, Share, StyleSheet, Text, View } from 'react-native';
+import { Alert, Pressable, ScrollView, Share, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { apiRequest } from '../../src/api/client';
 import { ActionButton, Avatar, SectionTitle, StatePanel, StatusPill } from '../../src/components/ui';
 import { getProfile, getVerifiedActivity, joinLocalChallenge, listLocalChallenges, type LocalChallenge } from '../../src/data/database';
 import { getOrCreateLocalSubjectId } from '../../src/data/session';
+import { submitChallengeActivityForTestnetReview } from '../../src/health/testnet-demo-evidence';
 import { colors } from '../../src/theme';
 
 type Challenge = {
@@ -16,9 +17,11 @@ type Challenge = {
   funding_status?: string; status?: string; phase?: string; sponsor_name?: string;
   participant_count?: number; joined?: number; claimed?: number; can_manage_funding?: boolean;
   starts_on?: string; ends_on?: string; verified_steps?: number; funding_invoice?: string;
+  activity_policy?: 'testnet-demo-human-review'; activity_review_status?: 'not-submitted' | 'pending' | 'approved' | 'rejected' | null;
 };
 type Eligibility = { eligible: boolean; funded: boolean; joined: boolean; verifiedSteps: number; targetSteps: number; claimStatus: string | null; reason: string | null };
 type Participant = { display_name: string; handle: string; joined_at: string; verified_steps: number; rank: number };
+type DemoReview = { id: string; displayName: string; handle: string; totalSteps: number; status: 'pending' | 'approved' | 'rejected'; summary: { localDate: string; dataOrigin: string; recordingMethod: string; recordCount: number; steps: number; windowStart: string; windowEnd: string }[] };
 
 export default function ChallengeDetailRoute() {
   const { id } = useLocalSearchParams<{ id: string }>();
@@ -26,6 +29,7 @@ export default function ChallengeDetailRoute() {
   const [local, setLocal] = useState<LocalChallenge | null>(null);
   const [eligibility, setEligibility] = useState<Eligibility | null>(null);
   const [participants, setParticipants] = useState<Participant[]>([]);
+  const [demoReviews, setDemoReviews] = useState<DemoReview[]>([]);
   const [progress, setProgress] = useState(0);
   const [busy, setBusy] = useState(false);
   const [loading, setLoading] = useState(true);
@@ -40,6 +44,7 @@ export default function ChallengeDetailRoute() {
       if (localChallenge) {
         setDetail(null); setEligibility(null);
         setParticipants([]);
+        setDemoReviews([]);
         if (localChallenge.joinedAt) {
           const start = new Date(localChallenge.joinedAt);
           const end = new Date(start); end.setDate(end.getDate() + localChallenge.durationDays - 1);
@@ -51,16 +56,23 @@ export default function ChallengeDetailRoute() {
       } else {
         const response = await apiRequest<{ challenge: Challenge }>(`/v1/challenges/${id}`);
         setDetail(response.challenge); setProgress(response.challenge.verified_steps ?? 0);
+        const reviewsPromise = response.challenge.activity_policy
+          ? apiRequest<{ reviews: DemoReview[] }>(`/v1/testnet-demo/challenges/${id}/reviews`).catch(() => ({ reviews: [] as DemoReview[] }))
+          : Promise.resolve({ reviews: [] as DemoReview[] });
         if (response.challenge.joined) {
-          const [state, participantList] = await Promise.all([
+          const [state, participantList, reviewList] = await Promise.all([
             apiRequest<Eligibility>(`/v1/challenges/${id}/eligibility`),
             apiRequest<{ participants: Participant[] }>(`/v1/challenges/${id}/participants`),
+            reviewsPromise,
           ]);
-          setEligibility(state); setParticipants(participantList.participants);
+          setEligibility(state); setParticipants(participantList.participants); setDemoReviews(reviewList.reviews);
         } else if (response.challenge.can_manage_funding) {
-          const participantList = await apiRequest<{ participants: Participant[] }>(`/v1/challenges/${id}/participants`);
-          setEligibility(null); setParticipants(participantList.participants);
-        } else { setEligibility(null); setParticipants([]); }
+          const [participantList, reviewList] = await Promise.all([
+            apiRequest<{ participants: Participant[] }>(`/v1/challenges/${id}/participants`),
+            reviewsPromise,
+          ]);
+          setEligibility(null); setParticipants(participantList.participants); setDemoReviews(reviewList.reviews);
+        } else { setEligibility(null); setParticipants([]); setDemoReviews([]); }
       }
     } catch (caught) { setError(caught instanceof Error ? caught.message : 'Challenge details could not be loaded.'); }
     finally { setLoading(false); }
@@ -79,6 +91,31 @@ export default function ChallengeDetailRoute() {
     catch (caught) { setError(caught instanceof Error ? caught.message : 'Could not check funding.'); }
     finally { setBusy(false); }
   }
+  async function submitDemoActivity() {
+    if (!detail?.starts_on || !detail.ends_on) return;
+    try {
+      setBusy(true); setError('');
+      await submitChallengeActivityForTestnetReview(detail.id, detail.starts_on, detail.ends_on);
+      await refresh();
+    } catch (caught) { setError(caught instanceof Error ? caught.message : 'Could not prepare activity for review.'); }
+    finally { setBusy(false); }
+  }
+  async function reviewDemoActivity(review: DemoReview, decision: 'approve' | 'reject') {
+    try {
+      setBusy(true); setError('');
+      await apiRequest(`/v1/testnet-demo/reviews/${encodeURIComponent(review.id)}`, {
+        method: 'POST',
+        body: JSON.stringify({ decision, reviewedOnDevice: true }),
+      });
+      await refresh();
+    } catch (caught) { setError(caught instanceof Error ? caught.message : 'Could not save the activity review.'); }
+    finally { setBusy(false); }
+  }
+  function confirmDemoReview(review: DemoReview, decision: 'approve' | 'reject') {
+    Alert.alert('Check the activity on this phone',
+      'Compare the submitted dates, source and activity with the participant’s Health Connect history on this device. This is a testnet-only human check, not cryptographic proof of walking.',
+      [{ text: 'Cancel', style: 'cancel' }, { text: decision === 'approve' ? 'I checked — approve' : 'I checked — decline', onPress: () => { void reviewDemoActivity(review, decision); } }]);
+  }
   async function shareInvoice() { if (detail?.funding_invoice) await Share.share({ message: detail.funding_invoice, title: 'Walk challenge funding invoice' }); }
 
   const challenge = detail ?? local;
@@ -93,6 +130,10 @@ export default function ChallengeDetailRoute() {
   const phase = detail?.phase ?? (joined && value >= target ? 'completed' : joined ? 'active' : 'upcoming');
   const funded = detail?.funding_status === 'confirmed';
   const canVerifyFunding = Boolean(detail?.can_manage_funding && detail.funding_status !== 'confirmed');
+  const demoParticipant = Boolean(detail?.activity_policy && joined);
+  const demoReviewer = Boolean(detail?.activity_policy && detail.can_manage_funding);
+  const demoStatus = detail?.activity_review_status ?? 'not-submitted';
+  const canSubmitDemoActivity = demoParticipant && !['pending', 'approved'].includes(demoStatus);
   const hostedId = detail?.id ?? String(id);
   const hostedTitle = detail?.title ?? challenge.title;
   const phaseLabel = isLocal ? (phase === 'completed' ? 'COMPLETE' : joined ? 'IN PROGRESS' : 'READY TO JOIN') : phase === 'active' ? 'IN PROGRESS' : phase === 'upcoming' ? (funded === false && detail ? 'FUNDING IN PROGRESS' : 'COMING UP') : phase.toUpperCase();
@@ -113,6 +154,8 @@ export default function ChallengeDetailRoute() {
       <View style={styles.rules}><Rule label="Your goal" value={`${target.toLocaleString()} ${isLocal ? 'on-device steps' : 'verified steps'}`} /><Rule label="Time window" value={detail?.starts_on && detail.ends_on ? `${formatDate(detail.starts_on)} to ${formatDate(detail.ends_on)}` : `${local?.durationDays} days after joining`} /><Rule label="People walking" value={detail ? `${detail.participant_count ?? 0}` : 'Just you'} />{detail ? <Rule label="Reward pool" value={`${formatCkb(detail.budget_shannons ?? '0')} CKB total`} /> : <Rule label="Cost" value="Free" />}</View>
 
       {!isLocal && detail?.funding_status === 'confirmed' ? <View style={styles.pool}><Text style={styles.poolTitle}>Sponsor reward</Text><Text style={styles.poolAmount}>{formatCkb(detail.reward_per_user ?? '0')} CKB <Text style={styles.poolSub}>per eligible finisher</Text></Text><Text style={styles.poolNote}>The pool is held against the sponsor’s confirmed funding. Rewards are only available after the activity and eligibility checks pass.</Text></View> : null}
+      {demoParticipant ? <View style={styles.demoPanel}><Text style={styles.demoTitle}>Testnet demonstration · human review</Text><Text style={styles.demoCopy}>Walk reads recorded step entries from Health Connect. Manual and unknown entries, reused records, overlapping time ranges and implausible rates are excluded. A separate sponsor account must compare this evidence with the Health Connect history on this phone. This review is only for the listed testnet challenge; it is not device attestation or proof of movement. Production rewards remain locked.</Text>{demoStatus === 'pending' ? <Text style={styles.demoStatus}>Your activity is waiting for the sponsor’s review.</Text> : demoStatus === 'approved' ? <Text style={styles.demoStatus}>Your activity review is complete. Reward eligibility is shown below.</Text> : demoStatus === 'rejected' ? <Text style={styles.demoStatus}>This activity was not approved. Sync new recorded activity and try again.</Text> : null}{canSubmitDemoActivity ? <ActionButton busy={busy} label="Share Health Connect activity for test review" onPress={() => { void submitDemoActivity(); }} tone="light" /> : null}</View> : null}
+      {demoReviewer ? <><SectionTitle>Testnet activity review</SectionTitle>{demoReviews.filter(item => item.status === 'pending').length ? demoReviews.filter(item => item.status === 'pending').map(review => <View key={review.id} style={styles.reviewCard}><Text style={styles.reviewName}>{review.displayName} · @{review.handle}</Text><Text style={styles.reviewSteps}>{review.totalSteps.toLocaleString()} recorded steps</Text>{review.summary.map((item, index) => <Text key={`${item.localDate}-${index}`} style={styles.reviewSource}>{formatDate(item.localDate)} · {item.steps.toLocaleString()} steps · {item.dataOrigin} · {item.recordingMethod} · {item.recordCount} records · {formatTime(item.windowStart)}–{formatTime(item.windowEnd)}</Text>)}<Text style={styles.reviewNotice}>Please compare these dates and source entries against Health Connect on this phone before deciding.</Text><View style={styles.reviewButtons}><Pressable accessibilityRole="button" accessibilityState={{ disabled: busy }} disabled={busy} onPress={() => confirmDemoReview(review, 'reject')} style={[styles.reviewButton, busy && styles.reviewDisabled]}><Text style={styles.reviewButtonText}>Decline</Text></Pressable><Pressable accessibilityRole="button" accessibilityState={{ disabled: busy }} disabled={busy} onPress={() => confirmDemoReview(review, 'approve')} style={[styles.reviewButton, styles.approveButton, busy && styles.reviewDisabled]}><Text style={styles.approveText}>Review & approve</Text></Pressable></View></View>) : <StatePanel title="No activity awaiting review" body="A participant’s evidence appears here after they share recorded Health Connect activity." />}</> : null}
       {!isLocal && joined ? <><SectionTitle>Participants</SectionTitle>{participants.length ? participants.map(person => <View key={person.handle} style={styles.participant}><Text style={styles.participantRank}>{person.rank}</Text><Avatar name={person.display_name} size={36}/><View style={styles.participantCopy}><Text style={styles.participantName}>{person.display_name}</Text><Text style={styles.participantHandle}>@{person.handle}</Text></View><Text style={styles.participantSteps}>{person.verified_steps.toLocaleString()}</Text></View>) : <StatePanel title="You’re the first walker" body="Other participants appear here after they join. No sample profiles are added." />}</> : null}
       {!isLocal && detail && detail.funding_status !== 'confirmed' ? <View style={styles.waitPanel}><Text style={styles.waitTitle}>Waiting for sponsor funding</Text><Text style={styles.waitCopy}>This challenge stays closed until the full reward pool has been received.</Text>{detail.funding_invoice ? <><Text style={styles.invoiceLabel}>Funding invoice</Text><Text selectable style={styles.invoice}>{detail.funding_invoice}</Text><ActionButton label="Share funding invoice" onPress={shareInvoice} tone="light" /></> : null}{canVerifyFunding ? <ActionButton busy={busy} label="Check payment status" onPress={verifyFunding} tone="dark" /> : null}</View> : null}
       {error ? <Text style={styles.error}>{error}</Text> : null}
@@ -128,9 +171,11 @@ export default function ChallengeDetailRoute() {
 function Back({ onPress }: { onPress: () => void }) { return <Pressable accessibilityRole="button" onPress={onPress} style={styles.back}><ArrowLeft color={colors.forest} size={18}/><Text style={styles.backText}>Challenges</Text></Pressable>; }
 function Rule({ label, value }: { label: string; value: string }) { return <View style={styles.rule}><Text style={styles.ruleLabel}>{label}</Text><Text style={styles.ruleValue}>{value}</Text></View>; }
 function formatDate(value: string) { return new Date(`${value}T12:00:00`).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' }); }
+function formatTime(value: string) { return new Date(value).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }); }
 function formatCkb(value: string) { return (Number(value) / 100_000_000).toLocaleString(undefined, { maximumFractionDigits: 2 }); }
 
 const styles = StyleSheet.create({
+  demoPanel: { backgroundColor: '#EAF0D7', borderRadius: 17, marginTop: 16, padding: 16 }, demoTitle: { color: colors.forest, fontSize: 14, fontWeight: '900' }, demoCopy: { color: colors.forestSoft, fontSize: 11, lineHeight: 17, marginTop: 7, marginBottom: 10 }, demoStatus: { color: colors.forest, fontSize: 12, fontWeight: '800', marginVertical: 8 }, reviewCard: { backgroundColor: '#FFFEFA', borderColor: colors.border, borderRadius: 16, borderWidth: 1, marginBottom: 9, padding: 14 }, reviewName: { color: colors.ink, fontSize: 13, fontWeight: '900' }, reviewSteps: { color: colors.forest, fontSize: 18, fontWeight: '900', marginTop: 6 }, reviewSource: { color: colors.muted, fontSize: 10, lineHeight: 16, marginTop: 4 }, reviewNotice: { color: '#725A18', fontSize: 10, lineHeight: 15, marginTop: 9 }, reviewButtons: { flexDirection: 'row', gap: 8, marginTop: 11 }, reviewButton: { alignItems: 'center', borderColor: colors.border, borderRadius: 11, borderWidth: 1, flex: 1, justifyContent: 'center', minHeight: 42, padding: 7 }, approveButton: { backgroundColor: colors.lime, borderColor: colors.lime }, reviewButtonText: { color: colors.forest, fontSize: 11, fontWeight: '800' }, approveText: { color: colors.forest, fontSize: 11, fontWeight: '900' }, reviewDisabled: { opacity: 0.55 },
   screen: { backgroundColor: colors.background, flex: 1 }, content: { padding: 22, paddingTop: 12, paddingBottom: 36 }, back: { alignItems: 'center', alignSelf: 'flex-start', flexDirection: 'row', gap: 7, marginBottom: 17, minHeight: 42, paddingRight: 10 }, backText: { color: colors.forest, fontSize: 13, fontWeight: '800' },
   hero: { backgroundColor: colors.forest, borderRadius: 22, padding: 20 }, heroTop: { alignItems: 'center', flexDirection: 'row', justifyContent: 'space-between' }, byline: { color: '#D6E0DA', fontSize: 11, fontWeight: '700' }, title: { color: '#FFFFFF', fontSize: 25, fontWeight: '900', letterSpacing: -0.7, lineHeight: 30, marginTop: 16 }, description: { color: '#DAE4DE', fontSize: 14, lineHeight: 21, marginTop: 8 }, heroMeta: { borderTopColor: '#385E4F', borderTopWidth: 1, gap: 12, marginTop: 17, paddingTop: 14 }, heroMetaItem: { alignItems: 'center', flexDirection: 'row', gap: 8 }, heroMetaText: { color: '#FFFFFF', fontSize: 12, fontWeight: '700' },
   progressCard: { backgroundColor: '#FFFEFA', borderColor: colors.border, borderRadius: 18, borderWidth: 1, padding: 18 }, progressTop: { alignItems: 'center', flexDirection: 'row', gap: 9 }, progressIcon: { alignItems: 'center', backgroundColor: colors.lime, borderRadius: 12, height: 32, justifyContent: 'center', width: 32 }, progressCaption: { color: colors.muted, fontSize: 10, fontWeight: '900', letterSpacing: 1 }, progressValue: { color: colors.forest, fontSize: 26, fontWeight: '900', marginTop: 14 }, progressTarget: { color: colors.muted, fontSize: 13, fontWeight: '700' }, track: { backgroundColor: '#E7EBE2', borderRadius: 7, height: 8, marginTop: 12, overflow: 'hidden' }, fill: { backgroundColor: colors.moss, borderRadius: 7, height: 8 }, helper: { color: colors.muted, fontSize: 12, lineHeight: 18, marginTop: 11 }, rules: { backgroundColor: '#FFFEFA', borderColor: colors.border, borderRadius: 17, borderWidth: 1, paddingHorizontal: 16 }, rule: { alignItems: 'center', borderBottomColor: colors.border, borderBottomWidth: 1, flexDirection: 'row', justifyContent: 'space-between', minHeight: 48 }, ruleLabel: { color: colors.muted, fontSize: 12 }, ruleValue: { color: colors.ink, fontSize: 12, fontWeight: '800', maxWidth: '58%', textAlign: 'right' }, pool: { backgroundColor: '#E8F0D6', borderRadius: 17, marginTop: 16, padding: 17 }, poolTitle: { color: colors.forest, fontSize: 14, fontWeight: '900' }, poolAmount: { color: colors.forest, fontSize: 22, fontWeight: '900', marginTop: 6 }, poolSub: { color: colors.forestSoft, fontSize: 12, fontWeight: '700' }, poolNote: { color: colors.forestSoft, fontSize: 12, lineHeight: 18, marginTop: 5 }, waitPanel: { backgroundColor: '#F5E7BD', borderRadius: 16, gap: 9, marginTop: 14, padding: 15 }, waitTitle: { color: '#624C15', fontSize: 14, fontWeight: '900' }, waitCopy: { color: '#624C15', fontSize: 12, lineHeight: 18 }, invoiceLabel: { color: '#624C15', fontSize: 11, fontWeight: '900', marginTop: 5 }, invoice: { backgroundColor: '#FFFEFA', borderRadius: 9, color: colors.ink, fontSize: 9, lineHeight: 15, padding: 9 }, participant: { alignItems: 'center', backgroundColor: '#FFFEFA', borderColor: colors.border, borderRadius: 14, borderWidth: 1, flexDirection: 'row', gap: 8, marginBottom: 7, padding: 10 }, participantRank: { color: colors.moss, fontSize: 14, fontWeight: '900', width: 18 }, participantCopy: { flex: 1 }, participantName: { color: colors.ink, fontSize: 12, fontWeight: '900' }, participantHandle: { color: colors.muted, fontSize: 10, marginTop: 3 }, participantSteps: { color: colors.forest, fontSize: 12, fontWeight: '900' }, error: { color: colors.danger, fontSize: 13, marginVertical: 10 }, success: { backgroundColor: '#E8F0D6', borderRadius: 15, marginTop: 15, padding: 15 }, successText: { color: colors.forest, fontSize: 13, fontWeight: '800', lineHeight: 19 },

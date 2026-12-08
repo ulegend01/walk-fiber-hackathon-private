@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 
 import { createHttpServer } from '../src/http-server.mjs';
 import { openDatabase } from '../src/database.mjs';
@@ -11,6 +13,27 @@ class FiberForRoutes {
   async getInvoice() { return { status: 'Paid' }; }
 }
 class AttestationForRoutes { async verify() { throw new Error('No activity should be accepted in this route check.'); } }
+
+test('public preview serves the real product onboarding script under a same-origin policy', async t => {
+  const publicHtml = readFileSync(new URL('../public/index.html', import.meta.url), 'utf8');
+  const publicScript = readFileSync(new URL('../public/app.js', import.meta.url), 'utf8');
+  const server = createHttpServer({
+    service: { authenticate() { return { id: 'preview-test-user' }; } },
+    publicHtml, publicScript, androidApkPath: resolve('artifacts', 'missing-walk-test.apk'),
+  });
+  await new Promise(resolveListen => server.listen(0, '127.0.0.1', resolveListen));
+  t.after(() => server.close());
+  const base = `http://127.0.0.1:${server.address().port}`;
+  const page = await fetch(`${base}/`);
+  assert.equal(page.status, 200);
+  assert.match(await page.text(), /Go further,<br>together/);
+  assert.match(page.headers.get('content-security-policy'), /script-src 'self'/);
+  const script = await fetch(`${base}/app.js`);
+  assert.equal(script.status, 200);
+  assert.match(script.headers.get('content-type'), /javascript/);
+  assert.match(await script.text(), /\/v1\/auth\/register/);
+  assert.equal((await fetch(`${base}/download/android`)).status, 404);
+});
 
 test('authenticated HTTP routes keep private groups private and expose safe challenge details', async t => {
   const database = openDatabase(':memory:');

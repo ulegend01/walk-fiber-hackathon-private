@@ -20,19 +20,30 @@ const attestation = process.env.WALK_ATTESTATION_VERIFY_URL
     })
   : new DenyAllAttestationVerifier();
 const rewardNetwork = process.env.WALK_REWARD_NETWORK ?? 'disabled';
+const demoPolicy = process.env.WALK_TESTNET_DEMO_POLICY === 'human-review-v1'
+  ? {
+      mode: 'human-review-v1',
+      challengeIds: csv(process.env.WALK_TESTNET_DEMO_CHALLENGE_IDS),
+      participantIds: csv(process.env.WALK_TESTNET_DEMO_PARTICIPANT_IDS),
+      reviewerIds: csv(process.env.WALK_TESTNET_DEMO_REVIEWER_IDS),
+    }
+  : null;
 const networkVerifier = () => verifyFiberTestnetNetwork(fiber, {
   rpcUrl: process.env.WALK_CKB_TESTNET_RPC_URL ?? 'https://testnet.ckb.dev/',
 });
-const service = new WalkService({ database, fiber, attestation, rewardNetwork, networkVerifier });
+const service = new WalkService({ database, fiber, attestation, rewardNetwork, demoPolicy, networkVerifier });
 const allowedOrigins = String(process.env.WALK_ALLOWED_ORIGINS ?? '').split(',').map(value => value.trim()).filter(Boolean);
 const publicHtml = readFileSync(resolve('backend', 'public', 'index.html'), 'utf8');
-const server = createHttpServer({ service, allowedOrigins, publicHtml, requireHttps: process.env.WALK_REQUIRE_HTTPS === 'true' });
+const publicScript = readFileSync(resolve('backend', 'public', 'app.js'), 'utf8');
+const androidApkPath = resolve('artifacts', 'Walk-1.2.2-arm64-funnel.apk');
+const server = createHttpServer({ service, allowedOrigins, publicHtml, publicScript, androidApkPath, requireHttps: process.env.WALK_REQUIRE_HTTPS === 'true' });
 
 server.listen(port, host, () => {
   console.log(`Walk API listening on http://${host}:${port}`);
   if (!process.env.WALK_ATTESTATION_VERIFY_URL) {
     console.warn('Shared activity sync is locked: WALK_ATTESTATION_VERIFY_URL is not configured.');
   }
+  if (demoPolicy) console.warn('Testnet human-review activity policy is enabled for its explicit challenge and account allowlists only.');
   if (rewardNetwork === 'testnet') {
     const payoutTimer = setInterval(() => {
       service.processQueuedClaims().catch(() => console.error('Walk payout reconciliation tick failed.'));
@@ -57,3 +68,5 @@ function shutdown(signal) {
 }
 process.on('SIGINT', () => shutdown('SIGINT'));
 process.on('SIGTERM', () => shutdown('SIGTERM'));
+
+function csv(value) { return String(value ?? '').split(',').map(item => item.trim()).filter(Boolean); }
