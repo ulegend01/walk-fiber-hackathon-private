@@ -103,3 +103,10 @@ Railway CLI is installed locally but no Railway account is authenticated. Railwa
 - Read-only eligibility for the joined participant is `funded=true`, `joined=true`, `eligible=false` (`More verified steps are needed.`); no verified activity or reward claims exist.
 - The user confirmed on the Xiaomi that the joined community detail displays both accounts under Members/Weekly movement with no network error. No member names or step totals were recorded.
 - The user confirmed that Reward history on the participant account shows the correct `Nothing claimed yet` empty state without a service error.
+
+## Release 1.2.2 and download route (2026-12-08)
+
+- Current package: `artifacts/Walk-1.2.2-arm64-funnel.apk` (SHA-256 `FBA9AA3A0C313C0EA974EA4EA631248AF149A20ED151A8DC98524EE5C2DCBCB1`), debug-certificate signed (fingerprint `fac61745…033b9c`) for sideload compatibility; not a Play release key. The server serves exactly this file at `/download/android` (GET/HEAD, public, `no-cache`); if it is missing the route returns 404. To ship a new APK, update the filename in `backend/src/server.mjs` and restart the API.
+- Restart procedure: take a snapshot with SQLite online backup (never copy only `walk.sqlite` — data lives in the WAL), stop only the API PID, wait for `WalkDemoApi` to relaunch it, then check `/health` (200), unauthenticated `/v1/challenges` (401), and that ports 8227/8237 stay loopback-only.
+- Build: reuse Gradle outputs unless native code changed; delete `android/app/build/generated/assets` to force a fresh JS bundle, then verify new strings exist in `assets/index.android.bundle`. A build begun before client edits must be discarded.
+- `.gitignore` now excludes all SQLite/db files, snapshots, `*-evidence-export*` and the demo policy file.

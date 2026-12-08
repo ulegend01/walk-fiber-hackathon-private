@@ -3,7 +3,7 @@
 ## Hosted preview
 
 - Product and live web experience: `https://[HOSTNAME REDACTED]/`
-- Android package: `https://[HOSTNAME REDACTED]/download/android`
+- Android package: `https://[HOSTNAME REDACTED]/download/android` (Walk 1.2.2, GET/HEAD, public)
 - API health check: `https://[HOSTNAME REDACTED]/health`
 - The Windows host must be online. Tailscale Funnel exposes only the Walk API on loopback port 8787. Fiber RPC ports 8227 and 8237 remain private.
 

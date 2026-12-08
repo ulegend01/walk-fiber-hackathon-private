@@ -48,3 +48,10 @@ Android Key Attestation is independent of Play installation and can be evaluated
 - Testnet sponsor funding: one existing real CKB testnet payment funds the challenge; no new funding or channel action is part of this change.
 - Reward claim and payout: remain locked until genuine evidence is submitted, the separate sponsor account compares it on the phone and approves, and the participant supplies a correctly sized CKB testnet invoice. No claim or payout is asserted by this policy implementation alone.
 - Production: remote attestation is unconfigured; production reward ingestion remains denied. The debug-signed sideload is not a production distribution artifact.
+
+## Ambiguous records, release 1.2.2
+
+- The Android client submits Health Connect records exactly as returned. It excludes (never edits, splits or apportions) manual/unknown-method records, records without metadata, records crossing local midnight, and every record overlapping another (same or different source). Exclusion can only lower a total.
+- The client also compares the submitted total with Health Connect's own de-duplicated `aggregateRecord` total and refuses to upload if it is larger. Participants must consent in a dialog before any upload and are told how many entries were left out.
+- Evidence below the challenge target is refused before storage. A declined review releases its record hashes so genuine, longer evidence can be resubmitted; approved evidence keeps its hashes consumed.
+- None of this proves physical walking. It reduces accidental double-counting and trivial manual entry. The server still cannot verify that client JSON came from the Android API, and sponsor approval is a trust-based human check restricted to the testnet allowlist. Production remains fail-closed.
