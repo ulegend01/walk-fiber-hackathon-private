@@ -7,7 +7,7 @@ export type StepEvidenceRecord = {
   count: number;
 };
 
-export type EvidenceExclusion = 'manual-or-unknown' | 'missing-metadata' | 'crosses-midnight' | 'overlaps-other-record' | 'invalid-interval';
+export type EvidenceExclusion = 'other-source' | 'manual-or-unknown' | 'missing-metadata' | 'crosses-midnight' | 'overlaps-other-record' | 'invalid-interval';
 
 export type EvidencePartition = {
   eligible: StepEvidenceRecord[];
@@ -58,4 +58,38 @@ export function partitionStepEvidence(
     else eligible.push(record);
   });
   return { eligible, excluded };
+}
+
+export type SourceSelection = EvidencePartition & {
+  chosenOrigin: string | null;
+  candidates: { origin: string; eligibleCount: number; eligibleSteps: number }[];
+};
+
+/**
+ * Health Connect de-duplicates overlapping sources by priority rather than adding them. Walk does the
+ * conservative equivalent: each source is evaluated on its own and only the single source with the most
+ * unambiguous steps is submitted, exactly as recorded. Other sources' records are left out (never merged,
+ * edited or apportioned), which can only lower the total.
+ */
+export function selectSingleSourceEvidence(
+  raw: Parameters<typeof partitionStepEvidence>[0],
+  localDay: (ms: number) => string
+): SourceSelection {
+  const groups = new Map<string, typeof raw[number][]>();
+  for (const item of raw) {
+    const origin = item.metadata?.dataOrigin ?? '';
+    groups.set(origin, [...(groups.get(origin) ?? []), item]);
+  }
+  const results = [...groups].map(([origin, items]) => ({ origin, partition: partitionStepEvidence(items, localDay) }));
+  const steps = (result: (typeof results)[number]) => result.partition.eligible.reduce((total, record) => total + record.count, 0);
+  const usable = results.filter(result => result.origin && result.partition.eligible.length);
+  usable.sort((a, b) => steps(b) - steps(a) || a.origin.localeCompare(b.origin));
+  const chosen = usable[0];
+  const candidates = usable.map(result => ({ origin: result.origin, eligibleCount: result.partition.eligible.length, eligibleSteps: steps(result) }));
+  const excluded: EvidencePartition['excluded'] = [];
+  for (const result of results) {
+    excluded.push(...result.partition.excluded);
+    if (result !== chosen) for (const record of result.partition.eligible) excluded.push({ record, reason: 'other-source' });
+  }
+  return { eligible: chosen ? chosen.partition.eligible : [], excluded, chosenOrigin: chosen?.origin ?? null, candidates };
 }

@@ -133,4 +133,17 @@ assert.deepEqual(Object.fromEntries(part.excluded.map(e => [e.record.recordId, e
 });
 assert.equal(part.eligible[0].count, 900);
 
-console.log('Walk domain tests: 15 assertions passed');
+
+const sel = domain.selectSingleSourceEvidence([
+  ...[0, 1, 2].map(i => rec('fit' + i, '2026-12-05T08:0' + (i * 2) + ':00Z', '2026-12-05T08:0' + (i * 2 + 1) + ':00Z', 100 + i, 2, 'com.google.android.apps.fitness')),
+  ...[0, 1, 2].map(i => rec('phone' + i, '2026-12-05T08:0' + (i * 2) + ':00Z', '2026-12-05T08:0' + (i * 2 + 1) + ':00Z', 110 + i, 2, 'com.android.healthconnect.phone.x')),
+], day);
+assert.equal(sel.chosenOrigin, 'com.android.healthconnect.phone.x');
+assert.deepEqual(sel.eligible.map(r => r.recordId), ['phone0', 'phone1', 'phone2']);
+assert.equal(sel.excluded.filter(e => e.reason === 'other-source').length, 3);
+assert.equal(sel.eligible.reduce((n, r) => n + r.count, 0), 333);
+const none = domain.selectSingleSourceEvidence([rec('m', '2026-12-05T08:00:00Z', '2026-12-05T08:10:00Z', 50, 3)], day);
+assert.equal(none.chosenOrigin, null);
+assert.equal(none.eligible.length, 0);
+
+console.log('Walk domain tests: 20 assertions passed');
