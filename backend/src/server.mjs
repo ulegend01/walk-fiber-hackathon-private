@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs';
 import { DenyAllAttestationVerifier, RemoteAttestationVerifier } from './attestation.mjs';
 import { openDatabase } from './database.mjs';
 import { FiberClient } from './fiber-client.mjs';
+import { verifyFiberTestnetNetwork } from './network-guard.mjs';
 import { createHttpServer } from './http-server.mjs';
 import { WalkService } from './walk-service.mjs';
 
@@ -18,7 +19,11 @@ const attestation = process.env.WALK_ATTESTATION_VERIFY_URL
       policy: process.env.WALK_ATTESTATION_POLICY ?? 'production-play',
     })
   : new DenyAllAttestationVerifier();
-const service = new WalkService({ database, fiber, attestation });
+const rewardNetwork = process.env.WALK_REWARD_NETWORK ?? 'disabled';
+const networkVerifier = () => verifyFiberTestnetNetwork(fiber, {
+  rpcUrl: process.env.WALK_CKB_TESTNET_RPC_URL ?? 'https://testnet.ckb.dev/',
+});
+const service = new WalkService({ database, fiber, attestation, rewardNetwork, networkVerifier });
 const allowedOrigins = String(process.env.WALK_ALLOWED_ORIGINS ?? '').split(',').map(value => value.trim()).filter(Boolean);
 const publicHtml = readFileSync(resolve('backend', 'public', 'index.html'), 'utf8');
 const server = createHttpServer({ service, allowedOrigins, publicHtml, requireHttps: process.env.WALK_REQUIRE_HTTPS === 'true' });
@@ -28,4 +33,27 @@ server.listen(port, host, () => {
   if (!process.env.WALK_ATTESTATION_VERIFY_URL) {
     console.warn('Shared activity sync is locked: WALK_ATTESTATION_VERIFY_URL is not configured.');
   }
+  if (rewardNetwork === 'testnet') {
+    const payoutTimer = setInterval(() => {
+      service.processQueuedClaims().catch(() => console.error('Walk payout reconciliation tick failed.'));
+    }, 15_000);
+    payoutTimer.unref();
+    service.processQueuedClaims().catch(() => console.error('Walk payout reconciliation startup check failed.'));
+  }
 });
+
+let shuttingDown = false;
+function shutdown(signal) {
+  if (shuttingDown) return;
+  shuttingDown = true;
+  console.log(`Walk API received ${signal}; closing the HTTP listener and SQLite connection.`);
+  const forcedExit = setTimeout(() => process.exit(1), 10_000);
+  forcedExit.unref();
+  server.close(() => {
+    clearTimeout(forcedExit);
+    database.close();
+    process.exit(0);
+  });
+}
+process.on('SIGINT', () => shutdown('SIGINT'));
+process.on('SIGTERM', () => shutdown('SIGTERM'));

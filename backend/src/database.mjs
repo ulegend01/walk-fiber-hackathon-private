@@ -28,6 +28,15 @@ export function openDatabase(path) {
       FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
     );
 
+    CREATE TABLE IF NOT EXISTS sponsor_grants (
+      user_id TEXT PRIMARY KEY,
+      network TEXT NOT NULL CHECK (network = 'testnet'),
+      budget_cap_shannons TEXT NOT NULL CHECK (budget_cap_shannons = '100000000'),
+      allocated_shannons TEXT NOT NULL DEFAULT '0',
+      granted_at TEXT NOT NULL,
+      FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE RESTRICT
+    );
+
     CREATE TABLE IF NOT EXISTS communities (
       id TEXT PRIMARY KEY,
       slug TEXT NOT NULL UNIQUE,
@@ -121,6 +130,7 @@ export function openDatabase(path) {
       payout_invoice TEXT NOT NULL,
       payout_payment_hash TEXT NOT NULL UNIQUE,
       status TEXT NOT NULL CHECK (status IN ('queued', 'paying', 'paid', 'failed')),
+      send_attempted INTEGER NOT NULL DEFAULT 0 CHECK (send_attempted IN (0,1)),
       fiber_payment_hash TEXT,
       failure_reason TEXT,
       created_at TEXT NOT NULL,
@@ -148,6 +158,18 @@ export function openDatabase(path) {
   if (!communityColumns.includes('visibility')) {
     database.exec("ALTER TABLE communities ADD COLUMN visibility TEXT NOT NULL DEFAULT 'private' CHECK (visibility IN ('public','private'))");
   }
+  const sponsorGrantColumns = database.prepare('PRAGMA table_info(sponsor_grants)').all().map(column => column.name);
+  if (!sponsorGrantColumns.includes('allocated_shannons')) {
+    database.exec("ALTER TABLE sponsor_grants ADD COLUMN allocated_shannons TEXT NOT NULL DEFAULT '0'");
+  }
+  const rewardClaimColumns = database.prepare('PRAGMA table_info(reward_claims)').all().map(column => column.name);
+  if (!rewardClaimColumns.includes('send_attempted')) {
+    database.exec('ALTER TABLE reward_claims ADD COLUMN send_attempted INTEGER NOT NULL DEFAULT 0 CHECK (send_attempted IN (0,1))');
+  }
+  database.exec(`UPDATE users SET role='user'
+    WHERE role='admin' OR (role='sponsor' AND NOT EXISTS(
+      SELECT 1 FROM sponsor_grants g WHERE g.user_id=users.id
+    ))`);
   return database;
 }
 

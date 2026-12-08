@@ -14,7 +14,7 @@ Internet → HTTPS edge → Walk API 127.0.0.1:8787 → Fiber RPC 127.0.0.1:8237
 
 As of 2026-12-08, the stable preview is `https://[HOSTNAME REDACTED]`. Tailscale Funnel maps HTTPS `/` to `http://127.0.0.1:8787`; external checks returned HTTP 200 for `/` and `/health`, and HTTP 401 for unauthenticated `/v1/me` and `/v1/challenges`. Keep the Windows host and network online. This is a locally hosted hackathon preview, not production hosting.
 
-The Walk API uses the persistent `backend/data/walk.sqlite` database and binds only to `127.0.0.1:8787` with `WALK_REQUIRE_HTTPS=true`. Fiber RPC endpoints `127.0.0.1:8227` and `127.0.0.1:8237` remain private and are not proxied. Tailscale runs as an automatic Windows service. `WalkDemoApi` starts the API as the limited interactive user at Windows logon; no reboot test has been performed. The obsolete `WalkDemoTunnel` Quick Tunnel task remains disabled.
+The Walk API uses the persistent `backend/data/walk.sqlite` database and binds only to `127.0.0.1:8787` with `WALK_REQUIRE_HTTPS=true`. Fiber RPC endpoints `127.0.0.1:8227` and `127.0.0.1:8237` remain private and are not proxied. Tailscale runs as an automatic Windows service and its Funnel route persists through client/network reconnection. `WalkDemoApi` starts the limited-user launcher at logon and checks API health every minute; it can relaunch an exited API process while that user session is active. The task is allowed to start and continue on battery. The Fiber recovery supervisor is also a hidden limited-user logon task; it reattaches to the existing Node A and Node B processes and relaunches only a process that has exited, using that node's existing directory. This host has not been rebooted or had a service crash induced to exercise recovery, to avoid putting the live Fiber channel at risk. The obsolete `WalkDemoTunnel` Quick Tunnel task remains disabled.
 
 The Tailscale visual policy grants the `funnel` node attribute to the signed-in owner account because the policy editor offers no per-device selector for this user-owned node. This does not edit the existing grants or SSH rules. The public Funnel route is configured only on the Windows PC and points only to the Walk API; the account-level policy scope means other devices owned by this account also receive the attribute.
 
@@ -42,6 +42,8 @@ For a production service, use a properly managed host and TLS endpoint. A locall
 No Cloudflare credentials or controlled domain are configured on this computer. Do not switch the installed app to a named Cloudflare URL until the owner supplies a controlled domain and completes authorization.
 
 The current APK is signed with the local Android debug certificate. It is for the hackathon preview and direct testing. Do not treat its signing identity as the dedicated sideload attestation identity or a Play Store release key. Shared activity ingestion remains fail-closed until the attestation verifier is provisioned.
+
+Testnet reward operations must use the official HTTPS CKB testnet RPC and match the hardcoded testnet genesis hash against the local Fiber node's `node_info.chain_hash`. The sponsor grant provisioner is limited to one registered account and 1 CKB total. The single real account is now host-authorized for testnet sponsorship, and one 1 CKB funded challenge is active in the persistent database. A payout send is never automatically repeated after an ambiguous RPC result; the internal worker only queries the same payment hash to reconcile it.
 
 ## Required host configuration
 
@@ -79,7 +81,25 @@ The current artifact uses the existing local debug signing certificate for sidel
 - HTTPS health check and authentication smoke test pass.
 - Both Fiber RPC and P2P exposure are checked from an external network; RPC must be unreachable.
 - Production attestation verifier passes a real device and rejects replay, wrong package, wrong signing certificate, stale token, modified payload, and untrusted device verdicts.
-- Multi-account invitation, leaderboard, eligibility, duplicate-claim, budget-exhaustion, payout retry, and receipt tests pass.
+- Multi-account invitation, leaderboard, eligibility, duplicate-claim, budget-exhaustion, no-double-send, and receipt-validation tests pass.
 - A protected release signing key replaces the debug certificate.
 
 Railway CLI is installed locally but no Railway account is authenticated. Railway would also not reach the loopback Fiber RPC on this computer, so deploying only the API there would break sponsor funding. Use a co-located VPS or a private network connection; public deployment requires host/domain credentials and explicit deployment authorization.
+
+## Verified integration checkpoint (2026-12-08)
+
+- `Walk-1.2.1-arm64-funnel.apk` was built and installed with `adb install -r`. SHA-256: `53C4C2362639360F377A8B738CB2D3FD424AB0F837DAE7741DD24DB5818BA710`. The Xiaomi reports version 1.2.1/code 4, retains its original first-install time, and retains Health Connect `READ_STEPS` permission. The release includes its production JavaScript bundle and targets the stable Funnel hostname.
+- A local SQLite snapshot was created at `backend/runtime/walk-before-restart-20261208.sqlite` before restarting the API. The service received SIGTERM, exited, and was restored by the scheduled `WalkDemoApi` task as a new process. Local and public `/health` remained HTTP 200; unauthenticated `/v1/me` remained HTTP 401. The persistent database reopened with one registered account and no communities, invitations, sponsor grant, sponsored challenge, verified activity, or claim.
+- API recovery through the task was exercised with a controlled service shutdown. No Windows reboot or Fiber process failure was induced. The Fiber recovery supervisor remains attached to the existing two node processes; the nodes, identities, channel, and balances were not changed. RPCs 8227/8237 bind only to loopback.
+- No sponsor account has been authorized and no challenge funding, participant activity, reward claim, or new payment has been created. A real registered sponsor account and a separate authenticated participant journey are required before the live Fiber funding harness can run. Reward activity remains fail-closed until an attestation verifier is provisioned.
+
+## Current sponsor and challenge state (2026-12-08)
+
+- The only registered Walk account was authorized locally as the dedicated testnet sponsor. The role change and one-account grant are audited; the cap is exactly 100,000,000 shannons (1 CKB). The app has a single sign-in flow; there is no self-service sponsor login or role selector. Sponsor UI appears for an account only after host authorization.
+- The persistent challenge `Walk Together: 10K Steps` (`chl_bf0c9aab-6615-4bd1-a283-610875d0db1c`) is active and funded with exactly 1 testnet CKB. Payment hash: `0xf6affeb10236755929cfc43b813ccf8e2ca8f70da247010f2d2417049aad970d`. Fiber payer returned `Success`; receiver invoice returned `Paid`; existing channel IDs/states did not change. See `FIBER_TESTNET_PAYMENT_PROOF.md`.
+- The user manually refreshed Challenges in Walk 1.2.1 on the Xiaomi and confirmed the active funded challenge card plus sponsor entry were visible. A second controlled API SIGTERM/recovery occurred after funding. API PID changed from 29780 to 32076; the same challenge remains active/confirmed in SQLite and the public HTTPS health check returns 200. The Fiber node processes were not restarted.
+- Two real accounts are registered (one sponsor, one standard participant). The participant joined the funded challenge and accepted a community invitation. SQLite now contains two communities, three memberships, and two invitations; one community has both accounts, and the live backend leaderboard returns two member rows. Verified activity, claims, and payouts remain zero because there is no configured trusted activity verifier.
+- The user confirmed the authenticated Community tab and their community detail/member screen loaded successfully on the Xiaomi.
+- Read-only eligibility for the joined participant is `funded=true`, `joined=true`, `eligible=false` (`More verified steps are needed.`); no verified activity or reward claims exist.
+- The user confirmed on the Xiaomi that the joined community detail displays both accounts under Members/Weekly movement with no network error. No member names or step totals were recorded.
+- The user confirmed that Reward history on the participant account shows the correct `Nothing claimed yet` empty state without a service error.

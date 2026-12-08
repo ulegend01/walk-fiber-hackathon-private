@@ -28,7 +28,6 @@ export function createHttpServer({ service, allowedOrigins = [], publicHtml = ''
       if (request.method === 'GET' && url.pathname === '/v1/challenges') return send(response, 200, { challenges: service.listChallenges(user) });
       if (request.method === 'POST' && url.pathname === '/v1/sponsor/challenges') return send(response, 201, await service.createSponsoredChallenge(user, body));
       if (request.method === 'GET' && url.pathname === '/v1/claims') return send(response, 200, { claims: service.listClaims(user) });
-      if (request.method === 'POST' && url.pathname === '/v1/admin/payouts/process') return send(response, 200, { claims: await service.processQueuedClaims(user) });
 
       let match = url.pathname.match(/^\/v1\/communities\/([^/]+)\/invitations$/);
       if (request.method === 'POST' && match) return send(response, 201, service.createInvitation(user, match[1], body));

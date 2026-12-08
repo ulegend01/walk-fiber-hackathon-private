@@ -1,3 +1,4 @@
+import { Buffer } from 'node:buffer';
 import { canonicalJson, hashPassword, id, opaqueToken, sha256, verifyPassword } from './security.mjs';
 import { fromHex } from './fiber-client.mjs';
 import { transaction } from './database.mjs';
@@ -7,11 +8,15 @@ const HANDLE = /^[a-z0-9_]{3,24}$/;
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 export class WalkService {
-  constructor({ database, fiber, attestation, now = () => new Date() }) {
+  constructor({ database, fiber, attestation, rewardNetwork = 'disabled', networkVerifier = async () => { throw new Error('Testnet network verification is not configured.'); }, now = () => new Date() }) {
     this.db = database;
     this.fiber = fiber;
     this.attestation = attestation;
+    this.rewardNetwork = rewardNetwork;
+    this.networkVerifier = networkVerifier;
+    this.networkVerifiedAt = 0;
     this.now = now;
+    this.payoutWorkerRunning = false;
   }
 
   register(input) {
@@ -196,32 +201,66 @@ export class WalkService {
   }
 
   async createSponsoredChallenge(user, input) {
-    if (!['sponsor', 'admin'].includes(user.role)) throw forbidden('Sponsor access is required.');
+    if (this.rewardNetwork !== 'testnet') throw forbidden('Sponsored rewards are disabled outside the configured CKB testnet.');
+    await this.assertTestnetNetwork();
+    if (user.role !== 'sponsor') throw forbidden('Sponsor access is required.');
+    const grant = this.db.prepare('SELECT network,budget_cap_shannons,allocated_shannons FROM sponsor_grants WHERE user_id=?').get(user.id);
+    if (!grant || grant.network !== 'testnet') throw forbidden('A host-authorized testnet sponsor grant is required.');
     const budget = positiveAmount(input.budgetShannons, 'budgetShannons');
     const reward = positiveAmount(input.rewardPerUser, 'rewardPerUser');
     if (reward > budget) throw bad('Per-user reward cannot exceed the challenge budget.');
     if (!isValidDay(input.startsOn) || !isValidDay(input.endsOn) || input.startsOn > input.endsOn) throw bad('Challenge dates are invalid.');
     if (input.communityId && !this.membership(input.communityId, user.id)) throw forbidden('Sponsor must belong to the selected community.');
+    const title = requiredText(input.title, 3, 80, 'title');
+    const description = String(input.description ?? '').trim().slice(0, 500);
+    const targetSteps = clampInteger(input.targetSteps, 1, 10_000_000, 'targetSteps');
     const challengeId = id('chl');
-    const invoiceResult = await this.fiber.createFundingInvoice({ amountShannons: budget.toString(), description: `Walk sponsor budget ${challengeId}` });
+    transaction(this.db, () => {
+      const current = this.db.prepare('SELECT network,budget_cap_shannons,allocated_shannons FROM sponsor_grants WHERE user_id=?').get(user.id);
+      if (!current || current.network !== 'testnet') throw forbidden('A host-authorized testnet sponsor grant is required.');
+      if (BigInt(current.allocated_shannons) + budget > BigInt(current.budget_cap_shannons)) throw forbidden('The testnet sponsor budget cap has been reached.');
+      this.db.prepare('UPDATE sponsor_grants SET allocated_shannons=? WHERE user_id=?')
+        .run((BigInt(current.allocated_shannons) + budget).toString(), user.id);
+    });
+    let invoiceResult;
+    try {
+      invoiceResult = await this.fiber.createFundingInvoice({ amountShannons: budget.toString(), description: `Walk sponsor budget ${challengeId}` });
+    } catch (error) {
+      this.releaseSponsorBudget(user.id, budget);
+      throw error;
+    }
     const paymentHash = invoiceResult?.invoice?.data?.payment_hash;
-    if (!/^0x[0-9a-fA-F]{64}$/.test(String(paymentHash)) || !invoiceResult.invoice_address) throw new Error('Fiber returned an invalid funding invoice.');
-    this.db.prepare(`INSERT INTO sponsored_challenges
-      (id,sponsor_id,community_id,title,description,target_steps,starts_on,ends_on,reward_per_user,
-       budget_shannons,reserved_shannons,paid_shannons,funding_status,funding_invoice,
-       funding_payment_hash,status,created_at)
-      VALUES (?,?,?,?,?,?,?,?,?,?,'0','0','pending',?,?,'draft',?)`).run(
-      challengeId, user.id, input.communityId ?? null, requiredText(input.title, 3, 80, 'title'),
-      String(input.description ?? '').trim().slice(0, 500), clampInteger(input.targetSteps, 1, 10_000_000, 'targetSteps'),
-      input.startsOn, input.endsOn, reward.toString(), budget.toString(), invoiceResult.invoice_address, paymentHash, this.iso()
-    );
+    const invoiceAmount = invoiceResult?.invoice?.amount;
+    let exactInvoiceAmount = false;
+    try { exactInvoiceAmount = typeof invoiceAmount === 'string' && fromHex(invoiceAmount) === budget.toString(); } catch { /* Invalid Fiber amount is rejected below. */ }
+    if (!/^0x[0-9a-fA-F]{64}$/.test(String(paymentHash)) || !invoiceResult.invoice_address
+      || invoiceResult.invoice.currency !== 'Fibt'
+      || !exactInvoiceAmount) {
+      this.releaseSponsorBudget(user.id, budget);
+      throw new Error('Fiber returned an invalid or incorrectly sized funding invoice.');
+    }
+    try {
+      this.db.prepare(`INSERT INTO sponsored_challenges
+        (id,sponsor_id,community_id,title,description,target_steps,starts_on,ends_on,reward_per_user,
+         budget_shannons,reserved_shannons,paid_shannons,funding_status,funding_invoice,
+         funding_payment_hash,status,created_at)
+        VALUES (?,?,?,?,?,?,?,?,?,?,'0','0','pending',?,?,'draft',?)`).run(
+        challengeId, user.id, input.communityId ?? null, title, description, targetSteps,
+        input.startsOn, input.endsOn, reward.toString(), budget.toString(), invoiceResult.invoice_address, paymentHash, this.iso()
+      );
+    } catch (error) {
+      this.releaseSponsorBudget(user.id, budget);
+      throw error;
+    }
     this.audit(user.id, 'challenge.funding_invoice_created', 'challenge', challengeId, { paymentHash, budget: budget.toString() });
     return this.getChallenge(challengeId);
   }
 
   async verifyChallengeFunding(user, challengeId) {
+    if (this.rewardNetwork !== 'testnet') throw forbidden('Testnet reward funding is disabled.');
+    await this.assertTestnetNetwork();
     const challenge = this.getChallenge(challengeId);
-    if (challenge.sponsor_id !== user.id && user.role !== 'admin') throw forbidden('Challenge sponsor access is required.');
+    if (challenge.sponsor_id !== user.id) throw forbidden('Challenge sponsor access is required.');
     const invoice = await this.fiber.getInvoice(challenge.funding_payment_hash);
     if (invoice.status !== 'Paid') return { ...challenge, funding_status: 'pending' };
     this.db.prepare(`UPDATE sponsored_challenges SET funding_status='confirmed',status='active' WHERE id=? AND funding_status='pending'`).run(challengeId);
@@ -231,16 +270,16 @@ export class WalkService {
 
   listChallenges(user) {
     const rows = this.db.prepare(`SELECT c.id FROM sponsored_challenges c
-      WHERE c.sponsor_id=? OR ?='admin' OR (c.funding_status='confirmed' AND
+      WHERE c.sponsor_id=? OR (c.funding_status='confirmed' AND
         (c.community_id IS NULL OR EXISTS(SELECT 1 FROM community_memberships m WHERE m.community_id=c.community_id AND m.user_id=?)))
-      ORDER BY c.created_at DESC`).all(user.id, user.role, user.id);
+      ORDER BY c.created_at DESC`).all(user.id, user.id);
     return rows.map(row => this.challengeDetail(user, row.id));
   }
 
   challengeDetail(user, challengeId) {
     const challenge = this.getChallenge(challengeId);
     const joined = Boolean(this.db.prepare('SELECT 1 FROM challenge_participations WHERE challenge_id=? AND user_id=?').get(challengeId, user.id));
-    if (challenge.funding_status !== 'confirmed' && challenge.sponsor_id !== user.id && user.role !== 'admin') throw notFound('Challenge not found.');
+    if (challenge.funding_status !== 'confirmed' && challenge.sponsor_id !== user.id) throw notFound('Challenge not found.');
     this.assertChallengeAccess(user, challenge);
     const participantCount = Number(this.db.prepare('SELECT COUNT(*) count FROM challenge_participations WHERE challenge_id=?').get(challengeId).count);
     const claimed = Boolean(this.db.prepare('SELECT 1 FROM reward_claims WHERE challenge_id=? AND user_id=?').get(challengeId, user.id));
@@ -263,7 +302,7 @@ export class WalkService {
       participant_count: participantCount, joined: Number(joined), claimed: Number(claimed),
       verified_steps: verifiedSteps,
       funded: challenge.funding_status === 'confirmed',
-      can_manage_funding: challenge.sponsor_id === user.id || user.role === 'admin',
+      can_manage_funding: challenge.sponsor_id === user.id,
       ...(challenge.sponsor_id === user.id ? { funding_invoice: challenge.funding_invoice, funding_payment_hash: challenge.funding_payment_hash } : {}),
     };
     return detail;
@@ -281,10 +320,10 @@ export class WalkService {
 
   challengeParticipants(user, challengeId) {
     const challenge = this.getChallenge(challengeId);
-    if (challenge.funding_status !== 'confirmed' && challenge.sponsor_id !== user.id && user.role !== 'admin') throw notFound('Challenge not found.');
+    if (challenge.funding_status !== 'confirmed' && challenge.sponsor_id !== user.id) throw notFound('Challenge not found.');
     this.assertChallengeAccess(user, challenge);
     if (!this.db.prepare('SELECT 1 FROM challenge_participations WHERE challenge_id=? AND user_id=?').get(challengeId, user.id)
-      && challenge.sponsor_id !== user.id && user.role !== 'admin') throw forbidden('Join this challenge to see its participants.');
+      && challenge.sponsor_id !== user.id) throw forbidden('Join this challenge to see its participants.');
     return this.db.prepare(`SELECT u.display_name,u.handle,p.joined_at,
       COALESCE((SELECT SUM(a.steps) FROM verified_activity a WHERE a.user_id=p.user_id
         AND a.local_date BETWEEN ? AND ? AND a.source='health-connect'),0) verified_steps
@@ -307,6 +346,8 @@ export class WalkService {
   }
 
   async createRewardClaim(user, challengeId, input) {
+    if (this.rewardNetwork !== 'testnet') throw forbidden('Testnet reward claims are disabled.');
+    await this.assertTestnetNetwork();
     const challenge = this.getChallenge(challengeId);
     if (challenge.funding_status !== 'confirmed' || challenge.status !== 'active') throw bad('Challenge is not funded and active.');
     if (!this.db.prepare('SELECT 1 FROM challenge_participations WHERE challenge_id=? AND user_id=?').get(challengeId, user.id)) {
@@ -321,6 +362,7 @@ export class WalkService {
     const parsed = await this.fiber.parseInvoice(String(input.payoutInvoice ?? ''));
     const invoiceAmount = fromHex(parsed.invoice?.amount ?? '0x0');
     const payoutHash = parsed.invoice?.data?.payment_hash;
+    if (parsed.invoice?.currency !== 'Fibt') throw bad('Payout invoice must use CKB testnet.');
     if (invoiceAmount !== challenge.reward_per_user) throw bad('Payout invoice amount does not match the reward.');
     if (!/^0x[0-9a-fA-F]{64}$/.test(String(payoutHash))) throw bad('Payout invoice has no valid payment hash.');
     const claimId = id('clm');
@@ -346,32 +388,66 @@ export class WalkService {
     return this.getClaim(claimId);
   }
 
-  async processQueuedClaims(user) {
-    if (user.role !== 'admin') throw forbidden('Administrator access is required.');
-    const claims = this.db.prepare(`SELECT * FROM reward_claims WHERE status IN ('queued','paying') ORDER BY created_at LIMIT 20`).all();
-    const results = [];
-    for (const claim of claims) results.push(await this.processClaim(claim));
-    return results;
+  async processQueuedClaims() {
+    if (this.rewardNetwork !== 'testnet' || this.payoutWorkerRunning) return [];
+    this.payoutWorkerRunning = true;
+    try {
+      await this.assertTestnetNetwork();
+      const claims = this.db.prepare(`SELECT * FROM reward_claims WHERE status IN ('queued','paying') ORDER BY created_at LIMIT 20`).all();
+      const results = [];
+      for (const claim of claims) results.push(await this.processClaim(claim));
+      return results;
+    } finally {
+      this.payoutWorkerRunning = false;
+    }
   }
 
   async processClaim(claim) {
+    let sendNow = false;
     if (claim.status === 'queued') {
-      const changed = this.db.prepare(`UPDATE reward_claims SET status='paying' WHERE id=? AND status='queued'`).run(claim.id);
+      const changed = this.db.prepare(`UPDATE reward_claims SET status='paying',send_attempted=1 WHERE id=? AND status='queued' AND send_attempted=0`).run(claim.id);
       if (changed.changes !== 1) return this.getClaim(claim.id);
       claim = this.getClaim(claim.id);
+      sendNow = true;
     }
     let payment;
-    try {
-      payment = await this.fiber.getPayment(claim.payout_payment_hash);
-    } catch {
-      payment = await this.fiber.sendPayment(claim.payout_invoice);
+    if (sendNow) {
+      // Persist the attempted state before calling Fiber so a crash cannot cause a second send.
+      try {
+        payment = await this.fiber.sendPayment(claim.payout_invoice);
+      } catch {
+        this.db.prepare(`UPDATE reward_claims SET failure_reason='Payment result is being reconciled; no automatic second send will be attempted.' WHERE id=? AND status='paying'`)
+          .run(claim.id);
+        return this.getClaim(claim.id);
+      }
+      this.db.prepare(`UPDATE reward_claims SET failure_reason='Payment result is being reconciled.' WHERE id=? AND status='paying'`)
+        .run(claim.id);
+    } else {
+      if (claim.status !== 'paying' || claim.send_attempted !== 1) return claim;
+      try {
+        payment = await this.fiber.getPayment(claim.payout_payment_hash);
+      } catch {
+        return this.getClaim(claim.id);
+      }
     }
-    if (payment.status !== 'Success') return { ...this.getClaim(claim.id), fiberStatus: payment.status };
+    if (payment.status !== 'Success') {
+      this.db.prepare(`UPDATE reward_claims SET failure_reason='Payment is pending Fiber confirmation.' WHERE id=? AND status='paying'`)
+        .run(claim.id);
+      return { ...this.getClaim(claim.id), fiberStatus: payment.status };
+    }
+    const paymentPreimage = String(payment.payment_preimage ?? '');
+    if (String(payment.payment_hash).toLowerCase() !== claim.payout_payment_hash.toLowerCase()
+      || !/^0x[0-9a-fA-F]{64}$/.test(paymentPreimage)
+      || `0x${sha256(Buffer.from(paymentPreimage.slice(2), 'hex'))}`.toLowerCase() !== claim.payout_payment_hash.toLowerCase()) {
+      this.db.prepare(`UPDATE reward_claims SET failure_reason='Fiber returned an unverifiable payment receipt.' WHERE id=? AND status='paying'`)
+        .run(claim.id);
+      return this.getClaim(claim.id);
+    }
     return transaction(this.db, () => {
       const current = this.getClaim(claim.id);
       if (current.status === 'paid') return current;
       const challenge = this.getChallenge(current.challenge_id);
-      this.db.prepare(`UPDATE reward_claims SET status='paid',fiber_payment_hash=?,paid_at=? WHERE id=? AND status='paying'`)
+      this.db.prepare(`UPDATE reward_claims SET status='paid',fiber_payment_hash=?,failure_reason=NULL,paid_at=? WHERE id=? AND status='paying'`)
         .run(payment.payment_hash, this.iso(), current.id);
       this.db.prepare(`UPDATE sponsored_challenges SET reserved_shannons=?,paid_shannons=? WHERE id=?`)
         .run((BigInt(challenge.reserved_shannons) - BigInt(current.amount_shannons)).toString(),
@@ -404,12 +480,28 @@ export class WalkService {
     return row;
   }
 
+  releaseSponsorBudget(userId, amount) {
+    transaction(this.db, () => {
+      const grant = this.db.prepare('SELECT allocated_shannons FROM sponsor_grants WHERE user_id=?').get(userId);
+      if (!grant) return;
+      const remaining = BigInt(grant.allocated_shannons) - BigInt(amount);
+      if (remaining < 0n) throw new Error('Sponsor budget accounting would underflow.');
+      this.db.prepare('UPDATE sponsor_grants SET allocated_shannons=? WHERE user_id=?').run(remaining.toString(), userId);
+    });
+  }
+
+  async assertTestnetNetwork() {
+    if (Date.now() - this.networkVerifiedAt < 30_000) return;
+    await this.networkVerifier();
+    this.networkVerifiedAt = Date.now();
+  }
+
   membership(communityId, userId) {
     return this.db.prepare('SELECT * FROM community_memberships WHERE community_id=? AND user_id=?').get(communityId, userId);
   }
 
   assertChallengeAccess(user, challenge) {
-    if (challenge.community_id && !this.membership(challenge.community_id, user.id) && challenge.sponsor_id !== user.id && user.role !== 'admin') {
+    if (challenge.community_id && !this.membership(challenge.community_id, user.id) && challenge.sponsor_id !== user.id) {
       throw notFound('Challenge not found.');
     }
   }
@@ -420,7 +512,11 @@ export class WalkService {
   }
 
   publicUser(row) {
-    return { id: row.id, email: row.email, displayName: row.display_name, handle: row.handle, role: row.role };
+    const sponsorGrant = this.db.prepare("SELECT 1 FROM sponsor_grants WHERE user_id=? AND network='testnet'").get(row.id);
+    return {
+      id: row.id, email: row.email, displayName: row.display_name, handle: row.handle,
+      role: row.role === 'sponsor' && sponsorGrant ? 'sponsor' : 'user',
+    };
   }
 
   iso() { return this.now().toISOString(); }

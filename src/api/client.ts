@@ -8,7 +8,7 @@ export type SharedUser = {
   email: string;
   displayName: string;
   handle: string;
-  role: 'user' | 'sponsor' | 'admin';
+  role: 'user' | 'sponsor';
 };
 
 export function isSharedBackendConfigured() {

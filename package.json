@@ -1,6 +1,6 @@
 {
   "name": "health-connect-lab",
-  "version": "1.2.0",
+  "version": "1.2.1",
   "main": "expo-router/entry",
   "dependencies": {
     "expo": "~57.0.34",
@@ -38,7 +38,7 @@
     "test": "tsc -p tsconfig.domain-test.json && node tests/domain.test.cjs && node --test backend/test/*.test.mjs",
     "backend:test": "node --test backend/test/*.test.mjs",
     "backend:start": "node backend/src/server.mjs",
-    "backend:user-role": "node backend/src/manage-user.mjs"
+    "backend:grant-testnet-sponsor": "node backend/src/grant-testnet-sponsor.mjs"
   },
   "private": true
 }

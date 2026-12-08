@@ -52,3 +52,15 @@ Verified on 2026-12-07 through the Walk backend service and its loopback-only Fi
 - Walk challenge status after verification: `active`
 
 The live harness first asserted that the backend-created challenge was `draft`/`pending`, sent the exact invoice over Node A, polled both independent nodes to terminal states, and then asked the Walk service to verify and activate the same payment hash. No activity or reward claim was fabricated to extend this test into a payout.
+
+## Walk sponsored challenge funding — 2026-12-08
+
+Verified through `backend/test/live-sponsored-funding.mjs` using the persistent Walk database and the existing Fiber Node A → Node B channel. This appends to the previously verified payment records; none were replaced.
+
+- Challenge: `Walk Together: 10K Steps` (`chl_bf0c9aab-6615-4bd1-a283-610875d0db1c`), [ACTIVITY GOAL VALUE REDACTED] target, December 8–22, 2026.
+- Budget and per-user reward: 100,000,000 shannons (1 testnet CKB).
+- Fiber payment hash: `0xf6affeb10236755929cfc43b813ccf8e2ca8f70da247010f2d2417049aad970d`.
+- Payer `get_payment`: `Success`; receiver `get_invoice`: `Paid`; Walk funding verification: `confirmed`; challenge state: `active`.
+- Official CKB testnet genesis hash matched: `0x10639e0895502b5688a6be8cf69460d76541bfa4821629d86d62ba0aae3f9606`. The harness confirmed independent payer/receiver identities and that existing channel IDs/states did not change. It opened no channel.
+- No activity, eligibility, claim, or reward payout was created. Activity remains fail-closed because no trusted server verifier is configured.
+- Post-restart read-only RPC verification still reports payer `Success`, receiver invoice `Paid`, Fiber v0.11.0-rc2 on both nodes, and exactly one `ChannelReady` channel per node.

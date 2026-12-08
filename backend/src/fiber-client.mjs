@@ -18,7 +18,7 @@ export class FiberClient {
       const response = await this.fetch(this.rpcUrl, {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ jsonrpc: '2.0', id: this.nextId++, method, params: [params] }),
+        body: JSON.stringify({ jsonrpc: '2.0', id: this.nextId++, method, params: params === undefined ? [] : [params] }),
         signal: controller.signal,
       });
       if (!response.ok) throw new Error(`Fiber RPC HTTP ${response.status}`);
@@ -28,6 +28,15 @@ export class FiberClient {
     } finally {
       clearTimeout(timeout);
     }
+  }
+
+  nodeInfo() {
+    return this.call('node_info');
+  }
+
+  async listChannels() {
+    const result = await this.call('list_channels', { include_closed: true });
+    return result.channels ?? result;
   }
 
   async createFundingInvoice({ amountShannons, description }) {
