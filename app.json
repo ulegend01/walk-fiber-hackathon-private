@@ -2,13 +2,13 @@
   "expo": {
     "name": "Walk",
     "slug": "health-connect-lab",
-    "version": "1.2.3",
+    "version": "1.2.4",
     "orientation": "portrait",
     "userInterfaceStyle": "light",
     "scheme": "walklab",
     "android": {
       "package": "com.walklab.healthconnect",
-      "versionCode": 6,
+      "versionCode": 7,
       "blockedPermissions": [
         "android.permission.SYSTEM_ALERT_WINDOW",
         "android.permission.READ_EXTERNAL_STORAGE",

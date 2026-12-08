@@ -291,3 +291,13 @@ test('isolated testnet human review rejects weak evidence and cannot unlock prod
   }, 'any-client-token'), /production verifier unavailable/);
   database.close();
 });
+
+test('payout worker does not call the network verifier when no claim is pending', async () => {
+  let verifications = 0;
+  const database = openDatabase(':memory:');
+  const service = new WalkService({ database, fiber: new MockFiber(), attestation: { async verify() { throw new Error('unused'); } },
+    rewardNetwork: 'testnet', networkVerifier: async () => { verifications += 1; return true; } });
+  assert.deepEqual(await service.processQueuedClaims(), []);
+  assert.equal(verifications, 0);
+  database.close();
+});

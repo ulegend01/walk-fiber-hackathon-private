@@ -146,4 +146,19 @@ const none = domain.selectSingleSourceEvidence([rec('m', '2026-12-05T08:00:00Z',
 assert.equal(none.chosenOrigin, null);
 assert.equal(none.eligible.length, 0);
 
-console.log('Walk domain tests: 20 assertions passed');
+// Policy: platform sensor wins by rank even when another app reports far more steps.
+const ranked = domain.selectSingleSourceEvidence([
+  rec('sensor', '2026-12-05T08:00:00Z', '2026-12-05T08:10:00Z', 900, 2, 'com.android.healthconnect.phone.abc'),
+  rec('fit', '2026-12-05T09:00:00Z', '2026-12-05T09:10:00Z', 5000, 2, 'com.google.android.apps.fitness'),
+], day);
+assert.equal(ranked.policy, 'platform-sensor-first-v1');
+assert.equal(ranked.chosenOrigin, 'com.android.healthconnect.phone.abc');
+assert.equal(ranked.eligible.length, 1);
+// Falls back to another source only when the platform sensor has no unambiguous record at all.
+const fallback = domain.selectSingleSourceEvidence([
+  rec('sensor-manual', '2026-12-05T08:00:00Z', '2026-12-05T08:10:00Z', 900, 3, 'com.android.healthconnect.phone.abc'),
+  rec('fitA', '2026-12-05T09:00:00Z', '2026-12-05T09:10:00Z', 500, 2, 'com.a.app'),
+  rec('fitB', '2026-12-05T09:00:00Z', '2026-12-05T09:10:00Z', 700, 2, 'com.b.app'),
+], day);
+assert.equal(fallback.chosenOrigin, 'com.b.app');
+console.log('Walk domain tests: 25 assertions passed');

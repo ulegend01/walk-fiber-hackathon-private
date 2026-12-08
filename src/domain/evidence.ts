@@ -60,16 +60,27 @@ export function partitionStepEvidence(
   return { eligible, excluded };
 }
 
+export const SOURCE_POLICY = 'platform-sensor-first-v1';
+
+/** Rank 0: the phone's own step sensor, written by the Android platform. Rank 1: any other recording app. */
+export function sourceRank(origin: string): 0 | 1 {
+  return origin.startsWith('com.android.healthconnect.phone') ? 0 : 1;
+}
+
 export type SourceSelection = EvidencePartition & {
+  policy: typeof SOURCE_POLICY;
   chosenOrigin: string | null;
-  candidates: { origin: string; eligibleCount: number; eligibleSteps: number }[];
+  candidates: { origin: string; rank: number; eligibleCount: number; eligibleSteps: number }[];
 };
 
 /**
  * Health Connect de-duplicates overlapping sources by priority rather than adding them. Walk does the
- * conservative equivalent: each source is evaluated on its own and only the single source with the most
- * unambiguous steps is submitted, exactly as recorded. Other sources' records are left out (never merged,
- * edited or apportioned), which can only lower the total.
+ * conservative equivalent under the fixed policy 'platform-sensor-first-v1': each source is evaluated on its
+ * own and exactly ONE source is submitted, unmodified. The choice is by rank, never by who reports the most:
+ *   1. the phone's own platform step sensor (origin 'com.android.healthconnect.phone*'), if it has any unambiguous record;
+ *   2. otherwise another source; step totals only break ties between sources of the same rank, then name order.
+ * A higher-ranked source is never abandoned because it has fewer steps. Other sources' records are left out
+ * (never merged, edited or apportioned), which can only lower the total.
  */
 export function selectSingleSourceEvidence(
   raw: Parameters<typeof partitionStepEvidence>[0],
@@ -83,13 +94,13 @@ export function selectSingleSourceEvidence(
   const results = [...groups].map(([origin, items]) => ({ origin, partition: partitionStepEvidence(items, localDay) }));
   const steps = (result: (typeof results)[number]) => result.partition.eligible.reduce((total, record) => total + record.count, 0);
   const usable = results.filter(result => result.origin && result.partition.eligible.length);
-  usable.sort((a, b) => steps(b) - steps(a) || a.origin.localeCompare(b.origin));
+  usable.sort((a, b) => sourceRank(a.origin) - sourceRank(b.origin) || steps(b) - steps(a) || a.origin.localeCompare(b.origin));
   const chosen = usable[0];
-  const candidates = usable.map(result => ({ origin: result.origin, eligibleCount: result.partition.eligible.length, eligibleSteps: steps(result) }));
+  const candidates = usable.map(result => ({ origin: result.origin, rank: sourceRank(result.origin), eligibleCount: result.partition.eligible.length, eligibleSteps: steps(result) }));
   const excluded: EvidencePartition['excluded'] = [];
   for (const result of results) {
     excluded.push(...result.partition.excluded);
     if (result !== chosen) for (const record of result.partition.eligible) excluded.push({ record, reason: 'other-source' });
   }
-  return { eligible: chosen ? chosen.partition.eligible : [], excluded, chosenOrigin: chosen?.origin ?? null, candidates };
+  return { policy: SOURCE_POLICY, eligible: chosen ? chosen.partition.eligible : [], excluded, chosenOrigin: chosen?.origin ?? null, candidates };
 }

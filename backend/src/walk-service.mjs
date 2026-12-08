@@ -255,7 +255,8 @@ export class WalkService {
     const existing = this.db.prepare(`SELECT 1 FROM testnet_demo_activity_evidence
       WHERE challenge_id=? AND user_id=? AND status IN ('pending','approved')`).get(challengeId, user.id);
     if (existing) throw conflict('Activity evidence is already awaiting review or has been approved.');
-    const recordHashes = records.map(record => sha256(`${challengeId}:${user.id}:${record.dataOrigin}:${record.recordId}`));
+    // Not scoped to the challenge: a Health Connect record that backed one review can never back another.
+    const recordHashes = records.map(record => sha256(`${user.id}:${record.dataOrigin}:${record.recordId}`));
     const summary = summarizeDemoRecords(records);
     const totalSteps = summary.reduce((total, day) => total + day.steps, 0);
     if (totalSteps > 900000) throw bad('This activity evidence exceeds the safe testnet review range.');
@@ -618,8 +619,10 @@ export class WalkService {
     if (this.rewardNetwork !== 'testnet' || this.payoutWorkerRunning) return [];
     this.payoutWorkerRunning = true;
     try {
-      await this.assertTestnetNetwork();
       const claims = this.db.prepare(`SELECT * FROM reward_claims WHERE status IN ('queued','paying') ORDER BY created_at LIMIT 20`).all();
+      // Nothing to reconcile: do not touch the network (avoids needless remote calls and false failure noise).
+      if (!claims.length) return [];
+      await this.assertTestnetNetwork();
       const results = [];
       for (const claim of claims) results.push(await this.processClaim(claim));
       return results;
