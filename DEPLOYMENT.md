@@ -2,32 +2,44 @@
 
 ## Architecture
 
-Deploy the HTTPS API on the same private host or private network as the receiving Fiber node. Expose only ports 80/443 through the reverse proxy. Keep Fiber RPC (`8237`) bound to loopback and never publish it, proxy it, or include its address in the mobile app.
+Deploy the HTTPS API on the same private host or private network as the receiving Fiber node. Expose only the Walk HTTPS route. Keep Fiber RPC (`8237`) bound to loopback and never publish it, proxy it, or include its address in the mobile app.
 
 ```text
-Internet → Caddy :443 → Walk API 127.0.0.1:8787 → Fiber RPC 127.0.0.1:8237
+Internet → HTTPS edge → Walk API 127.0.0.1:8787 → Fiber RPC 127.0.0.1:8237
                                       ↓
                               persistent SQLite volume
 ```
 
-## Temporary hackathon preview
+## Current hackathon preview status
 
-The current product preview is served at `https://comparative-dubai-trademarks-trustees.trycloudflare.com`. The same HTTPS hostname serves the backend API and the public landing page. It is a Cloudflare Quick Tunnel, so the hostname is temporary and can change after a tunnel restart; it is not a stable production deployment. The installed APK has this preview API URL embedded. Shared sign-in and challenge calls work only while this computer, the Walk API, and the tunnel are running.
+As of 2026-12-08, the stable preview is `https://[HOSTNAME REDACTED]`. Tailscale Funnel maps HTTPS `/` to `http://127.0.0.1:8787`; external checks returned HTTP 200 for `/` and `/health`, and HTTP 401 for unauthenticated `/v1/me` and `/v1/challenges`. Keep the Windows host and network online. This is a locally hosted hackathon preview, not production hosting.
 
-The API listens on `127.0.0.1:8787` with `WALK_REQUIRE_HTTPS=true`. Fiber RPC endpoints remain on `127.0.0.1:8227` and `127.0.0.1:8237`; the tunnel forwards only to the Walk API. Current public checks returned 200 for `/` and `/health`, 401 for unauthenticated `/v1/me`, and local plain HTTP returned 426 for `/v1/me`.
+The Walk API uses the persistent `backend/data/walk.sqlite` database and binds only to `127.0.0.1:8787` with `WALK_REQUIRE_HTTPS=true`. Fiber RPC endpoints `127.0.0.1:8227` and `127.0.0.1:8237` remain private and are not proxied. Tailscale runs as an automatic Windows service. `WalkDemoApi` starts the API as the limited interactive user at Windows logon; no reboot test has been performed. The obsolete `WalkDemoTunnel` Quick Tunnel task remains disabled.
 
-On Windows, `backend/register-demo-tasks.ps1` registers hidden, current-user logon tasks named `WalkDemoApi` and `WalkDemoTunnel`. They call `backend/start-demo-service.mjs`, which starts only a missing service and keeps child processes independent of the registration command. The API uses the existing `backend/data/walk.sqlite` and binds only to loopback. Re-running the script repairs the Walk-owned task actions and checks both services. Fiber RPC remains private on loopback. Keep this computer and network online while the preview is in use.
+The Tailscale visual policy grants the `funnel` node attribute to the signed-in owner account because the policy editor offers no per-device selector for this user-owned node. This does not edit the existing grants or SSH rules. The public Funnel route is configured only on the Windows PC and points only to the Walk API; the account-level policy scope means other devices owned by this account also receive the attribute.
 
-## Stable HTTPS hostname for APKs
+## Stable domain-free HTTPS preview
 
-To keep the API hostname unchanged through tunnel restarts, use a locally managed named Cloudflare Tunnel attached to a domain you control. This requires an authenticated Cloudflare account and an active DNS zone. A Quick Tunnel cannot provide a durable hostname.
+For a no-domain hackathon preview, use Tailscale Funnel to proxy a stable `machine.tailnet.ts.net` HTTPS hostname to the local Walk API. This is a locally hosted preview, not a production service: the PC and network must remain online. Funnel is subject to Tailscale plan eligibility, beta status, and bandwidth limits; verify the current plan terms before using it for a commercial or public production service.
+
+1. Sign in to the Tailscale Windows client and confirm the PC appears online in the tailnet. Enable MagicDNS and HTTPS certificates for the tailnet.
+2. In Admin Console → Access controls, use the visual policy editor's **Node attributes** tab to grant the `funnel` attribute. Prefer a tag for a dedicated device when the tailnet's existing SSH rules and ownership model support it. For this user-owned Windows node, the approved rule targets the owner account; it leaves the existing grants and SSH rules unchanged, but grants this capability to other nodes owned by that account too.
+3. After the API health check passes, configure `tailscale funnel --bg 8787`. This maps HTTPS to `http://127.0.0.1:8787` and persists in Tailscale independently of a terminal session. Keep Fiber RPC loopback-only.
+4. Check `tailscale funnel status`, then verify the public HTTPS hostname returns 200 for `/` and `/health` and 401 for unauthenticated `/v1/me`. Do not publish Fiber RPC ports 8227 or 8237.
+5. For the current host, build once with `EXPO_PUBLIC_WALK_API_URL=https://[HOSTNAME REDACTED]`, force the Android Metro bundle to refresh, install with `adb install -r`, and verify the hostname inside the APK. Tailscale route restarts retain the hostname, so service restarts do not require an APK rebuild.
+
+Official setup references: [Funnel](https://tailscale.com/docs/features/tailscale-funnel), [visual policy editor](https://tailscale.com/docs/reference/visual-editor), [pricing](https://tailscale.com/pricing). The Funnel route is active at `https://[HOSTNAME REDACTED]/` and proxies only port 8787.
+
+## Stable HTTPS hostname with a controlled domain
+
+For a production service, use a properly managed host and TLS endpoint. A locally managed named Cloudflare Tunnel is another option when attached to a domain you control and a suitable hosting account; it is not configured on this computer.
 
 1. In a user-authorized Cloudflare session, run `cloudflared tunnel login`, select the domain, create a tunnel such as `walk-api`, and route a dedicated hostname such as `api.walk.example.com` to it with `cloudflared tunnel route dns walk-api api.walk.example.com`.
 2. Keep the generated tunnel credential JSON and `config.yml` under `%USERPROFILE%\.cloudflared`; never put them in the checkout. The config must route that hostname only to `http://127.0.0.1:8787`, use the tunnel credential file, and finish with an `http_status:404` catch-all.
 3. After verifying the config and DNS, write the non-secret tunnel name, external config path, and hostname to ignored `backend/runtime/cloudflare-tunnel.json`. The persistent launcher detects this file and runs `cloudflared tunnel --config <path> run <name>` at logon. It does not store or log credentials.
 4. Confirm the named tunnel serves `/health` with HTTP 200 and authenticated API routes remain protected. Rebuild the APK once with `EXPO_PUBLIC_WALK_API_URL=https://api.walk.example.com`. Later tunnel process restarts retain that hostname, so APK rebuilding is not needed.
 
-The current computer has no Cloudflare credentials configured and the temporary preview remains active. Do not switch the installed app to a named URL until the owner supplies a controlled domain and completes Cloudflare authorization.
+No Cloudflare credentials or controlled domain are configured on this computer. Do not switch the installed app to a named Cloudflare URL until the owner supplies a controlled domain and completes authorization.
 
 The current APK is signed with the local Android debug certificate. It is for the hackathon preview and direct testing. Do not treat its signing identity as the dedicated sideload attestation identity or a Play Store release key. Shared activity ingestion remains fail-closed until the attestation verifier is provisioned.
 
@@ -44,7 +56,23 @@ The current APK is signed with the local Android debug certificate. It is for th
 9. Back up the SQLite database with filesystem permissions that exclude other users. Do not back up Fiber keys with application data.
 10. Build the APK with `EXPO_PUBLIC_WALK_API_URL=https://api.example.com`, then verify its signature, embedded bundle, permissions, and SHA-256 as recorded in `DEVLOG.md`.
 
-For a Windows arm64 release build, set `NODE_ENV=production`, `EXPO_PUBLIC_WALK_API_URL` to the chosen HTTPS API URL, and `GRADLE_USER_HOME` to a short writable path such as `C:\Users\[LOCAL USER PATH REDACTED]\g`; run `npx expo prebuild --platform android --no-install`, change into the generated `android` directory, and run `gradlew.bat :app:assembleRelease -PreactNativeArchitectures=arm64-v8a --rerun-tasks`. Copy `android\app\build\outputs\apk\release\app-release.apk` only after Gradle exits successfully. Run `apksigner verify --verbose` and `aapt dump badging` on the copied artifact. Keep the private signing key outside the checkout and record the artifact hash.
+For a Windows arm64 build on this host, run from the project root:
+
+```powershell
+$env:NODE_ENV = 'production'
+$env:EXPO_PUBLIC_WALK_API_URL = 'https://[HOSTNAME REDACTED]'
+$env:GRADLE_USER_HOME = 'C:\Users\[LOCAL USER PATH REDACTED]\g'
+Push-Location android
+try {
+  .\gradlew.bat :app:assembleRelease -PreactNativeArchitectures=arm64-v8a --rerun-tasks
+  if ($LASTEXITCODE -ne 0) { throw 'Gradle build failed' }
+  Copy-Item app\build\outputs\apk\release\app-release.apk ..\artifacts\Walk-1.2.0-arm64-funnel.apk -Force
+} finally { Pop-Location }
+adb install -r artifacts\Walk-1.2.0-arm64-funnel.apk
+Get-FileHash -Algorithm SHA256 artifacts\Walk-1.2.0-arm64-funnel.apk
+```
+
+The current artifact uses the existing local debug signing certificate for sideload compatibility, not a production distribution key. Run `apksigner verify --verbose` and `aapt dump badging` before installing. Keep any production signing key outside the checkout and record the artifact hash.
 
 ## Release gates
 
