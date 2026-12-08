@@ -11,14 +11,15 @@ export function createHttpServer({ service, allowedOrigins = [], publicHtml = ''
       if (request.method === 'OPTIONS') return send(response, 204, null);
       if (request.method === 'GET' && url.pathname === '/' && publicHtml) return sendHtml(response, publicHtml);
       if (request.method === 'GET' && url.pathname === '/app.js' && publicScript) return sendScript(response, publicScript);
-      if (request.method === 'GET' && url.pathname === '/download/android') {
+      if (['GET', 'HEAD'].includes(request.method) && url.pathname === '/download/android') {
         if (!androidApkPath || !existsSync(androidApkPath)) return send(response, 404, { error: 'The Android package is not currently available.' });
         const stats = statSync(androidApkPath);
         response.statusCode = 200;
         response.setHeader('content-type', 'application/vnd.android.package-archive');
         response.setHeader('content-length', stats.size);
         response.setHeader('content-disposition', 'attachment; filename="Walk-Android.apk"');
-        response.setHeader('cache-control', 'public, max-age=300');
+        response.setHeader('cache-control', 'no-cache');
+        if (request.method === 'HEAD') { response.end(); return; }
         createReadStream(androidApkPath).pipe(response);
         return;
       }

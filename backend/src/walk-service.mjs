@@ -259,6 +259,9 @@ export class WalkService {
     const summary = summarizeDemoRecords(records);
     const totalSteps = summary.reduce((total, day) => total + day.steps, 0);
     if (totalSteps > 900000) throw bad('This activity evidence exceeds the safe testnet review range.');
+    if (totalSteps < Number(challenge.target_steps)) {
+      throw bad(`Walk found ${totalSteps.toLocaleString('en-US')} reviewable steps; the challenge needs ${Number(challenge.target_steps).toLocaleString('en-US')}. Keep walking, sync Health Connect and share again. Nothing was submitted.`);
+    }
     const evidenceHash = sha256(canonicalJson({ challengeId, userId: user.id, nonceHash, timezone, records: records.map((record, index) => ({ ...record, recordHash: recordHashes[index] })) }));
     const evidenceId = id('evd');
     transaction(this.db, () => {
@@ -319,6 +322,8 @@ export class WalkService {
       const result = this.db.prepare(`UPDATE testnet_demo_activity_evidence SET status=?,reviewed_by=?,review_acknowledged=1,reviewed_at=?
         WHERE id=? AND status='pending'`).run(decision === 'approve' ? 'approved' : 'rejected', user.id, this.iso(), evidenceId);
       if (result.changes !== 1) throw conflict('This activity evidence has already been reviewed.');
+      // A declined review must not burn the participant's records: release them so genuine, longer evidence can be resubmitted.
+      if (decision === 'reject') this.db.prepare('DELETE FROM testnet_demo_activity_record_hashes WHERE evidence_id=?').run(evidenceId);
       this.audit(user.id, `testnet_demo.activity_${decision === 'approve' ? 'approved' : 'rejected'}`, 'challenge', row.challenge_id, { evidenceHash: row.evidence_hash, participantId: row.user_id });
     });
     return this.demoEvidence(evidenceId);

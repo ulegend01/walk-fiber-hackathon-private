@@ -262,19 +262,27 @@ test('isolated testnet human review rejects weak evidence and cannot unlock prod
   assert.throws(() => service.reviewTestnetDemoActivity(sponsor, first.id, { decision: 'approve', reviewedOnDevice: false }), /reviewed.*on their device/i);
   service.reviewTestnetDemoActivity(sponsor, first.id, { decision: 'reject', reviewedOnDevice: true });
   assert.equal(service.listTestnetDemoActivityReviews(sponsor, challenge.id)[0].status, 'rejected');
+  // Below-target evidence is refused before anything is stored.
   nonce = service.issueTestnetDemoActivityNonce(participant, challenge.id).nonce;
-  assert.throws(() => service.submitTestnetDemoActivity(participant, challenge.id, { nonce, timezone: 'Africa/Lagos', records: [record] }), /already submitted/i);
-
-  const freshRecord = { ...record, recordId: 'test-hc-record-2' };
-  nonce = service.issueTestnetDemoActivityNonce(participant, challenge.id).nonce;
-  const pending = service.submitTestnetDemoActivity(participant, challenge.id, { nonce, timezone: 'Africa/Lagos', records: [freshRecord] });
+  assert.throws(() => service.submitTestnetDemoActivity(participant, challenge.id, {
+    nonce, timezone: 'Africa/Lagos', records: [{ ...record, recordId: 'test-hc-short', count: 4000 }],
+  }), /needs 10,000.*Nothing was submitted/i);
+  assert.equal(database.prepare('SELECT COUNT(*) c FROM testnet_demo_activity_evidence').get().c, 1);
+  // A declined review releases its records, so the same genuine records can be resubmitted.
+  const pending = service.submitTestnetDemoActivity(participant, challenge.id, { nonce, timezone: 'Africa/Lagos', records: [record] });
+  assert.equal(pending.status, 'pending');
   assert.equal(service.rewardEligibility(participant, challenge.id).eligible, false);
   assert.equal(service.challengeDetail(participant, challenge.id).activity_review_status, 'pending');
+  nonce = service.issueTestnetDemoActivityNonce(participant, challenge.id).nonce;
+  assert.throws(() => service.submitTestnetDemoActivity(participant, challenge.id, { nonce, timezone: 'Africa/Lagos', records: [record] }), /already awaiting review/i);
   service.reviewTestnetDemoActivity(sponsor, pending.id, { decision: 'approve', reviewedOnDevice: true });
   const eligibility = service.rewardEligibility(participant, challenge.id);
   assert.equal(eligibility.eligible, true);
   assert.equal(eligibility.activityPolicy, 'testnet-demo-human-review');
   assert.equal(service.challengeDetail(participant, challenge.id).verified_steps, 10000);
+  // Approved records stay consumed: the same activity cannot be submitted again.
+  nonce = service.issueTestnetDemoActivityNonce(participant, challenge.id).nonce;
+  assert.throws(() => service.submitTestnetDemoActivity(participant, challenge.id, { nonce, timezone: 'Africa/Lagos', records: [record] }), /already awaiting review or has been approved/i);
 
   const productionNonce = service.issueActivityNonce(participant).nonce;
   await assert.rejects(() => service.syncActivity(participant, {

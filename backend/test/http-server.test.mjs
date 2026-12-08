@@ -108,5 +108,8 @@ test('APK download is public, served only from the configured file, and a missin
   assert.equal(response.status, 200);
   assert.equal(response.headers.get('content-type'), 'application/vnd.android.package-archive');
   assert.equal(await response.text(), 'PK-test-apk');
+  const head = await fetch(`http://127.0.0.1:${missing.address().port}/download/android`, { method: 'HEAD' });
+  assert.equal(head.status, 200);
+  assert.equal(head.headers.get('content-length'), String('PK-test-apk'.length));
   assert.equal((await fetch(`http://127.0.0.1:${missing.address().port}/download/%2e%2e/release.apk`)).status, 401);
 });
