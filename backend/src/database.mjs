@@ -427,6 +427,21 @@ export function openDatabase(path) {
   if (!challengeColumns.includes('window_minutes')) database.exec('ALTER TABLE sponsored_challenges ADD COLUMN window_minutes INTEGER');
   // Explicit winner capacity chosen by the sponsor. NULL = as many rewards as the budget funds (the original behaviour).
   if (!challengeColumns.includes('max_rewarded')) database.exec('ALTER TABLE sponsored_challenges ADD COLUMN max_rewarded INTEGER CHECK (max_rewarded IS NULL OR max_rewarded >= 1)');
+  if (!challengeColumns.includes('milestone_mode')) database.exec("ALTER TABLE sponsored_challenges ADD COLUMN milestone_mode TEXT CHECK (milestone_mode IS NULL OR milestone_mode IN ('cumulative','highest'))");
+  database.exec(`
+    CREATE TABLE IF NOT EXISTS campaign_milestones (
+      challenge_id TEXT NOT NULL, idx INTEGER NOT NULL, title TEXT NOT NULL,
+      target_steps INTEGER NOT NULL CHECK (target_steps > 0), reward_shannons TEXT NOT NULL,
+      PRIMARY KEY (challenge_id, idx),
+      FOREIGN KEY (challenge_id) REFERENCES sponsored_challenges(id) ON DELETE CASCADE
+    );
+    CREATE TABLE IF NOT EXISTS milestone_claims (
+      id TEXT PRIMARY KEY, challenge_id TEXT NOT NULL, idx INTEGER NOT NULL, user_id TEXT NOT NULL,
+      amount_shannons TEXT NOT NULL, created_at TEXT NOT NULL,
+      UNIQUE (challenge_id, idx, user_id),
+      FOREIGN KEY (challenge_id) REFERENCES sponsored_challenges(id) ON DELETE CASCADE
+    );
+  `);
   const communityColumns = database.prepare('PRAGMA table_info(communities)').all().map(column => column.name);
   if (!communityColumns.includes('visibility')) {
     database.exec("ALTER TABLE communities ADD COLUMN visibility TEXT NOT NULL DEFAULT 'private' CHECK (visibility IN ('public','private'))");

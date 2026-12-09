@@ -3,7 +3,7 @@ import { canonicalJson, hashPassword, id, opaqueToken, sha256, verifyPassword } 
 import { fromHex } from './fiber-client.mjs';
 import { transaction } from './database.mjs';
 import { WalkWallet } from './wallet.mjs';
-import { fixedRewardSlots } from './campaign-rules.mjs';
+import { fixedRewardSlots, planMilestones } from './campaign-rules.mjs';
 
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
 const HANDLE = /^[a-z0-9_]{3,24}$/;
@@ -1233,6 +1233,13 @@ export class WalkService {
     if (user.role !== 'sponsor') throw forbidden('Sponsor access is required.');
     const grant = this.db.prepare('SELECT network,budget_cap_shannons,allocated_shannons FROM sponsor_grants WHERE user_id=?').get(user.id);
     if (!grant || grant.network !== 'testnet') throw forbidden('A host-authorized testnet sponsor grant is required.');
+    let milestonePlan = null;
+    if (Array.isArray(input.milestones)) {
+      try { milestonePlan = planMilestones({ milestones: input.milestones, cumulative: input.cumulative === true, maxRewardedParticipants: input.maxRewardedParticipants, budget: input.budgetShannons }); } catch (error) { throw bad(error.message); }
+      if (!milestonePlan.consistent) throw bad(`These milestones could cost ${milestonePlan.maxLiability} shannons if ${milestonePlan.maxRewardedParticipants} people finish them, but the budget is only ${milestonePlan.budget}.`);
+      const biggest = milestonePlan.milestones.reduce((m, r) => (r.reward > m ? r.reward : m), 0n);
+      input = { ...input, rewardPerUser: biggest.toString(), targetSteps: milestonePlan.milestones[0].target };
+    }
     const budget = positiveAmount(input.budgetShannons, 'budgetShannons');
     const reward = positiveAmount(input.rewardPerUser, 'rewardPerUser');
     if (reward > budget) throw bad('Per-user reward cannot exceed the challenge budget.');
@@ -1277,11 +1284,12 @@ export class WalkService {
       this.db.prepare(`INSERT INTO sponsored_challenges
         (id,sponsor_id,community_id,title,description,target_steps,starts_on,ends_on,reward_per_user,
          budget_shannons,reserved_shannons,paid_shannons,funding_status,funding_invoice,
-         funding_payment_hash,status,created_at,window_minutes,max_rewarded)
-        VALUES (?,?,?,?,?,?,?,?,?,?,'0','0','pending',?,?,'draft',?,?,?)`).run(
+         funding_payment_hash,status,created_at,window_minutes,max_rewarded,milestone_mode)
+        VALUES (?,?,?,?,?,?,?,?,?,?,'0','0','pending',?,?,'draft',?,?,?,?)`).run(
         challengeId, user.id, input.communityId ?? null, title, description, targetSteps,
-        input.startsOn, input.endsOn, reward.toString(), budget.toString(), invoiceResult.invoice_address, paymentHash, this.iso(), windowMinutes, maxRewarded
+        input.startsOn, input.endsOn, reward.toString(), budget.toString(), invoiceResult.invoice_address, paymentHash, this.iso(), windowMinutes, maxRewarded ?? (milestonePlan ? Number(milestonePlan.maxRewardedParticipants) : null), milestonePlan ? (milestonePlan.cumulative ? 'cumulative' : 'highest') : null
       );
+      if (milestonePlan) for (const m of milestonePlan.milestones) this.db.prepare('INSERT INTO campaign_milestones (challenge_id,idx,title,target_steps,reward_shannons) VALUES (?,?,?,?,?)').run(challengeId, m.index, m.title, m.target, m.reward.toString());
     } catch (error) {
       this.releaseSponsorBudget(user.id, budget);
       throw error;
@@ -1381,7 +1389,8 @@ export class WalkService {
       id: challenge.id, title: challenge.title, description: challenge.description,
       target_steps: challenge.target_steps, starts_on: challenge.starts_on, ends_on: challenge.ends_on,
       reward_per_user: challenge.reward_per_user,
-      reward_model: 'fixed-first-come',
+      reward_model: challenge.milestone_mode ? `milestones-${challenge.milestone_mode}` : 'fixed-first-come',
+      milestones: challenge.milestone_mode ? this.milestoneView(challenge, joined ? user.id : null, verifiedSteps) : null,
       reward_slots: (() => {
         const r = fixedRewardSlots({ budget: challenge.budget_shannons, rewardPerUser: challenge.reward_per_user, reserved: challenge.reserved_shannons, paid: challenge.paid_shannons });
         const taken = this.db.prepare("SELECT COUNT(*) c FROM reward_claims WHERE challenge_id=? AND status IN ('queued','paying','paid')").get(challenge.id).c;
@@ -1449,6 +1458,7 @@ export class WalkService {
     await this.assertTestnetNetwork();
     const challenge = this.getChallenge(challengeId);
     if (challenge.funding_status !== 'confirmed' || challenge.status !== 'active') throw bad('Challenge is not funded and active.');
+    if (challenge.milestone_mode) throw bad('This campaign pays by milestone. Claim your milestones from the challenge page.');
     if (!this.db.prepare('SELECT 1 FROM challenge_participations WHERE challenge_id=? AND user_id=?').get(challengeId, user.id)) {
       throw forbidden('Challenge participation is required.');
     }
@@ -1483,6 +1493,14 @@ export class WalkService {
     if (challenge.max_rewarded == null) return;
     const taken = this.db.prepare("SELECT COUNT(*) c FROM reward_claims WHERE challenge_id=? AND status IN ('queued','paying','paid')").get(challenge.id).c;
     if (taken >= challenge.max_rewarded) throw conflict('All reward places for this campaign have been taken.');
+  }
+
+  /** Milestone list for a campaign, with the signed-in participant's progress and what they have already claimed. */
+  milestoneView(challenge, userId, steps) {
+    const rows = this.db.prepare('SELECT idx,title,target_steps,reward_shannons FROM campaign_milestones WHERE challenge_id=? ORDER BY idx').all(challenge.id);
+    const claimed = userId ? new Set(this.db.prepare('SELECT idx FROM milestone_claims WHERE challenge_id=? AND user_id=?').all(challenge.id, userId).map(r => r.idx)) : new Set();
+    return { mode: challenge.milestone_mode, maxRewarded: challenge.max_rewarded, rewardedSoFar: this.db.prepare('SELECT COUNT(DISTINCT user_id) c FROM milestone_claims WHERE challenge_id=?').get(challenge.id).c,
+      items: rows.map(r => ({ index: r.idx, title: r.title, targetSteps: r.target_steps, rewardShannons: r.reward_shannons, reached: userId ? Number(steps) >= r.target_steps : null, claimed: claimed.has(r.idx) })) };
   }
 
   async createRewardClaim(user, challengeId, input) {

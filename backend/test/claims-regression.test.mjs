@@ -399,3 +399,64 @@ test('CAPACITY: an explicit winner limit stops claims even though the budget cou
   assert.equal(service.wallet.balance(`campaign:${sprint.id}:escrow`), 100000000n - 3n * 20000000n, 'unclaimed funds stay in escrow, untouched');
   assert.equal(BigInt(database.prepare('SELECT COALESCE(SUM(delta_shannons),0) s FROM wallet_ledger').get().s), 0n);
 });
+
+async function milestoneRig(cumulative, stepsList) {
+  const database = openDatabase(':memory:'); const fiber = new Fiber();
+  const clock = { now: new Date('2026-12-08T12:00:00.000Z') };
+  const service = new WalkService({ walletEnabled: true, database, fiber, attestation: { async verify() { throw new Error('unavailable'); } }, rewardNetwork: 'testnet', networkVerifier: async () => true, now: () => clock.now });
+  const sponsorSession = register(service, `ms${cumulative}_sp`);
+  grantTestnetSponsor(database, sponsorSession.user.email, new Date('2026-12-08T12:00:00.000Z'));
+  const sponsor = service.authenticate(sponsorSession.token);
+  const walkers = [];
+  for (let i = 0; i < stepsList.length; i += 1) { const w = service.authenticate(register(service, `ms${cumulative}_w${i}`).token); service.wallet.grantAccess(w.id, 'test'); walkers.push(w); }
+  const milestones = [{ title: 'Warm-up', targetSteps: 100, rewardShannons: '5000000' }, { title: 'Steady', targetSteps: 200, rewardShannons: '10000000' }, { title: 'Strong', targetSteps: 300, rewardShannons: '15000000' }];
+  const sprint = await service.createSponsoredChallenge(sponsor, { title: 'Milestones', description: '', startsOn: '2026-12-08', endsOn: '2026-12-08', windowMinutes: 60, milestones, cumulative, maxRewardedParticipants: 3, budgetShannons: '100000000' });
+  await service.verifyChallengeFunding(sponsor, sprint.id);
+  service.demoPolicy = { mode: 'human-review-v1', challengeIds: new Set([sprint.id]), participantIds: new Set(walkers.map(w => w.id)), reviewerIds: new Set([sponsor.id]) };
+  for (const w of walkers) service.joinChallenge(w, sprint.id);
+  clock.now = new Date('2026-12-08T14:00:00.000Z');
+  for (const [i, w] of walkers.entries()) {
+    const nonce = service.issueTestnetDemoActivityNonce(w, sprint.id).nonce;
+    const ev = service.submitTestnetDemoActivity(w, sprint.id, { nonce, timezone: 'Africa/Lagos', deviceId: `ms-install-${i}`, records: [rec(`ms${cumulative}-${i}`, `2026-12-08T13:${String(2 + i * 4).padStart(2, '0')}:00+01:00`, `2026-12-08T13:${String(4 + i * 4).padStart(2, '0')}:00+01:00`, stepsList[i])] });
+    service.reviewTestnetDemoActivity(sponsor, ev.id, { decision: 'approve', reviewedOnDevice: true, acknowledgedFlags: true });
+  }
+  return { database, service, sprint, walkers, clock, sponsor };
+}
+
+test('MILESTONES (cumulative): partial progress pays only reached tiers, no double claims, capacity counts people, ledger balances', async () => {
+  const { database, service, sprint, walkers } = await milestoneRig(true, [250, 120, 400, 150]);
+  assert.equal(service.getChallenge(sprint.id).milestone_mode, 'cumulative');
+  await assert.rejects(() => service.assertClaimEligibility(walkers[0], sprint.id), /pays by milestone/);
+  const [a1, a2] = await Promise.allSettled([service.wallet.claimMilestones(walkers[0], sprint.id), service.wallet.claimMilestones(walkers[0], sprint.id)]);
+  assert.equal([a1, a2].filter(r => r.status === 'fulfilled').length, 1, 'a racing double claim pays once');
+  const results = await Promise.allSettled([1, 2, 3].map(i => service.wallet.claimMilestones(walkers[i], sprint.id)).map(p => p));
+  assert.equal(service.wallet.available(walkers[0].id), 15000000n, 'Warm-up + Steady for 250 steps');
+  assert.equal(service.wallet.available(walkers[1].id), 5000000n);
+  assert.equal(service.wallet.available(walkers[2].id), 30000000n, 'all three tiers for 400 steps');
+  assert.equal(results[2].status, 'rejected'); assert.match(results[2].reason.message, /reward places/, 'fourth person is turned away');
+  await assert.rejects(() => service.wallet.claimMilestones(walkers[1], sprint.id), /already claimed|No milestone/);
+  const row = database.prepare('SELECT paid_shannons p, budget_shannons b FROM sponsored_challenges WHERE id=?').get(sprint.id);
+  assert.equal(BigInt(row.p), 50000000n);
+  assert.equal(service.wallet.balance(`campaign:${sprint.id}:escrow`), 50000000n);
+  assert.equal(BigInt(database.prepare('SELECT COALESCE(SUM(delta_shannons),0) s FROM wallet_ledger').get().s), 0n);
+  const view = service.challengeDetail ? null : null;
+});
+
+test('MILESTONES (highest only): mid-tier claims wait for the end; the top tier pays only itself', async () => {
+  const { service, sprint, walkers, clock } = await milestoneRig(false, [250, 400]);
+  await assert.rejects(() => service.wallet.claimMilestones(walkers[0], sprint.id), /only your highest milestone/);
+  const top = await service.wallet.claimMilestones(walkers[1], sprint.id);
+  assert.equal(top.amountShannons, '15000000'); assert.equal(top.milestonesClaimed, 1, 'the lower tiers are not paid as well');
+  await assert.rejects(() => service.wallet.claimMilestones(walkers[1], sprint.id), /already claimed/);
+  clock.now = new Date('2026-12-09T09:00:00.000Z');
+  const later = await service.wallet.claimMilestones(walkers[0], sprint.id);
+  assert.equal(later.amountShannons, '10000000', 'after the end only the highest reached tier (Steady, 0.1 CKB) pays');
+});
+
+test('MILESTONES: a plan the budget cannot cover is refused at creation', async () => {
+  const database = openDatabase(':memory:');
+  const service = new WalkService({ walletEnabled: true, database, fiber: new Fiber(), attestation: { async verify() { throw new Error('unavailable'); } }, rewardNetwork: 'testnet', networkVerifier: async () => true, now: () => new Date('2026-12-08T12:00:00.000Z') });
+  const s = register(service, 'msbad_sp'); grantTestnetSponsor(database, s.user.email, new Date('2026-12-08T12:00:00.000Z'));
+  const sponsor = service.authenticate(s.token);
+  await assert.rejects(() => service.createSponsoredChallenge(sponsor, { title: 'Too big', startsOn: '2026-12-08', endsOn: '2026-12-08', cumulative: true, maxRewardedParticipants: 10, budgetShannons: '100000000', milestones: [{ targetSteps: 100, rewardShannons: '10000000' }, { targetSteps: 200, rewardShannons: '10000000' }] }), /could cost 200000000/);
+});

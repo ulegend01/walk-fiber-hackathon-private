@@ -1,4 +1,5 @@
 import { id } from './security.mjs';
+import { claimableMilestones } from './campaign-rules.mjs';
 import { fromHex } from './fiber-client.mjs';
 import { transaction } from './database.mjs';
 
@@ -209,6 +210,51 @@ export class WalkWallet {
       this.service.audit(user.id, 'wallet.reward_credited', 'claim', claimId, { challengeId, amount: reward.toString() });
     });
     return { claimId, destination: 'walk-wallet', amountShannons: reward.toString(), receipt: 'Credited to your Walk Wallet. This is an internal ledger entry, not a Fiber payment.' };
+  }
+
+  /**
+   * Claims every milestone the participant has verifiably reached and not yet claimed (cumulative), or the single highest one once the campaign
+   * has ended or its top milestone is reached (highest-only). Each milestone pays once per person; capacity counts distinct rewarded people.
+   */
+  async claimMilestones(user, challengeId) {
+    this.assertEnabled(user);
+    const challenge = this.service.getChallenge(challengeId);
+    if (!challenge.milestone_mode) throw conflict('This campaign does not pay by milestone.');
+    if (challenge.funding_status !== 'confirmed' || challenge.status !== 'active') throw conflict('Challenge is not funded and active.');
+    if (!this.db.prepare('SELECT 1 FROM challenge_participations WHERE challenge_id=? AND user_id=?').get(challengeId, user.id)) throw conflict('Challenge participation is required.');
+    await this.assertSafe();
+    const steps = Number(this.service.activityStepsForChallenge(user.id, challenge));
+    const milestones = this.db.prepare('SELECT idx,target_steps,reward_shannons FROM campaign_milestones WHERE challenge_id=? ORDER BY idx').all(challengeId)
+      .map(row => ({ target: row.target_steps, reward: BigInt(row.reward_shannons) }));
+    const cumulative = challenge.milestone_mode === 'cumulative';
+    const ended = this.service.now().toISOString().slice(0, 10) > challenge.ends_on;
+    const claimId = id('clm');
+    let paid = 0n; let count = 0;
+    transaction(this.db, () => {
+      const fresh = this.service.getChallenge(challengeId);
+      const already = this.db.prepare('SELECT idx FROM milestone_claims WHERE challenge_id=? AND user_id=?').all(challengeId, user.id).map(r => r.idx);
+      let due = claimableMilestones({ milestones, cumulative, steps, claimed: already });
+      if (!cumulative && !ended && due.length && due[0].index !== milestones.length - 1) {
+        throw conflict('This campaign pays only your highest milestone, so you can claim once the campaign ends or you reach the top milestone.');
+      }
+      if (!due.length) throw conflict(already.length ? 'You have already claimed everything you have reached.' : 'No milestone reached yet.');
+      if (!already.length) {
+        const people = this.db.prepare('SELECT COUNT(DISTINCT user_id) c FROM milestone_claims WHERE challenge_id=?').get(challengeId).c;
+        if (fresh.max_rewarded != null && people >= fresh.max_rewarded) throw conflict('All reward places for this campaign have been taken.');
+      }
+      const total = due.reduce((sum, m) => sum + m.reward, 0n);
+      if (BigInt(fresh.budget_shannons) - BigInt(fresh.reserved_shannons) - BigInt(fresh.paid_shannons) < total) throw conflict('Challenge reward budget is exhausted.');
+      if (this.balance(`campaign:${challengeId}:escrow`) < total) throw conflict('This campaign’s funds are held outside the Walk Wallet ledger, so it cannot be credited to a wallet.');
+      for (const m of due) {
+        try { this.db.prepare('INSERT INTO milestone_claims (id,challenge_id,idx,user_id,amount_shannons,created_at) VALUES (?,?,?,?,?,?)').run(id('msc'), challengeId, m.index, user.id, m.reward.toString(), this.iso()); }
+        catch (error) { if (String(error.message).includes('UNIQUE')) throw conflict('That milestone was already claimed.'); throw error; }
+      }
+      this.db.prepare('UPDATE sponsored_challenges SET paid_shannons=? WHERE id=?').run((BigInt(fresh.paid_shannons) + total).toString(), challengeId);
+      this.post(`milestones:${challengeId}:${user.id}:${due.map(m => m.index).join('-')}`, 'reward_credit', claimId, [{ account: `campaign:${challengeId}:escrow`, delta: -total }, { account: `user:${user.id}:available`, delta: total }]);
+      this.service.audit(user.id, 'wallet.milestones_credited', 'claim', claimId, { challengeId, milestones: due.map(m => m.index), amount: total.toString() });
+      paid = total; count = due.length;
+    });
+    return { claimId, destination: 'walk-wallet', milestonesClaimed: count, amountShannons: paid.toString(), receipt: 'Credited to your Walk Wallet. This is an internal ledger entry, not a Fiber payment.' };
   }
 
   /** Unused campaign funds return to the sponsor's wallet after the campaign ends or is cancelled. */
