@@ -58,7 +58,7 @@ export default function Home() {
           </View>
         </View>
         <Text style={styles.goalLine}>{!todayRow ? 'Waiting for your first sync' : steps >= goal ? `Goal reached${steps > goal ? ` · ${formatSteps(steps - goal)} over` : ''}` : `${formatSteps(goal - steps)} to go · ${Math.round(fraction * 100)}% of ${formatSteps(goal)}`}</Text>
-        {todayRow && yesterday ? <Text style={styles.compare}>{steps >= yesterday.steps ? '+' : '−'}{formatSteps(Math.abs(steps - yesterday.steps))} vs yesterday ({formatSteps(yesterday.steps)})</Text> : null}
+        {todayRow && yesterday ? <Text style={styles.compare}>{steps >= yesterday.steps ? `${formatSteps(steps - yesterday.steps)} more than all of yesterday (${formatSteps(yesterday.steps)})` : `Yesterday you took ${formatSteps(yesterday.steps)} steps in total`}</Text> : null}
       </View>
 
       <View style={styles.tiles}>

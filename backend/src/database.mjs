@@ -191,6 +191,51 @@ export function openDatabase(path) {
       FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE RESTRICT
     );
 
+    CREATE TABLE IF NOT EXISTS wallet_txns (
+      id TEXT PRIMARY KEY,
+      idempotency_key TEXT NOT NULL UNIQUE,
+      kind TEXT NOT NULL,
+      ref TEXT,
+      created_at TEXT NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS wallet_ledger (
+      id TEXT PRIMARY KEY,
+      txn_id TEXT NOT NULL,
+      account TEXT NOT NULL,
+      delta_shannons INTEGER NOT NULL CHECK (delta_shannons <> 0),
+      created_at TEXT NOT NULL,
+      FOREIGN KEY (txn_id) REFERENCES wallet_txns(id) ON DELETE RESTRICT
+    );
+    CREATE INDEX IF NOT EXISTS wallet_ledger_account ON wallet_ledger(account);
+    CREATE TRIGGER IF NOT EXISTS wallet_ledger_no_update BEFORE UPDATE ON wallet_ledger BEGIN SELECT RAISE(ABORT,'wallet ledger is append-only'); END;
+    CREATE TRIGGER IF NOT EXISTS wallet_ledger_no_delete BEFORE DELETE ON wallet_ledger BEGIN SELECT RAISE(ABORT,'wallet ledger is append-only'); END;
+    CREATE TABLE IF NOT EXISTS wallet_deposits (
+      id TEXT PRIMARY KEY,
+      user_id TEXT NOT NULL,
+      amount_shannons INTEGER NOT NULL CHECK (amount_shannons > 0),
+      payment_hash TEXT NOT NULL UNIQUE,
+      invoice TEXT NOT NULL,
+      status TEXT NOT NULL CHECK (status IN ('pending','credited','expired')),
+      created_at TEXT NOT NULL,
+      expires_at TEXT NOT NULL,
+      credited_at TEXT,
+      FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE RESTRICT
+    );
+    CREATE TABLE IF NOT EXISTS wallet_withdrawals (
+      id TEXT PRIMARY KEY,
+      user_id TEXT NOT NULL,
+      amount_shannons INTEGER NOT NULL CHECK (amount_shannons > 0),
+      invoice TEXT NOT NULL,
+      payment_hash TEXT NOT NULL UNIQUE,
+      status TEXT NOT NULL CHECK (status IN ('requested','sending','uncertain','paid','failed')),
+      send_attempted INTEGER NOT NULL DEFAULT 0,
+      fiber_payment_hash TEXT,
+      failure_reason TEXT,
+      created_at TEXT NOT NULL,
+      settled_at TEXT,
+      FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE RESTRICT
+    );
+
     CREATE TABLE IF NOT EXISTS audit_events (
       id TEXT PRIMARY KEY,
       actor_id TEXT,

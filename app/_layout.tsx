@@ -14,6 +14,7 @@ export default function RootLayout() {
         <Stack.Screen name="auth" />
         <Stack.Screen name="friends" />
         <Stack.Screen name="feedback" />
+        <Stack.Screen name="wallet" />
         <Stack.Screen name="sponsor" />
         <Stack.Screen name="sponsor-dashboard" />
         <Stack.Screen name="claims" />

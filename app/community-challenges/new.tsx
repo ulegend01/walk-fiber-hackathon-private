@@ -89,7 +89,7 @@ export default function NewChallenge() {
         <Text style={styles.label}>Who takes part</Text>
         <Chips value={participation} onChange={value => { setParticipation(value); if (value === 'community') setKind('total'); }} options={[{ id: 'individual', label: 'Each person alone' }, { id: 'community', label: 'A community together' }]} />
         {participation === 'community' ? orgs.length ? <><Text style={styles.label}>Community (you organise)</Text><Chips value={communityId} onChange={setCommunityId} options={orgs.map(org => ({ id: org.id, label: org.name }))} /></> : <Text style={styles.note}>You need to own or moderate a community to start a community challenge.</Text> : null}
-        <View style={styles.rule}><Text style={styles.ruleTitle}>The rule people will see</Text><Text style={styles.ruleBody}>{rule}</Text><Text style={styles.ruleBody}>Counts daily totals from the day a person joins. People who have not turned on step sharing show no progress. Self-reported, not verified.</Text></View>
+        <View style={styles.rule}><Text style={styles.ruleTitle}>The rule people will see</Text><Text style={styles.ruleBody}>{rule}</Text><Text style={styles.ruleBody}>Challenges count whole days: the day someone joins counts in full, including steps taken earlier that day, and days before they join do not count. People who have not turned on step sharing show no progress. Self-reported, not verified.</Text></View>
         {error ? <Text accessibilityRole="alert" style={styles.error}>{error}</Text> : null}
         <ActionButton label="Create challenge" busy={busy} disabled={title.trim().length < 3 || (participation === 'community' && !communityId)} onPress={create} />
       </>}

@@ -27,9 +27,9 @@ export function SharingPanel({ activity, onChange }: { activity: ActivityState; 
     <View style={styles.panelRow}>
       <View style={styles.panelCopy}>
         <Text style={styles.panelTitle}>Share my daily steps</Text>
-        <Text style={styles.panelBody}>{state?.enabled ? 'On: members of your communities see your daily totals. Social only, never used for rewards.' : 'Off: nobody sees your steps, so you are not counted in community totals or rankings. Turning it on shares only daily totals; turning it off deletes them.'}</Text>
+        <Text style={styles.panelBody}>{blocked ? 'Paused on this account: this phone’s steps belong to another Walk account.' : state?.enabled ? 'On: members of your communities see your daily totals. Social only, never used for rewards.' : 'Off: nobody sees your steps, so you are not counted in community totals or rankings. Turning it on shares only daily totals; turning it off deletes them.'}</Text>
       </View>
-      <Switch accessibilityLabel="Share my daily steps with my communities" disabled={busy || state === null || Boolean(blocked)} value={Boolean(state?.enabled)} onValueChange={value => void run(() => setSharing(value, activity.totals, activity.today))} trackColor={{ true: colors.moss, false: '#C9D0C8' }} />
+      <Switch accessibilityLabel="Share my daily steps with my communities" disabled={busy || state === null || Boolean(blocked)} value={Boolean(state?.enabled) && !blocked} onValueChange={value => void run(() => setSharing(value, activity.totals, activity.today))} trackColor={{ true: colors.forest, false: '#C9D0C8' }} thumbColor={state?.enabled && !blocked ? colors.lime : '#F4F3EC'} />
     </View>
     {blocked ? <View style={styles.notice}>
       <Text style={styles.noticeText}>This phone’s step history is already linked to a different Walk account, so this account cannot share it. That stops one person’s steps from counting for two accounts. If this phone now belongs to you, you can move the link: it starts from the day after today (in the later of your local date and UTC), and days already shared stay with the other account. Community weeks run Monday to Sunday, so a link made mid-week splits that week between the two accounts.</Text>
@@ -51,7 +51,7 @@ export function GoalEditor({ communityId }: { communityId: string }) {
   }
   return <View style={styles.panel}>
     <Text style={styles.panelTitle}>Weekly community goal</Text>
-    <Text style={styles.panelBody}>Combined steps from members who share, counted Monday to Sunday.</Text>
+    <Text style={styles.panelBody}>The milestone your community works toward each week: combined steps from members who share, counted Monday to Sunday.</Text>
     <TextInput accessibilityLabel="Weekly community goal in steps" keyboardType="number-pad" onChangeText={setValue} placeholder="e.g. 100000" placeholderTextColor={colors.muted} style={styles.input} value={value} />
     <View style={{ flexDirection: 'row', gap: 8, marginTop: 10 }}>
       <Pressable accessibilityRole="button" onPress={() => void save(false)} style={[styles.noticeButton, { flex: 1, marginTop: 0 }]}><Text style={styles.noticeButtonText}>Save goal</Text></Pressable>
@@ -67,6 +67,7 @@ type Movement = {
   total: number; previousTotal: number | null; changePercent: number | null; goalSteps: number | null;
   entries: { user_id: string; display_name: string; handle: string; steps: number; active_days: number; state: 'recorded' | 'no-data-yet'; is_you: boolean; rank: number }[];
   myEntry: { steps: number; rank: number } | null;
+  milestones: { lifetimeSteps: number; reached: number[]; next: number | null; goalReachedThisWeek: boolean; completedChallenges: { id: string; title: string }[] };
   testChallenges: { id: string; title: string; kind: 'race' | 'team'; state: string; participantCount: number; targetSteps: number; teamSteps?: number; durationMinutes: number }[];
 };
 const shortDate = (key: string) => new Date(`${key}T12:00:00`).toLocaleDateString(undefined, { day: 'numeric', month: 'short' });
@@ -114,6 +115,13 @@ export function CommunityMovement({ communityId, today, canSetGoal }: { communit
       </View>)}
       {data.notSharing > 0 ? <Text style={styles.sub}>{data.notSharing} member{data.notSharing === 1 ? ' has' : 's have'} not turned on sharing and {data.notSharing === 1 ? 'is' : 'are'} not counted.</Text> : null}
       <Text style={styles.sub}>Self-reported daily totals from members’ phones, week boundaries Monday to Sunday. Not verified and never used for rewards.</Text>
+      <Text style={[styles.panelTitle, { marginTop: 18 }]}>Community milestones</Text>
+      <View style={styles.panel}>
+        <Text style={styles.panelBody}>{formatSteps(data.milestones.lifetimeSteps)} steps together since members joined{data.milestones.next ? `. Next milestone: ${formatSteps(data.milestones.next)} (${formatSteps(data.milestones.next - data.milestones.lifetimeSteps)} to go).` : '.'}</Text>
+        {data.milestones.reached.length ? <Text style={styles.panelBody}>Reached: {data.milestones.reached.map(formatSteps).join(' · ')}</Text> : <Text style={styles.panelBody}>No step milestone reached yet. The first is 100k.</Text>}
+        {data.milestones.goalReachedThisWeek ? <Text style={styles.panelBody}>Weekly goal reached this week.</Text> : null}
+        {data.milestones.completedChallenges.map(c => <Text key={c.id} style={styles.panelBody}>Challenge completed: {c.title}</Text>)}
+      </View>
       {data.testChallenges.length ? <>
         <Text style={[styles.panelTitle, { marginTop: 18 }]}>Test challenges in this community</Text>
         {data.testChallenges.map(race => <Pressable key={race.id} accessibilityRole="button" onPress={() => router.push({ pathname: '/test-races/[id]', params: { id: race.id } })} style={styles.panel}>

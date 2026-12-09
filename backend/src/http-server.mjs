@@ -123,6 +123,21 @@ export function createHttpServer({ service, allowedOrigins = [], publicHtml = ''
       match = url.pathname.match(/^\/v1\/challenges\/([^/]+)\/eligibility$/);
       if (request.method === 'GET' && match) return send(response, 200, service.rewardEligibility(user, match[1]));
 
+      if (url.pathname.startsWith('/v1/wallet')) {
+        const wallet = service.wallet;
+        if (request.method === 'GET' && url.pathname === '/v1/wallet') return send(response, 200, await wallet.dashboard(user));
+        if (request.method === 'POST' && url.pathname === '/v1/wallet/deposits') return send(response, 201, await wallet.createDeposit(user, body));
+        match = url.pathname.match(/^\/v1\/wallet\/deposits\/([^/]+)$/);
+        if (request.method === 'GET' && match) return send(response, 200, await wallet.checkDeposit(user, match[1]));
+        if (request.method === 'POST' && url.pathname === '/v1/wallet/withdrawals') return send(response, 201, await wallet.requestWithdrawal(user, body));
+        match = url.pathname.match(/^\/v1\/wallet\/claim\/([^/]+)$/);
+        if (request.method === 'POST' && match) return send(response, 201, await wallet.claimToWallet(user, match[1]));
+        match = url.pathname.match(/^\/v1\/wallet\/fund\/([^/]+)$/);
+        if (request.method === 'POST' && match) return send(response, 200, { challenge: wallet.fundCampaignFromWallet(user, match[1], body) });
+        match = url.pathname.match(/^\/v1\/wallet\/refund\/([^/]+)$/);
+        if (request.method === 'POST' && match) return send(response, 200, wallet.refundUnusedCampaignFunds(user, match[1]));
+      }
+
       send(response, 404, { error: 'Route not found.' });
     } catch (error) {
       const status = Number(error.status) || 500;

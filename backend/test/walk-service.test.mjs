@@ -697,6 +697,10 @@ test('WEEKLY MOVEMENT: reads consented social totals (not the reward ledger), wi
   // a Health Connect correction replaces the earlier total
   service.submitSocialSteps(a, { deviceId: 'mv-phone-a-1', days: [{ localDate: '2026-12-08', steps: 1000 }] });
   assert.equal(service.communityMovement(a, community.id, '2026-12-07', '2026-12-09').total, 11000);
+  // milestones: derived from real shared totals only
+  const milestones = service.communityMovement(a, community.id, '2026-12-07', '2026-12-09').milestones;
+  assert.deepEqual([milestones.reached, milestones.next, milestones.goalReachedThisWeek, milestones.completedChallenges], [[], 100000, false, []]);
+  assert.ok(milestones.lifetimeSteps > 0 && milestones.lifetimeSteps < 100000);
   // outsiders cannot read it
   assert.throws(() => service.communityMovement(service.authenticate(register(service, 'mv_out').token), community.id, '2026-12-07'), /membership/i);
   database.close();
@@ -917,5 +921,94 @@ test('FEEDBACK: signed-in testers can send categorised feedback; input is valida
   assert.equal(service.submitFeedback(user, { category: 'nonsense', message: 'Unknown category falls back to other' }).received, true);
   for (let i = 0; i < 8; i += 1) service.submitFeedback(user, { category: 'idea', message: `Idea number ${i}` });
   assert.throws(() => service.submitFeedback(user, { category: 'idea', message: 'One too many today' }), /10 messages/);
+  database.close();
+});
+
+test('WALK WALLET (custodial testnet ledger, mock Fiber): deposit, fund, claim into wallet, withdraw, reconcile', async () => {
+  const database = openDatabase(':memory:');
+  const clock = { now: new Date('2026-12-08T12:00:00.000Z') };
+  class WalletFiber extends MockFiber {
+    constructor() { super(); this.failSend = false; }
+    async listChannels() { return [{ state: { state_name: 'ChannelReady' }, local_balance: '0x5f5e100' }, { state: { state_name: 'Closed' }, local_balance: '0x1' }]; }
+    async sendPayment(invoice) { if (this.failSend) throw new Error('no path found'); return super.sendPayment(invoice); }
+  }
+  const fiber = new WalletFiber();
+  const off = new WalkService({ database: openDatabase(':memory:'), fiber, attestation: new MockAttestation(), rewardNetwork: 'testnet', networkVerifier: async () => true, now: () => clock.now });
+  await assert.rejects(() => off.wallet.createDeposit({ id: 'x' }, { amountShannons: '1' }), /not enabled/);
+
+  const service = new WalkService({ walletEnabled: true, database, fiber, attestation: { async verify() { throw new Error('unavailable'); } }, rewardNetwork: 'testnet', networkVerifier: async () => true, now: () => clock.now });
+  const sponsorSession = register(service, 'wl_sponsor');
+  grantTestnetSponsor(database, sponsorSession.user.email, new Date('2026-12-08T12:00:00.000Z'));
+  const sponsor = service.authenticate(sponsorSession.token);
+  const walker = service.authenticate(register(service, 'wl_walker').token);
+  const wallet = service.wallet;
+
+  // bad amounts and the disclosure
+  await assert.rejects(() => wallet.createDeposit(sponsor, { amountShannons: '1.5' }), /whole shannons/);
+  await assert.rejects(() => wallet.createDeposit(sponsor, { amountShannons: '0' }), /between/);
+  assert.match((await wallet.dashboard(sponsor)).custody, /Walk holds the funds/);
+
+  // deposit credits once, however often it is checked
+  const deposit = await wallet.createDeposit(sponsor, { amountShannons: '100000000' });
+  assert.equal(deposit.status, 'pending');
+  assert.equal(wallet.available(sponsor.id), 0n);
+  assert.equal((await wallet.checkDeposit(sponsor, deposit.id)).status, 'credited');
+  await wallet.checkDeposit(sponsor, deposit.id); await wallet.checkDeposit(sponsor, deposit.id);
+  assert.equal(wallet.available(sponsor.id), 100000000n);
+  await assert.rejects(() => wallet.checkDeposit(walker, deposit.id), /not found/);
+
+  // campaign funded from the wallet: needs confirm, insufficient funds change nothing, success is atomic
+  const sprint = await service.createSponsoredChallenge(sponsor, { title: 'Wallet Sprint', targetSteps: 200, windowMinutes: 60, startsOn: '2026-12-08', endsOn: '2026-12-08', rewardPerUser: '100000000', budgetShannons: '100000000' });
+  assert.throws(() => wallet.fundCampaignFromWallet(sponsor, sprint.id, {}), /Confirm/);
+  assert.throws(() => wallet.fundCampaignFromWallet(walker, sprint.id, { confirm: true }), /sponsor/);
+  const funded = wallet.fundCampaignFromWallet(sponsor, sprint.id, { confirm: true });
+  assert.deepEqual([funded.status, funded.funding_status, funded.funding_invoice], ['active', 'confirmed', 'walk-wallet']);
+  assert.match(funded.funding_payment_hash, /^ledger:/, 'no fabricated Fiber hash for an internal move');
+  assert.equal(wallet.available(sponsor.id), 0n);
+  assert.equal(wallet.balance(`campaign:${sprint.id}:escrow`), 100000000n);
+  assert.throws(() => wallet.fundCampaignFromWallet(sponsor, sprint.id, { confirm: true }), /already funded/);
+
+  // genuine evidence and review, then claim INTO the wallet
+  service.demoPolicy = { mode: 'human-review-v1', challengeIds: new Set([sprint.id]), participantIds: new Set([walker.id]), reviewerIds: new Set([sponsor.id]) };
+  service.joinChallenge(walker, sprint.id);
+  clock.now = new Date('2026-12-08T14:00:00.000Z');
+  await assert.rejects(() => wallet.claimToWallet(walker, sprint.id), /target|review|activity/i);
+  const evidence = service.submitTestnetDemoActivity(walker, sprint.id, { nonce: service.issueTestnetDemoActivityNonce(walker, sprint.id).nonce, timezone: 'Africa/Lagos', deviceId: 'wallet-sprint-install-0001', records: [{ recordId: 'w-1', dataOrigin: 'com.android.healthconnect.phone.abc', recordingMethod: 2, startTime: '2026-12-08T13:05:00+01:00', endTime: '2026-12-08T13:20:00+01:00', count: 260 }] });
+  service.reviewTestnetDemoActivity(sponsor, evidence.id, { decision: 'approve', reviewedOnDevice: true });
+  const dash0 = await wallet.dashboard(walker);
+  assert.deepEqual(dash0.rewardsToClaim.map(r => [r.amountShannons, r.canCreditToWallet]), [['100000000', true]]);
+  const credited = await wallet.claimToWallet(walker, sprint.id);
+  assert.match(credited.receipt, /not a Fiber payment/);
+  await assert.rejects(() => wallet.claimToWallet(walker, sprint.id), /already claimed/);
+  assert.equal(fiber.sent, 0, 'a wallet credit sends nothing over Fiber');
+  assert.equal(wallet.available(walker.id), 100000000n);
+  assert.equal(wallet.balance(`campaign:${sprint.id}:escrow`), 0n);
+  const claimRow = database.prepare('SELECT * FROM reward_claims WHERE user_id=?').get(walker.id);
+  assert.deepEqual([claimRow.status, claimRow.fiber_payment_hash, claimRow.payout_invoice], ['paid', null, 'walk-wallet-credit']);
+  const dash1 = await wallet.dashboard(walker);
+  assert.deepEqual([dash1.availableShannons, dash1.rewardsToClaim.length, dash1.rewardsReceived[0].kind], ['100000000', 0, 'reward-credited-to-walk-wallet']);
+
+  // withdrawal: a definite failure releases the reservation, with no money lost or duplicated
+  fiber.failSend = true;
+  await assert.rejects(() => wallet.requestWithdrawal(walker, { invoice: 'reward-invoice' }), /Review and confirm/);
+  const failed = await wallet.requestWithdrawal(walker, { invoice: 'reward-invoice', confirm: true });
+  assert.equal(failed.status, 'failed');
+  assert.deepEqual([wallet.available(walker.id), wallet.balance(`user:${walker.id}:withdrawing`)], [100000000n, 0n]);
+  // a different invoice is needed after a failure; the failed one cannot be replayed
+  await assert.rejects(() => wallet.requestWithdrawal(walker, { invoice: 'reward-invoice', confirm: true }), /already used/);
+  database.prepare('DELETE FROM wallet_withdrawals').run();
+  fiber.failSend = false;
+  const paid = await wallet.requestWithdrawal(walker, { invoice: 'reward-invoice', confirm: true });
+  assert.deepEqual([paid.status, paid.paymentHash], ['paid', payoutHash]);
+  assert.equal(fiber.sent, 1);
+  assert.equal(wallet.available(walker.id), 0n);
+  await assert.rejects(() => wallet.requestWithdrawal(walker, { invoice: 'reward-invoice', confirm: true }), /too low/);
+
+  // the ledger is append-only and balanced; liabilities are covered by the node
+  assert.throws(() => database.prepare('UPDATE wallet_ledger SET delta_shannons=1').run(), /append-only/);
+  assert.throws(() => database.prepare('DELETE FROM wallet_ledger').run(), /append-only/);
+  const rec = await wallet.reconcile();
+  assert.equal(rec.ledgerBalanced, true);
+  assert.deepEqual([rec.liabilitiesShannons, rec.covered], ['0', true]);
   database.close();
 });

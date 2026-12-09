@@ -1,0 +1,328 @@
+import { id } from './security.mjs';
+import { fromHex } from './fiber-client.mjs';
+import { transaction } from './database.mjs';
+
+/**
+ * Walk Wallet: a CUSTODIAL testnet ledger. Walk holds the funds (testnet CKB in a channel on a Walk-operated Fiber node)
+ * and the user holds a claim on them. Disabled unless the host turns it on. See WALLET_ARCHITECTURE.md.
+ *
+ * Rules enforced here:
+ *  - exact integer shannons; a balance is the SUM of immutable entries (there is no balance field to edit);
+ *  - every transaction's entries sum to zero; every transaction has a unique idempotency key;
+ *  - an internal credit never carries a Fiber payment hash; only real Fiber payments do;
+ *  - funds are reserved BEFORE any outgoing payment and released only when it is certain nothing was sent.
+ */
+const MAX_AMOUNT = 1_000_000_000_000n; // 10,000 CKB, far below Number.MAX_SAFE_INTEGER shannons
+const MAX_WITHDRAWAL = 10_000_000_000n; // 100 CKB per withdrawal while custodial on testnet
+
+const httpError = (status, message) => { const error = new Error(message); error.status = status; return error; };
+const bad = message => httpError(400, message);
+const forbidden = message => httpError(403, message);
+const conflict = message => httpError(409, message);
+const notFound = message => httpError(404, message);
+
+export const CUSTODY_DISCLOSURE = 'Custodial testnet wallet. Walk holds the funds and the keys; you hold a claim on them. Balances are test tokens with no real-world value, backed by testnet CKB on a Walk-operated Fiber node. Credits from challenges are ledger entries, not Fiber payments. Withdrawals pay a Fiber testnet invoice that you provide.';
+
+export class WalkWallet {
+  constructor(service, { enabled = false } = {}) {
+    this.service = service;
+    this.enabled = enabled;
+    this.sending = false;
+  }
+
+  get db() { return this.service.db; }
+  get fiber() { return this.service.fiber; }
+  now() { return this.service.now(); }
+  iso() { return this.service.iso(); }
+
+  assertEnabled() { if (!this.enabled) throw forbidden('The Walk Wallet is not enabled on this server.'); }
+
+  // ---- ledger primitives ----
+  /** Posts one balanced transaction once. Returns false if the idempotency key was already applied. Must run inside a transaction. */
+  post(key, kind, ref, entries) {
+    const sum = entries.reduce((total, entry) => total + BigInt(entry.delta), 0n);
+    if (sum !== 0n) throw new Error('Unbalanced ledger transaction.');
+    for (const entry of entries) {
+      if (!Number.isSafeInteger(Number(entry.delta)) || BigInt(entry.delta) === 0n) throw new Error('Invalid ledger amount.');
+    }
+    const txnId = id('wtx');
+    try {
+      this.db.prepare('INSERT INTO wallet_txns (id,idempotency_key,kind,ref,created_at) VALUES (?,?,?,?,?)').run(txnId, key, kind, ref ?? null, this.iso());
+    } catch (error) {
+      if (String(error.message).includes('UNIQUE')) return false;
+      throw error;
+    }
+    for (const entry of entries) {
+      this.db.prepare('INSERT INTO wallet_ledger (id,txn_id,account,delta_shannons,created_at) VALUES (?,?,?,?,?)').run(id('wle'), txnId, entry.account, Number(entry.delta), this.iso());
+    }
+    return true;
+  }
+
+  balance(account) {
+    return BigInt(this.db.prepare('SELECT COALESCE(SUM(delta_shannons),0) b FROM wallet_ledger WHERE account=?').get(account).b);
+  }
+
+  available(userId) { return this.balance(`user:${userId}:available`); }
+
+  // ---- deposits (real Fiber settlement) ----
+  async createDeposit(user, input) {
+    this.assertEnabled();
+    const amount = this.parseAmount(input.amountShannons, 'amount');
+    const open = this.db.prepare("SELECT COUNT(*) c FROM wallet_deposits WHERE user_id=? AND status='pending' AND expires_at>?").get(user.id, this.iso()).c;
+    if (open >= 3) throw conflict('You already have 3 open deposit requests. Pay or wait for one to expire.');
+    const invoice = await this.fiber.createFundingInvoice({ amountShannons: amount.toString(), description: 'Walk Wallet deposit (testnet)' });
+    const hash = invoice?.invoice?.data?.payment_hash;
+    if (!/^0x[0-9a-fA-F]{64}$/.test(String(hash)) || invoice.invoice.currency !== 'Fibt' || fromHex(invoice.invoice.amount) !== amount.toString() || !invoice.invoice_address) {
+      throw new Error('Fiber returned an invalid deposit invoice.');
+    }
+    const depositId = id('wdp');
+    this.db.prepare('INSERT INTO wallet_deposits (id,user_id,amount_shannons,payment_hash,invoice,status,created_at,expires_at) VALUES (?,?,?,?,?,?,?,?)')
+      .run(depositId, user.id, Number(amount), hash, invoice.invoice_address, 'pending', this.iso(), new Date(this.now().getTime() + 86_400_000).toISOString());
+    this.service.audit(user.id, 'wallet.deposit_requested', 'wallet_deposit', depositId, { amount: amount.toString() });
+    return this.depositView(depositId);
+  }
+
+  depositView(depositId) {
+    const row = this.db.prepare('SELECT * FROM wallet_deposits WHERE id=?').get(depositId);
+    return { id: row.id, amountShannons: String(row.amount_shannons), status: this.effectiveDepositStatus(row), invoice: row.status === 'pending' ? row.invoice : undefined, expiresAt: row.expires_at, creditedAt: row.credited_at ?? null, network: 'CKB testnet (Fiber, currency Fibt)' };
+  }
+
+  effectiveDepositStatus(row) { return row.status === 'pending' && row.expires_at <= this.iso() ? 'expired' : row.status; }
+
+  /** Credits a deposit only when the Fiber node reports the invoice Paid, once. Safe to call repeatedly. */
+  async checkDeposit(user, depositId) {
+    this.assertEnabled();
+    const row = this.db.prepare('SELECT * FROM wallet_deposits WHERE id=? AND user_id=?').get(depositId, user.id);
+    if (!row) throw notFound('Deposit not found.');
+    if (row.status === 'pending') {
+      let invoice;
+      try { invoice = await this.fiber.getInvoice(row.payment_hash); } catch { return this.depositView(depositId); }
+      if (invoice.status === 'Paid') {
+        transaction(this.db, () => {
+          const fresh = this.db.prepare('SELECT status FROM wallet_deposits WHERE id=?').get(depositId);
+          if (fresh.status !== 'pending') return;
+          this.post(`deposit:${row.payment_hash}`, 'deposit', depositId, [{ account: 'external:fiber', delta: -BigInt(row.amount_shannons) }, { account: `user:${user.id}:available`, delta: BigInt(row.amount_shannons) }]);
+          this.db.prepare("UPDATE wallet_deposits SET status='credited',credited_at=? WHERE id=?").run(this.iso(), depositId);
+          this.service.audit(user.id, 'wallet.deposit_credited', 'wallet_deposit', depositId, { paymentHash: row.payment_hash });
+        });
+      } else if (invoice.status === 'Expired' || invoice.status === 'Cancelled') {
+        this.db.prepare("UPDATE wallet_deposits SET status='expired' WHERE id=? AND status='pending'").run(depositId);
+      }
+    }
+    return this.depositView(depositId);
+  }
+
+  // ---- campaign funding from the wallet ----
+  /** Moves wallet funds into the campaign's escrow and activates it, in one transaction, or changes nothing. */
+  fundCampaignFromWallet(user, challengeId, input = {}) {
+    this.assertEnabled();
+    if (input.confirm !== true) throw bad('Confirm the funding amount to continue.');
+    const challenge = this.service.getChallenge(challengeId);
+    if (challenge.sponsor_id !== user.id) throw forbidden('Only the campaign sponsor can fund it.');
+    if (challenge.funding_status === 'confirmed') throw conflict('This campaign is already funded.');
+    const budget = BigInt(challenge.budget_shannons);
+    transaction(this.db, () => {
+      if (this.available(user.id) < budget) throw conflict('Your Walk Wallet balance is too low to fund this campaign.');
+      const posted = this.post(`fund:${challengeId}`, 'campaign_fund', challengeId, [{ account: `user:${user.id}:available`, delta: -budget }, { account: `campaign:${challengeId}:escrow`, delta: budget }]);
+      if (!posted) throw conflict('This campaign funding was already processed.');
+      this.db.prepare("UPDATE sponsored_challenges SET funding_status='confirmed',status='active',funding_invoice='walk-wallet',funding_payment_hash=? WHERE id=? AND funding_status='pending'")
+        .run(`ledger:${challengeId}`, challengeId);
+      this.service.audit(user.id, 'wallet.campaign_funded', 'challenge', challengeId, { amount: budget.toString(), source: 'walk-wallet' });
+    });
+    return this.service.getChallenge(challengeId);
+  }
+
+  /** Called when an externally funded campaign's invoice is confirmed Paid: mirror the real Fiber receipt into the ledger as escrow. */
+  mirrorExternalFunding(challenge) {
+    if (!this.enabled) return;
+    const budget = BigInt(challenge.budget_shannons);
+    transaction(this.db, () => this.post(`fund-ext:${challenge.id}`, 'campaign_fund_external', challenge.id, [{ account: 'external:fiber', delta: -budget }, { account: `campaign:${challenge.id}:escrow`, delta: budget }]));
+  }
+
+  /** Called when a claim is paid to an external wallet over Fiber: escrow leaves the ledger. */
+  mirrorExternalPayout(claim) {
+    if (!this.enabled) return;
+    const amount = BigInt(claim.amount_shannons);
+    if (this.balance(`campaign:${claim.challenge_id}:escrow`) < amount) return; // legacy campaign that predates the ledger
+    transaction(this.db, () => this.post(`ext-payout:${claim.id}`, 'reward_paid_external', claim.id, [{ account: `campaign:${claim.challenge_id}:escrow`, delta: -amount }, { account: 'external:fiber', delta: amount }]));
+  }
+
+  // ---- claim into the wallet (internal credit, no Fiber payment) ----
+  async claimToWallet(user, challengeId) {
+    this.assertEnabled();
+    const challenge = await this.service.assertClaimEligibility(user, challengeId);
+    const reward = BigInt(challenge.reward_per_user);
+    const claimId = id('clm');
+    transaction(this.db, () => {
+      const fresh = this.service.getChallenge(challengeId);
+      if (BigInt(fresh.budget_shannons) - BigInt(fresh.reserved_shannons) - BigInt(fresh.paid_shannons) < reward) throw conflict('Challenge reward budget is exhausted.');
+      if (this.balance(`campaign:${challengeId}:escrow`) < reward) throw conflict('This campaign’s funds are held outside the Walk Wallet ledger, so it cannot be credited to a wallet. Use an external invoice.');
+      try {
+        this.db.prepare(`INSERT INTO reward_claims (id,challenge_id,user_id,amount_shannons,payout_invoice,payout_payment_hash,status,send_attempted,fiber_payment_hash,failure_reason,created_at,paid_at)
+          VALUES (?,?,?,?,?,?,'paid',0,NULL,NULL,?,?)`).run(claimId, challengeId, user.id, reward.toString(), 'walk-wallet-credit', `ledger:${claimId}`, this.iso(), this.iso());
+      } catch (error) {
+        if (String(error.message).includes('UNIQUE')) throw conflict('Reward was already claimed.');
+        throw error;
+      }
+      this.db.prepare('UPDATE sponsored_challenges SET paid_shannons=? WHERE id=?').run((BigInt(fresh.paid_shannons) + reward).toString(), challengeId);
+      this.post(`claim:${challengeId}:${user.id}`, 'reward_credit', claimId, [{ account: `campaign:${challengeId}:escrow`, delta: -reward }, { account: `user:${user.id}:available`, delta: reward }]);
+      this.service.audit(user.id, 'wallet.reward_credited', 'claim', claimId, { challengeId, amount: reward.toString() });
+    });
+    return { claimId, destination: 'walk-wallet', amountShannons: reward.toString(), receipt: 'Credited to your Walk Wallet. This is an internal ledger entry, not a Fiber payment.' };
+  }
+
+  /** Unused campaign funds return to the sponsor's wallet after the campaign ends or is cancelled. */
+  refundUnusedCampaignFunds(user, challengeId) {
+    this.assertEnabled();
+    const challenge = this.service.getChallenge(challengeId);
+    if (challenge.sponsor_id !== user.id) throw forbidden('Only the campaign sponsor can reclaim unused funds.');
+    const today = this.iso().slice(0, 10);
+    if (challenge.status === 'active' && today <= challenge.ends_on) throw conflict('Unused funds can be reclaimed after the campaign ends.');
+    const unused = this.balance(`campaign:${challengeId}:escrow`) - BigInt(challenge.reserved_shannons);
+    if (unused <= 0n) throw conflict('There are no unused funds to return.');
+    transaction(this.db, () => {
+      this.post(`refund:${challengeId}`, 'campaign_refund', challengeId, [{ account: `campaign:${challengeId}:escrow`, delta: -unused }, { account: `user:${user.id}:available`, delta: unused }]);
+      this.db.prepare("UPDATE sponsored_challenges SET status='completed' WHERE id=?").run(challengeId);
+      this.service.audit(user.id, 'wallet.campaign_refund', 'challenge', challengeId, { amount: unused.toString() });
+    });
+    return { returnedShannons: unused.toString() };
+  }
+
+  // ---- withdrawals (real Fiber payment to an invoice the user provides) ----
+  async requestWithdrawal(user, input) {
+    this.assertEnabled();
+    if (input.confirm !== true) throw bad('Review and confirm the withdrawal.');
+    const parsed = await this.fiber.parseInvoice(String(input.invoice ?? '')).catch(() => { throw bad('That is not a valid Fiber invoice.'); });
+    const invoice = parsed?.invoice;
+    if (!invoice || invoice.currency !== 'Fibt') throw bad('Withdrawals use CKB testnet (Fibt) invoices only.');
+    const amount = invoice.amount ? BigInt(fromHex(invoice.amount)) : 0n;
+    if (amount <= 0n) throw bad('The invoice must state an amount.');
+    if (amount > MAX_WITHDRAWAL) throw bad('Withdrawals are limited to 100 CKB while the wallet is a custodial testnet service.');
+    const hash = invoice.data?.payment_hash;
+    if (!/^0x[0-9a-fA-F]{64}$/.test(String(hash))) throw bad('The invoice has no valid payment hash.');
+    const timestamp = invoice.data?.timestamp ? Number(fromHex(invoice.data.timestamp)) : 0;
+    const expiry = Number((invoice.data?.attrs ?? []).find(a => a.expiry_time)?.expiry_time ? fromHex((invoice.data.attrs.find(a => a.expiry_time)).expiry_time) : 3600);
+    if (timestamp && timestamp + expiry * 1000 <= this.now().getTime()) throw bad('That invoice has expired. Create a new one in your wallet.');
+    const withdrawalId = id('wwd');
+    transaction(this.db, () => {
+      if (this.available(user.id) < amount) throw conflict('Your available balance is too low for this withdrawal.');
+      try {
+        this.db.prepare("INSERT INTO wallet_withdrawals (id,user_id,amount_shannons,invoice,payment_hash,status,send_attempted,created_at) VALUES (?,?,?,?,?,'requested',0,?)")
+          .run(withdrawalId, user.id, Number(amount), String(input.invoice), hash, this.iso());
+      } catch (error) {
+        if (String(error.message).includes('UNIQUE')) throw conflict('This invoice was already used for a withdrawal.');
+        throw error;
+      }
+      this.post(`withdraw-reserve:${withdrawalId}`, 'withdrawal_reserve', withdrawalId, [{ account: `user:${user.id}:available`, delta: -amount }, { account: `user:${user.id}:withdrawing`, delta: amount }]);
+      this.service.audit(user.id, 'wallet.withdrawal_requested', 'wallet_withdrawal', withdrawalId, { amount: amount.toString(), paymentHash: hash });
+    });
+    await this.processWithdrawals();
+    return this.withdrawalView(withdrawalId);
+  }
+
+  withdrawalView(withdrawalId) {
+    const row = this.db.prepare('SELECT * FROM wallet_withdrawals WHERE id=?').get(withdrawalId);
+    return { id: row.id, amountShannons: String(row.amount_shannons), status: row.status, paymentHash: row.status === 'paid' ? row.fiber_payment_hash : null, failureReason: row.failure_reason ?? null, createdAt: row.created_at, settledAt: row.settled_at ?? null,
+      note: row.status === 'uncertain' ? 'The payment result is not known yet. The amount stays reserved until Fiber confirms the outcome.' : undefined };
+  }
+
+  async processWithdrawals() {
+    if (this.sending) return;
+    this.sending = true;
+    try {
+      const rows = this.db.prepare("SELECT * FROM wallet_withdrawals WHERE status IN ('requested','sending','uncertain') ORDER BY created_at LIMIT 10").all();
+      for (const row of rows) await this.processWithdrawal(row);
+    } finally { this.sending = false; }
+  }
+
+  async processWithdrawal(row) {
+    let payment;
+    if (row.status === 'requested') {
+      const changed = this.db.prepare("UPDATE wallet_withdrawals SET status='sending',send_attempted=1 WHERE id=? AND status='requested' AND send_attempted=0").run(row.id);
+      if (changed.changes !== 1) return;
+      try { payment = await this.fiber.sendPayment(row.invoice); }
+      catch (error) {
+        // The request may or may not have reached Fiber: look the payment up before deciding anything.
+        let known = null;
+        try { known = await this.fiber.getPayment(row.payment_hash); } catch { /* unknown */ }
+        if (known?.status === 'Failed') return this.finishWithdrawal(row, false, 'The payment failed.');
+        if (known?.status === 'Success') payment = known;
+        else if (!known && /(no path|insufficient|invalid|not found|expired)/i.test(String(error?.message))) return this.finishWithdrawal(row, false, 'Fiber could not route this payment.');
+        else { this.db.prepare("UPDATE wallet_withdrawals SET status='uncertain' WHERE id=?").run(row.id); return; }
+      }
+    } else {
+      try { payment = await this.fiber.getPayment(row.payment_hash); } catch { return; }
+    }
+    if (payment.status === 'Failed') return this.finishWithdrawal(row, false, 'The payment failed.');
+    if (payment.status !== 'Success') { this.db.prepare("UPDATE wallet_withdrawals SET status='uncertain' WHERE id=? AND status<>'paid'").run(row.id); return; }
+    this.finishWithdrawal(row, true, null, payment.payment_hash);
+  }
+
+  finishWithdrawal(row, success, reason, fiberHash) {
+    const amount = BigInt(row.amount_shannons);
+    transaction(this.db, () => {
+      const current = this.db.prepare('SELECT status FROM wallet_withdrawals WHERE id=?').get(row.id);
+      if (current.status === 'paid' || current.status === 'failed') return;
+      if (success) {
+        this.post(`withdraw-paid:${row.id}`, 'withdrawal_paid', row.id, [{ account: `user:${row.user_id}:withdrawing`, delta: -amount }, { account: 'external:fiber', delta: amount }]);
+        this.db.prepare("UPDATE wallet_withdrawals SET status='paid',fiber_payment_hash=?,settled_at=? WHERE id=?").run(fiberHash, this.iso(), row.id);
+        this.service.audit(row.user_id, 'wallet.withdrawal_paid', 'wallet_withdrawal', row.id, { paymentHash: fiberHash });
+      } else {
+        this.post(`withdraw-release:${row.id}`, 'withdrawal_release', row.id, [{ account: `user:${row.user_id}:withdrawing`, delta: -amount }, { account: `user:${row.user_id}:available`, delta: amount }]);
+        this.db.prepare("UPDATE wallet_withdrawals SET status='failed',failure_reason=?,settled_at=? WHERE id=?").run(reason, this.iso(), row.id);
+        this.service.audit(row.user_id, 'wallet.withdrawal_failed', 'wallet_withdrawal', row.id, { reason });
+      }
+    });
+  }
+
+  // ---- dashboard and reconciliation ----
+  async dashboard(user) {
+    if (!this.enabled) return { enabled: false, custody: CUSTODY_DISCLOSURE, note: 'The Walk Wallet is not switched on for this server. Rewards can still be claimed to an external Fiber wallet.' };
+    const uid = user.id;
+    const now = this.iso();
+    const pendingDeposits = this.db.prepare("SELECT COALESCE(SUM(amount_shannons),0) s FROM wallet_deposits WHERE user_id=? AND status='pending' AND expires_at>?").get(uid, now).s;
+    const pendingWithdrawals = this.balance(`user:${uid}:withdrawing`);
+    const reserved = this.db.prepare("SELECT id FROM sponsored_challenges WHERE sponsor_id=?").all(uid).reduce((sum, row) => sum + this.balance(`campaign:${row.id}:escrow`), 0n);
+    const toClaim = [];
+    for (const row of this.db.prepare("SELECT c.id FROM sponsored_challenges c JOIN challenge_participations p ON p.challenge_id=c.id WHERE p.user_id=? AND c.funding_status='confirmed'").all(uid)) {
+      try { const eligibility = this.service.rewardEligibility(user, row.id); if (eligibility.eligible) { const c = this.service.getChallenge(row.id); toClaim.push({ challengeId: row.id, title: c.title, amountShannons: c.reward_per_user, canCreditToWallet: this.balance(`campaign:${row.id}:escrow`) >= BigInt(c.reward_per_user) }); } } catch { /* not eligible */ }
+    }
+    const received = this.db.prepare("SELECT c.id,c.amount_shannons,c.status,c.paid_at,c.fiber_payment_hash,c.payout_payment_hash,s.title FROM reward_claims c JOIN sponsored_challenges s ON s.id=c.challenge_id WHERE c.user_id=? AND c.status='paid' ORDER BY c.paid_at DESC").all(uid)
+      .map(c => ({ kind: c.fiber_payment_hash ? 'reward-paid-to-external-wallet' : 'reward-credited-to-walk-wallet', amountShannons: c.amount_shannons, title: c.title, at: c.paid_at, fiberPaymentHash: c.fiber_payment_hash ?? null, receipt: c.fiber_payment_hash ? 'Paid over Fiber to the invoice you provided. It is not held by Walk.' : 'Credited to your Walk Wallet (internal ledger entry, not a Fiber payment).' }));
+    const history = this.db.prepare(`SELECT t.kind,t.ref,t.created_at,l.delta_shannons FROM wallet_ledger l JOIN wallet_txns t ON t.id=l.txn_id WHERE l.account=? ORDER BY l.created_at DESC,l.rowid DESC LIMIT 50`).all(`user:${uid}:available`)
+      .map(row => ({ kind: row.kind, ref: row.ref, at: row.created_at, deltaShannons: String(row.delta_shannons) }));
+    return {
+      enabled: true, custody: CUSTODY_DISCLOSURE, asset: 'CKB', network: 'CKB testnet (Fiber, currency Fibt)',
+      availableShannons: this.available(uid).toString(), pendingDepositShannons: String(pendingDeposits), pendingWithdrawalShannons: pendingWithdrawals.toString(),
+      reservedCampaignShannons: reserved.toString(), rewardsToClaim: toClaim,
+      lifetimeRewardsReceivedShannons: received.reduce((sum, c) => sum + BigInt(c.amountShannons), 0n).toString(), rewardsReceived: received, history,
+      note: 'Available is the only spendable amount. Campaign funds and pending withdrawals are not spendable. Rewards received is history, not a balance.',
+    };
+  }
+
+  /** Liabilities must be covered by what the node actually holds. Walk's own liquidity is whatever is left over. */
+  async reconcile() {
+    const sums = this.db.prepare("SELECT account,SUM(delta_shannons) b FROM wallet_ledger GROUP BY account").all();
+    let userAvailable = 0n, withdrawing = 0n, escrow = 0n, external = 0n;
+    for (const row of sums) {
+      const value = BigInt(row.b);
+      if (row.account.endsWith(':available')) userAvailable += value;
+      else if (row.account.endsWith(':withdrawing')) withdrawing += value;
+      else if (row.account.endsWith(':escrow')) escrow += value;
+      else if (row.account === 'external:fiber') external += value;
+    }
+    const liabilities = userAvailable + withdrawing + escrow;
+    const balanced = liabilities + external === 0n;
+    let nodeLocal = null;
+    try { nodeLocal = (await this.fiber.listChannels()).filter(c => (c.state?.state_name ?? c.state) === 'ChannelReady').reduce((sum, c) => sum + BigInt(c.local_balance), 0n); } catch { /* node unreachable */ }
+    return { liabilitiesShannons: liabilities.toString(), userAvailableShannons: userAvailable.toString(), withdrawingShannons: withdrawing.toString(), campaignEscrowShannons: escrow.toString(), ledgerBalanced: balanced,
+      nodeLocalBalanceShannons: nodeLocal === null ? null : nodeLocal.toString(), covered: nodeLocal === null ? null : nodeLocal >= liabilities, operationalLiquidityShannons: nodeLocal === null ? null : (nodeLocal - liabilities).toString() };
+  }
+
+  parseAmount(value, name) {
+    if (!/^\d+$/.test(String(value ?? ''))) throw bad(`Enter ${name} as whole shannons.`);
+    const amount = BigInt(value);
+    if (amount <= 0n || amount > MAX_AMOUNT) throw bad(`The ${name} must be between 1 shannon and 10,000 CKB.`);
+    return amount;
+  }
+}

@@ -2,6 +2,7 @@ import { Buffer } from 'node:buffer';
 import { canonicalJson, hashPassword, id, opaqueToken, sha256, verifyPassword } from './security.mjs';
 import { fromHex } from './fiber-client.mjs';
 import { transaction } from './database.mjs';
+import { WalkWallet } from './wallet.mjs';
 
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
 const HANDLE = /^[a-z0-9_]{3,24}$/;
@@ -10,7 +11,7 @@ const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 export const FREE_CHALLENGE_TEMPLATES = ['sunrise', 'forest', 'city', 'summit', 'ocean', 'night'];
 
 export class WalkService {
-  constructor({ database, fiber, attestation, rewardNetwork = 'disabled', demoPolicy = null, networkVerifier = async () => { throw new Error('Testnet network verification is not configured.'); }, now = () => new Date() }) {
+  constructor({ walletEnabled = false, database, fiber, attestation, rewardNetwork = 'disabled', demoPolicy = null, networkVerifier = async () => { throw new Error('Testnet network verification is not configured.'); }, now = () => new Date() }) {
     this.db = database;
     this.fiber = fiber;
     this.attestation = attestation;
@@ -21,6 +22,7 @@ export class WalkService {
     this.now = now;
     this.payoutWorkerRunning = false;
     this.loginFailures = new Map();
+    this.wallet = new WalkWallet(this, { enabled: walletEnabled });
   }
 
   register(input) {
@@ -1165,13 +1167,21 @@ export class WalkService {
     const previousKnown = rows.some(row => Number(row.prev_days) > 0);
     const previousTotal = rows.reduce((sum, row) => sum + Number(row.prev_steps), 0);
     const goal = this.db.prepare('SELECT weekly_steps FROM community_goals WHERE community_id=?').get(communityId);
+    // Community milestones come only from real consented totals and real challenge results; none are invented.
+    const lifetime = Number(this.db.prepare(`SELECT COALESCE(SUM(s.steps),0) t FROM community_memberships m
+      JOIN social_sharing g ON g.user_id=m.user_id AND g.enabled=1 JOIN social_daily_steps s ON s.user_id=m.user_id
+      WHERE m.community_id=? AND s.local_date>=substr(m.joined_at,1,10)`).get(communityId).t);
+    const ladder = [100_000, 250_000, 500_000, 1_000_000, 2_500_000, 5_000_000, 10_000_000];
+    const completedChallenges = this.db.prepare("SELECT * FROM free_challenges WHERE community_id=? AND status='active'").all(communityId)
+      .map(challenge => this.freeChallengeSummary(user, challenge)).filter(challenge => challenge.completed).map(challenge => ({ id: challenge.id, title: challenge.title }));
+    const milestones = { lifetimeSteps: lifetime, reached: ladder.filter(step => lifetime >= step), next: ladder.find(step => lifetime < step) ?? null, goalReachedThisWeek: Boolean(goal) && total >= Number(goal.weekly_steps), completedChallenges };
     const races = this.db.prepare("SELECT * FROM test_races WHERE community_id=? ORDER BY created_at DESC LIMIT 10").all(communityId).map(race => this.testRaceSummary(user, race));
     return {
       weekStart, weekEnd, through: countedEnd, elapsedDays: elapsed, weekComplete: countedEnd >= weekEnd, previousComparable: { from: prevStart, to: prevEnd },
       memberCount, sharingCount: entries.length, notSharing: memberCount - entries.length,
       dataState: entries.length === 0 ? 'nobody-sharing' : entries.every(entry => entry.state === 'no-data-yet') ? 'sharing-but-no-data-yet' : 'ok',
       total, previousTotal: previousKnown ? previousTotal : null, changePercent: previousKnown && previousTotal > 0 ? Math.round(((total - previousTotal) / previousTotal) * 100) : null,
-      goalSteps: goal ? Number(goal.weekly_steps) : null, entries, myEntry: entries.find(entry => entry.is_you) ?? null, testChallenges: races,
+      goalSteps: goal ? Number(goal.weekly_steps) : null, milestones, entries, myEntry: entries.find(entry => entry.is_you) ?? null, testChallenges: races,
       source: 'self-reported daily totals from members who turned sharing on; never used for rewards',
     };
   }
@@ -1294,6 +1304,7 @@ export class WalkService {
     if (invoice.status !== 'Paid') return { ...challenge, funding_status: 'pending' };
     this.db.prepare(`UPDATE sponsored_challenges SET funding_status='confirmed',status='active' WHERE id=? AND funding_status='pending'`).run(challengeId);
     this.audit(user.id, 'challenge.funding_confirmed', 'challenge', challengeId, { paymentHash: challenge.funding_payment_hash });
+    this.wallet.mirrorExternalFunding(this.getChallenge(challengeId));
     return this.getChallenge(challengeId);
   }
 
@@ -1377,7 +1388,7 @@ export class WalkService {
     return { joined: true, challengeId };
   }
 
-  async createRewardClaim(user, challengeId, input) {
+  async assertClaimEligibility(user, challengeId) {
     if (this.rewardNetwork !== 'testnet') throw forbidden('Testnet reward claims are disabled.');
     await this.assertTestnetNetwork();
     const challenge = this.getChallenge(challengeId);
@@ -1390,6 +1401,11 @@ export class WalkService {
     if (this.db.prepare('SELECT 1 FROM reward_claims WHERE challenge_id=? AND user_id=?').get(challengeId, user.id)) {
       throw conflict('Reward was already claimed.');
     }
+    return challenge;
+  }
+
+  async createRewardClaim(user, challengeId, input) {
+    const challenge = await this.assertClaimEligibility(user, challengeId);
     const parsed = await this.fiber.parseInvoice(String(input.payoutInvoice ?? ''));
     const invoiceAmount = fromHex(parsed.invoice?.amount ?? '0x0');
     const payoutHash = parsed.invoice?.data?.payment_hash;
@@ -1486,6 +1502,7 @@ export class WalkService {
         .run((BigInt(challenge.reserved_shannons) - BigInt(current.amount_shannons)).toString(),
           (BigInt(challenge.paid_shannons) + BigInt(current.amount_shannons)).toString(), challenge.id);
       this.audit(null, 'reward.payment_confirmed', 'claim', current.id, { paymentHash: payment.payment_hash });
+      this.wallet.mirrorExternalPayout(current);
       return this.getClaim(current.id);
     });
   }

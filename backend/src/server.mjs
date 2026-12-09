@@ -31,7 +31,7 @@ const demoPolicy = process.env.WALK_TESTNET_DEMO_POLICY === 'human-review-v1'
 const networkVerifier = () => verifyFiberTestnetNetwork(fiber, {
   rpcUrl: process.env.WALK_CKB_TESTNET_RPC_URL ?? 'https://testnet.ckb.dev/',
 });
-const service = new WalkService({ database, fiber, attestation, rewardNetwork, demoPolicy, networkVerifier });
+const service = new WalkService({ walletEnabled: process.env.WALK_WALLET === 'testnet-custodial', database, fiber, attestation, rewardNetwork, demoPolicy, networkVerifier });
 const allowedOrigins = String(process.env.WALK_ALLOWED_ORIGINS ?? '').split(',').map(value => value.trim()).filter(Boolean);
 const publicHtml = readFileSync(resolve('backend', 'public', 'index.html'), 'utf8');
 const publicScript = readFileSync(resolve('backend', 'public', 'app.js'), 'utf8');

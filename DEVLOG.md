@@ -261,3 +261,8 @@ This log records verified engineering work and decisions for the CKB Fiber Produ
 - Free challenges (users/organisers), curated artwork, join by code, community challenges; friends (search, requests, privacy, ranking, invitations); sponsor dashboard; Reward Sprint (window_minutes) prepared only: REWARD_SPRINT.md.
 - Regression audit so far: all client API paths resolve to server routes; navigation destinations resolve; sponsored challenge screen no longer implies 0 progress (shows recorded-but-unreviewed steps separately). No "milestone" feature exists in the code; the closest is the community weekly goal editor.
 - Deployed after backup `walk-pre-friends-20261209.sqlite` and a snapshot migration check (5 tables + 1 column, no row-count changes, integrity ok). dev8 installed, not launched (phone in use).
+
+## 2026-12-09 (evening): wallet MVP, milestones, device fixes
+- Architecture decision in WALLET_ARCHITECTURE.md: custodial testnet ledger MVP (disabled unless `WALK_WALLET=testnet-custodial`), non-custodial Hosted LSP route deferred.
+- `backend/src/wallet.mjs`: append-only double-entry ledger, idempotent deposits, wallet-funded campaigns, claim-into-wallet (no Fiber hash), reserve-before-withdraw, reconciliation. Test added (39 backend tests pass). No live funds moved.
+- Community milestones (lifetime shared steps ladder, weekly goal reached, completed challenges); join-day rule stated in UI; sharing switch shows paused state; Home comparison reworded.

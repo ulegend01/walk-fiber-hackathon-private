@@ -75,7 +75,7 @@ export default function CommunityChallenge() {
           <Text style={styles.rank}>{entry.rank}</Text><Avatar name={entry.display_name} size={34} /><View style={{ flex: 1 }}><Text style={styles.name}>{entry.display_name}{entry.is_you ? ' (you)' : ''}</Text><Text style={styles.small}>@{entry.handle}</Text></View><Text style={styles.value}>{formatSteps(entry.value)}</Text></View>)
           : <Text style={styles.small}>Nobody taking part has shared steps yet. That is missing data, not zero steps.</Text>}
         {challenge.notSharing ? <Text style={styles.small}>{challenge.notSharing} participant{challenge.notSharing === 1 ? ' is' : 's are'} not sharing steps and not shown.</Text> : null}
-        <Text style={styles.small}>{challenge.source}.</Text>
+        <Text style={styles.small}>Rule: whole days count. A person’s join day counts in full (including steps earlier that day); days before joining do not. {challenge.source}.</Text>
         <View style={{ height: 16 }} />
         {challenge.joined && !challenge.createdByYou && (challenge.state === 'active' || challenge.state === 'upcoming') ? <ActionButton label="Leave challenge" tone="light" busy={busy} onPress={async () => { await act('leave'); router.back(); }} /> : null}
         {challenge.createdByYou && (challenge.state === 'active' || challenge.state === 'upcoming') ? <ActionButton label="Cancel this challenge" tone="light" busy={busy} onPress={() => act('cancel')} /> : null}
