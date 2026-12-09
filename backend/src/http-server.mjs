@@ -70,6 +70,7 @@ export function createHttpServer({ service, allowedOrigins = [], publicHtml = ''
       if (request.method === 'POST' && url.pathname === '/v1/social/relink') return send(response, 200, service.relinkSocialDevice(user, body));
       if (request.method === 'PUT' && url.pathname === '/v1/social/sharing') return send(response, 200, service.setSocialSharing(user, body));
       if (request.method === 'PUT' && url.pathname === '/v1/social/steps') return send(response, 200, service.submitSocialSteps(user, body));
+      if (request.method === 'POST' && url.pathname === '/v1/feedback') return send(response, 201, service.submitFeedback(user, body));
       if (request.method === 'GET' && url.pathname === '/v1/friends') return send(response, 200, service.listFriends(user));
       if (request.method === 'GET' && url.pathname === '/v1/friends/search') return send(response, 200, service.searchPeople(user, url.searchParams.get('q')));
       if (request.method === 'GET' && url.pathname === '/v1/friends/leaderboard') return send(response, 200, service.friendLeaderboard(user, url.searchParams.get('from'), url.searchParams.get('to')));

@@ -760,6 +760,18 @@ export class WalkService {
 
   // ---------- development-only multi-user test challenges (no funding, no rewards, no achievements) ----------
 
+  /** Tester feedback. Signed-in only, rate limited, stores only what the person typed plus the app version. */
+  submitFeedback(user, input) {
+    const category = ['bug', 'confusing', 'idea', 'other'].includes(input.category) ? input.category : 'other';
+    const message = requiredText(input.message, 5, 1500, 'message');
+    const since = new Date(this.now().getTime() - 86400_000).toISOString();
+    if (this.db.prepare('SELECT COUNT(*) c FROM feedback WHERE user_id=? AND created_at>?').get(user.id, since).c >= 10) throw conflict('You have sent 10 messages today. Please try again tomorrow.');
+    const feedbackId = id('fdb');
+    this.db.prepare('INSERT INTO feedback (id,user_id,category,message,app_version,screen,created_at) VALUES (?,?,?,?,?,?,?)')
+      .run(feedbackId, user.id, category, message, String(input.appVersion ?? '').slice(0, 40) || null, String(input.screen ?? '').slice(0, 60) || null, this.iso());
+    return { received: true, id: feedbackId };
+  }
+
   // ---- Friends: requests, privacy controls, friend ranking. Social only. ----
   areFriends(a, b) {
     return Boolean(this.db.prepare("SELECT 1 FROM friendships WHERE status='accepted' AND ((requester_id=? AND addressee_id=?) OR (requester_id=? AND addressee_id=?))").get(a, b, b, a));

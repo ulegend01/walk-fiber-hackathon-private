@@ -1,4 +1,5 @@
-import { aggregateGroupByDuration, aggregateRecord, getGrantedPermissions, initialize, requestPermission } from 'react-native-health-connect';
+import * as SecureStore from 'expo-secure-store';
+import { aggregateGroupByDuration, aggregateRecord, getChanges, getGrantedPermissions, initialize, requestPermission } from 'react-native-health-connect';
 
 import { upsertVerifiedActivity } from '../data/database';
 import { addDays, dateKey } from '../domain';
@@ -39,7 +40,48 @@ async function inChunks<T>(items: readonly string[], size: number, work: (item: 
   return out;
 }
 
-export type SyncResult = { access: StepAccess; daysRead: number; error?: string };
+export type SyncResult = { access: StepAccess; daysRead: number; error?: string; changedOlderDays?: number };
+
+const TOKEN_KEY = 'walk.hc.changes-token';
+
+/**
+ * Health Connect change tracking (token valid ~30 days). It complements the 30-day re-read: a record edited or
+ * added for a day OLDER than the window is noticed here and that single day is re-aggregated. Rules:
+ *  - no token yet: take one now (it only reports changes from this moment on);
+ *  - token expired or any error: keep the stored history untouched, take a fresh token, rely on the 30-day re-read;
+ *  - a deletion only names a record id, not a date, so deletions of records older than the window cannot be located;
+ *  - nothing is ever removed because of a failure or a revoked permission.
+ */
+async function olderDaysChanged(window: readonly string[]): Promise<string[]> {
+  try {
+    const stored = await SecureStore.getItemAsync(TOKEN_KEY);
+    if (!stored) {
+      const first = await getChanges({ recordTypes: ['Steps'] });
+      await SecureStore.setItemAsync(TOKEN_KEY, first.nextChangesToken);
+      return [];
+    }
+    const dirty = new Set<string>();
+    let token = stored;
+    for (let page = 0; page < 20; page += 1) {
+      const result = await getChanges({ changesToken: token });
+      if (result.changesTokenExpired) {
+        const fresh = await getChanges({ recordTypes: ['Steps'] });
+        await SecureStore.setItemAsync(TOKEN_KEY, fresh.nextChangesToken);
+        return [];
+      }
+      for (const change of result.upsertionChanges) {
+        const startTime = (change.record as { startTime?: string }).startTime;
+        if (startTime) dirty.add(dateKey(new Date(startTime)));
+      }
+      token = result.nextChangesToken;
+      await SecureStore.setItemAsync(TOKEN_KEY, token);
+      if (!result.hasMore) break;
+    }
+    return [...dirty].filter(key => !window.includes(key));
+  } catch {
+    return [];
+  }
+}
 
 /**
  * Sync. Re-reads the last 30 days (the window Health Connect allows by default) so late, changed and deleted data is reflected.
@@ -57,7 +99,17 @@ export async function syncRecentHistory(profileId: string, goal: number, request
     const wanted = window;
     const rows = await inChunks(wanted, 8, async key => ({ localDate: key, steps: await stepsForDay(key, now) }));
     await upsertVerifiedActivity(profileId, rows, { goalSteps: goal, goalFromDate: today });
-    return { access, daysRead: rows.length };
+    // Corrections to days older than the window, found through Health Connect's change log (needs the history permission to read them).
+    let changedOlderDays = 0;
+    try {
+      const older = await olderDaysChanged(window);
+      if (older.length && (await getGrantedPermissions()).some(item => (item as { recordType: string }).recordType === 'ReadHealthDataHistory')) {
+        const olderRows = await inChunks(older, 5, async key => ({ localDate: key, steps: await stepsForDay(key, now) }));
+        await upsertVerifiedActivity(profileId, olderRows, { goalSteps: goal });
+        changedOlderDays = olderRows.length;
+      }
+    } catch { /* keep the history we already have */ }
+    return { access, daysRead: rows.length, changedOlderDays };
   } catch (error) {
     return { access, daysRead: 0, error: error instanceof Error ? error.message : 'Health Connect could not be read.' };
   }

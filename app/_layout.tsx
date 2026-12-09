@@ -13,6 +13,7 @@ export default function RootLayout() {
         <Stack.Screen name="onboarding" />
         <Stack.Screen name="auth" />
         <Stack.Screen name="friends" />
+        <Stack.Screen name="feedback" />
         <Stack.Screen name="sponsor" />
         <Stack.Screen name="sponsor-dashboard" />
         <Stack.Screen name="claims" />

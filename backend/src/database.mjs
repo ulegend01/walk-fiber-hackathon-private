@@ -351,6 +351,16 @@ export function openDatabase(path) {
       PRIMARY KEY (challenge_id, user_id),
       FOREIGN KEY (challenge_id) REFERENCES free_challenges(id) ON DELETE CASCADE
     );
+    CREATE TABLE IF NOT EXISTS feedback (
+      id TEXT PRIMARY KEY,
+      user_id TEXT NOT NULL,
+      category TEXT NOT NULL CHECK (category IN ('bug','confusing','idea','other')),
+      message TEXT NOT NULL,
+      app_version TEXT,
+      screen TEXT,
+      created_at TEXT NOT NULL,
+      FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+    );
     CREATE TABLE IF NOT EXISTS community_goals (
       community_id TEXT PRIMARY KEY,
       weekly_steps INTEGER NOT NULL CHECK (weekly_steps BETWEEN 1000 AND 10000000),

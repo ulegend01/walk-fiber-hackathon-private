@@ -906,3 +906,16 @@ test('FRIENDS: discovery by handle, requests, privacy controls, friend ranking a
   assert.equal(database.prepare('SELECT COUNT(*) c FROM verified_activity').get().c, 0);
   database.close();
 });
+
+test('FEEDBACK: signed-in testers can send categorised feedback; input is validated and rate limited', () => {
+  const database = openDatabase(':memory:');
+  const service = new WalkService({ database, fiber: new MockFiber(), attestation: new MockAttestation(), now: () => new Date('2026-12-10T09:00:00.000Z') });
+  const user = service.authenticate(register(service, 'fb_user').token);
+  assert.throws(() => service.submitFeedback(user, { category: 'bug', message: 'hi' }), /message/i);
+  assert.equal(service.submitFeedback(user, { category: 'bug', message: 'The keyboard covers the goal field', appVersion: '1.4.0', screen: 'community' }).received, true);
+  assert.equal(database.prepare('SELECT category FROM feedback').get().category, 'bug');
+  assert.equal(service.submitFeedback(user, { category: 'nonsense', message: 'Unknown category falls back to other' }).received, true);
+  for (let i = 0; i < 8; i += 1) service.submitFeedback(user, { category: 'idea', message: `Idea number ${i}` });
+  assert.throws(() => service.submitFeedback(user, { category: 'idea', message: 'One too many today' }), /10 messages/);
+  database.close();
+});
