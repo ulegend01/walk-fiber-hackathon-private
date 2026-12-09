@@ -284,10 +284,22 @@ export class WalkService {
     if (!this.db.prepare('SELECT 1 FROM challenge_participations WHERE challenge_id=? AND user_id=?').get(challengeId, user.id)) {
       throw forbidden('Join the challenge before sharing activity for testnet review.');
     }
+    const deviceId = String(input.deviceId ?? '');
+    if (!/^[A-Za-z0-9_.-]{6,128}$/.test(deviceId)) {
+      throw bad('This app version did not send a device binding. Update Walk and share again.');
+    }
+    const deviceHash = sha256(`walk-install:${deviceId}`);
     const timezone = requiredText(input.timezone, 1, 100, 'timezone');
     try { new Intl.DateTimeFormat('en-US', { timeZone: timezone }).format(this.now()); }
     catch { throw bad('The device time zone is invalid.'); }
     const records = validateDemoRecords(input.records, timezone, challenge, this.now());
+    // Policy: activity must be performed after joining unless a challenge states otherwise. Late uploads are fine;
+    // activity that started before the participant joined is not.
+    const joinedMs = Date.parse(this.db.prepare('SELECT joined_at FROM challenge_participations WHERE challenge_id=? AND user_id=?')
+      .get(challengeId, user.id).joined_at);
+    if (records.some(record => record.startMs < joinedMs)) {
+      throw bad('Some recorded activity started before you joined this challenge, so it does not qualify. Walk after joining, then share again. Nothing was submitted.');
+    }
     const nonceHash = sha256(String(input.nonce ?? ''));
     const nonceRow = this.db.prepare(`SELECT * FROM testnet_demo_activity_nonces
       WHERE nonce_hash=? AND challenge_id=? AND user_id=? AND expires_at>? AND consumed_at IS NULL`)
@@ -296,8 +308,9 @@ export class WalkService {
     const existing = this.db.prepare(`SELECT 1 FROM testnet_demo_activity_evidence
       WHERE challenge_id=? AND user_id=? AND status IN ('pending','approved')`).get(challengeId, user.id);
     if (existing) throw conflict('Activity evidence is already awaiting review or has been approved.');
-    // Not scoped to the challenge: a Health Connect record that backed one review can never back another.
-    const recordHashes = records.map(record => sha256(`${user.id}:${record.dataOrigin}:${record.recordId}`));
+    // Account-independent identity: a Health Connect record that backed one review can never back another,
+    // whichever account submits it. (Hashes used before 1.4 were account-scoped; see ATTESTATION_POLICY.md.)
+    const recordHashes = records.map(record => sha256(`${record.dataOrigin}:${record.recordId}`));
     const summary = summarizeDemoRecords(records);
     const totalSteps = summary.reduce((total, day) => total + day.steps, 0);
     if (totalSteps > 900000) throw bad('This activity evidence exceeds the safe testnet review range.');
@@ -311,17 +324,32 @@ export class WalkService {
         WHERE nonce_hash=? AND consumed_at IS NULL AND expires_at>?`).run(this.iso(), nonceHash, this.iso());
       if (consumed.changes !== 1) throw conflict('Testnet review request was already used.');
       for (const recordHash of recordHashes) {
-        if (this.db.prepare('SELECT 1 FROM testnet_demo_activity_record_hashes WHERE record_hash=?').get(recordHash)) {
-          throw conflict('Some Health Connect records were already submitted. Refresh the source data and resubmit only new records.');
+        if (this.db.prepare('SELECT 1 FROM testnet_demo_activity_record_hashes WHERE record_hash=?').get(recordHash)
+          || this.db.prepare('SELECT 1 FROM testnet_demo_record_registry WHERE challenge_id=? AND id_hash=?').get(challengeId, recordHash)) {
+          throw conflict('Some of this activity was already submitted, possibly from another account. Refresh the source data and resubmit only your own new records.');
         }
       }
+      // One app install can back only one reward account per challenge (blocks account switching on one phone).
+      const binding = this.db.prepare('SELECT user_id FROM testnet_demo_device_bindings WHERE challenge_id=? AND device_hash=?').get(challengeId, deviceHash);
+      if (binding && binding.user_id !== user.id) {
+        throw conflict('This app install is already linked to another account for this challenge. Rewards are limited to one account per person and device.');
+      }
+      // Near-duplicate evidence from another account (re-exported or renamed records): same interval and count.
+      const others = this.db.prepare('SELECT start_ms,end_ms,steps FROM testnet_demo_record_registry WHERE challenge_id=? AND user_id<>?').all(challengeId, user.id);
+      const matched = records.reduce((sum, record) => sum + (others.some(other => nearDuplicate(record, other)) ? record.count : 0), 0);
+      if (others.length && matched / totalSteps >= 0.3) {
+        throw conflict('This activity matches evidence already submitted by another account, so it cannot be used again.');
+      }
+      if (!binding) this.db.prepare('INSERT INTO testnet_demo_device_bindings (challenge_id,device_hash,user_id,bound_at) VALUES (?,?,?,?)').run(challengeId, deviceHash, user.id, this.iso());
       this.db.prepare(`INSERT INTO testnet_demo_activity_evidence
         (id,challenge_id,user_id,evidence_hash,total_steps,summary_json,status,created_at)
         VALUES (?,?,?,?,?,?,'pending',?)`).run(evidenceId, challengeId, user.id, evidenceHash, totalSteps, JSON.stringify(summary), this.iso());
-      for (const recordHash of recordHashes) {
+      records.forEach((record, index) => {
         this.db.prepare(`INSERT INTO testnet_demo_activity_record_hashes (record_hash,challenge_id,user_id,evidence_id)
-          VALUES (?,?,?,?)`).run(recordHash, challengeId, user.id, evidenceId);
-      }
+          VALUES (?,?,?,?)`).run(recordHashes[index], challengeId, user.id, evidenceId);
+        this.db.prepare(`INSERT INTO testnet_demo_record_registry (evidence_id,challenge_id,user_id,id_hash,start_ms,end_ms,steps)
+          VALUES (?,?,?,?,?,?,?)`).run(evidenceId, challengeId, user.id, recordHashes[index], record.startMs, record.endMs, record.count);
+      });
       this.audit(user.id, 'testnet_demo.activity_submitted', 'challenge', challengeId, { evidenceHash });
     });
     return this.demoEvidence(evidenceId);
@@ -365,7 +393,10 @@ export class WalkService {
         WHERE id=? AND status='pending'`).run(decision === 'approve' ? 'approved' : 'rejected', user.id, this.iso(), evidenceId);
       if (result.changes !== 1) throw conflict('This activity evidence has already been reviewed.');
       // A declined review must not burn the participant's records: release them so genuine, longer evidence can be resubmitted.
-      if (decision === 'reject') this.db.prepare('DELETE FROM testnet_demo_activity_record_hashes WHERE evidence_id=?').run(evidenceId);
+      if (decision === 'reject') {
+        this.db.prepare('DELETE FROM testnet_demo_activity_record_hashes WHERE evidence_id=?').run(evidenceId);
+        this.db.prepare('DELETE FROM testnet_demo_record_registry WHERE evidence_id=?').run(evidenceId);
+      }
       this.audit(user.id, `testnet_demo.activity_${decision === 'approve' ? 'approved' : 'rejected'}`, 'challenge', row.challenge_id, { evidenceHash: row.evidence_hash, participantId: row.user_id });
     });
     return this.demoEvidence(evidenceId);
@@ -464,6 +495,67 @@ export class WalkService {
       LEFT JOIN verified_activity a ON a.user_id=u.id AND a.local_date BETWEEN ? AND ?
       WHERE m.community_id=? GROUP BY u.id ORDER BY steps DESC,u.handle ASC`).all(start, end, communityId)
       .map((entry, index) => ({ ...entry, rank: index + 1 }));
+  }
+
+  // ---- Social step sharing: opt-in, self-reported daily totals, social features only (never rewards). ----
+  socialSharing(user) {
+    const row = this.db.prepare('SELECT enabled FROM social_sharing WHERE user_id=?').get(user.id);
+    return { enabled: Boolean(row?.enabled), purpose: 'social-only' };
+  }
+
+  setSocialSharing(user, input) {
+    const enabled = input.enabled === true;
+    transaction(this.db, () => {
+      this.db.prepare(`INSERT INTO social_sharing (user_id,enabled,updated_at) VALUES (?,?,?)
+        ON CONFLICT(user_id) DO UPDATE SET enabled=excluded.enabled,updated_at=excluded.updated_at`).run(user.id, Number(enabled), this.iso());
+      // Data minimisation: turning sharing off removes what was shared.
+      if (!enabled) this.db.prepare('DELETE FROM social_daily_steps WHERE user_id=?').run(user.id);
+      this.audit(user.id, enabled ? 'social.sharing_enabled' : 'social.sharing_disabled', 'user', user.id, {});
+    });
+    return this.socialSharing(user);
+  }
+
+  submitSocialSteps(user, input) {
+    if (!this.socialSharing(user).enabled) throw forbidden('Turn on step sharing before sharing daily totals.');
+    const days = Array.isArray(input.days) ? input.days : [];
+    if (!days.length || days.length > 31) throw bad('Send between 1 and 31 daily totals.');
+    const today = this.now();
+    const latest = new Date(today.getTime() + 86400_000).toISOString().slice(0, 10); // tolerate time zones ahead of UTC
+    const earliest = new Date(today.getTime() - 35 * 86400_000).toISOString().slice(0, 10);
+    const rows = new Map();
+    for (const day of days) {
+      if (!isValidDay(String(day?.localDate ?? ''))) throw bad('Each daily total needs a valid date.');
+      if (day.localDate > latest || day.localDate < earliest) throw bad('Daily totals must be from the last 35 days.');
+      const steps = Number(day.steps);
+      if (!Number.isInteger(steps) || steps < 0 || steps > 100_000) throw bad('Daily steps must be a whole number from 0 to 100,000.');
+      rows.set(day.localDate, steps);
+    }
+    const stamp = this.iso();
+    transaction(this.db, () => {
+      for (const [localDate, steps] of rows) {
+        this.db.prepare(`INSERT INTO social_daily_steps (user_id,local_date,steps,reported_at) VALUES (?,?,?,?)
+          ON CONFLICT(user_id,local_date) DO UPDATE SET steps=excluded.steps,reported_at=excluded.reported_at`).run(user.id, localDate, steps, stamp);
+      }
+    });
+    return { saved: rows.size };
+  }
+
+  /** Ranks community members who chose to share. Members who did not are only counted, never named. */
+  socialLeaderboard(user, communityId, from, to) {
+    if (!this.membership(communityId, user.id)) throw forbidden('Community membership is required.');
+    const end = isValidDay(to ?? '') ? to : this.now().toISOString().slice(0, 10);
+    const start = isValidDay(from ?? '') ? from : new Date(new Date(`${end}T12:00:00Z`).getTime() - 6 * 86400_000).toISOString().slice(0, 10);
+    if (start > end || (new Date(`${end}T12:00:00Z`) - new Date(`${start}T12:00:00Z`)) / 86400_000 > 31) throw bad('Choose a range of at most 31 days.');
+    const entries = this.db.prepare(`SELECT u.id user_id,u.display_name,u.handle,
+        COALESCE(SUM(s.steps),0) steps,COUNT(s.local_date) active_days
+      FROM community_memberships m JOIN users u ON u.id=m.user_id
+      JOIN social_sharing g ON g.user_id=u.id AND g.enabled=1
+      LEFT JOIN social_daily_steps s ON s.user_id=u.id AND s.local_date BETWEEN ? AND ?
+      WHERE m.community_id=? GROUP BY u.id ORDER BY steps DESC,u.handle ASC`).all(start, end, communityId)
+      .map(entry => ({ ...entry, steps: Number(entry.steps), active_days: Number(entry.active_days), is_you: entry.user_id === user.id }))
+      .reduce((ranked, entry, index) => { ranked.push({ ...entry, rank: index > 0 && entry.steps === ranked[index - 1].steps ? ranked[index - 1].rank : index + 1 }); return ranked; }, []);
+    const total = this.db.prepare('SELECT COUNT(*) c FROM community_memberships WHERE community_id=?').get(communityId).c;
+    return { from: start, to: end, source: 'self-reported-health-connect-totals', entries, notSharing: Number(total) - entries.length };
   }
 
   async createSponsoredChallenge(user, input) {
@@ -818,6 +910,15 @@ function normalizeDemoPolicy(value) {
   if ([...policy.participantIds].some(idValue => policy.reviewerIds.has(idValue))) throw new Error('Testnet human-review participant and reviewer accounts must be separate.');
   return policy;
 }
+/** True when two step records describe the same activity: near-identical interval and count. */
+function nearDuplicate(record, other) {
+  const overlap = Math.min(record.endMs, other.end_ms) - Math.max(record.startMs, other.start_ms);
+  if (overlap <= 0) return false;
+  const union = Math.max(record.endMs, other.end_ms) - Math.min(record.startMs, other.start_ms);
+  const similarCount = Math.abs(record.count - other.steps) / Math.max(record.count, other.steps) <= 0.01;
+  return overlap / union >= 0.95 && similarCount;
+}
+
 function validateDemoRecords(input, timezone, challenge, now) {
   return validateHealthConnectRecords(input, timezone, challenge.starts_on, challenge.ends_on, now);
 }

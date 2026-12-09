@@ -207,6 +207,51 @@ export function openDatabase(path) {
     CREATE INDEX IF NOT EXISTS idx_demo_activity_user ON testnet_demo_activity_evidence(user_id,challenge_id,status);
     CREATE INDEX IF NOT EXISTS idx_claim_status ON reward_claims(status);
     CREATE INDEX IF NOT EXISTS idx_membership_user ON community_memberships(user_id);
+
+    -- Cross-account evidence registry. Identity hashes are NOT scoped to an account, so the same Health
+    -- Connect record cannot back a reward through a second account. Intervals support near-duplicate matching.
+    CREATE TABLE IF NOT EXISTS testnet_demo_record_registry (
+      evidence_id TEXT NOT NULL,
+      challenge_id TEXT NOT NULL,
+      user_id TEXT NOT NULL,
+      id_hash TEXT NOT NULL,
+      start_ms INTEGER NOT NULL,
+      end_ms INTEGER NOT NULL,
+      steps INTEGER NOT NULL,
+      PRIMARY KEY (challenge_id, id_hash),
+      FOREIGN KEY (evidence_id) REFERENCES testnet_demo_activity_evidence(id) ON DELETE CASCADE,
+      FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+    );
+    CREATE INDEX IF NOT EXISTS idx_registry_challenge_user ON testnet_demo_record_registry(challenge_id,user_id);
+
+    -- One app install may back only one reward account per challenge. The install id is random, app-scoped
+    -- and survives account switching; it does NOT survive reinstalling or clearing app data.
+    CREATE TABLE IF NOT EXISTS testnet_demo_device_bindings (
+      challenge_id TEXT NOT NULL,
+      device_hash TEXT NOT NULL,
+      user_id TEXT NOT NULL,
+      bound_at TEXT NOT NULL,
+      PRIMARY KEY (challenge_id, device_hash),
+      FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+    );
+
+    -- Opt-in, self-reported daily totals for social features ONLY. Never used for sponsor rewards,
+    -- which require the separate verified or human-reviewed evidence tables.
+    CREATE TABLE IF NOT EXISTS social_sharing (
+      user_id TEXT PRIMARY KEY,
+      enabled INTEGER NOT NULL CHECK (enabled IN (0,1)),
+      updated_at TEXT NOT NULL,
+      FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+    );
+    CREATE TABLE IF NOT EXISTS social_daily_steps (
+      user_id TEXT NOT NULL,
+      local_date TEXT NOT NULL,
+      steps INTEGER NOT NULL CHECK (steps BETWEEN 0 AND 100000),
+      reported_at TEXT NOT NULL,
+      PRIMARY KEY (user_id, local_date),
+      FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+    );
+    CREATE INDEX IF NOT EXISTS idx_social_steps_date ON social_daily_steps(local_date);
   `);
   const communityColumns = database.prepare('PRAGMA table_info(communities)').all().map(column => column.name);
   if (!communityColumns.includes('visibility')) {

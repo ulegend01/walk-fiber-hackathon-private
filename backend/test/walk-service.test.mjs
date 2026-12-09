@@ -231,6 +231,7 @@ test('isolated testnet human review rejects weak evidence and cannot unlock prod
   });
   await service.verifyChallengeFunding(sponsor, challenge.id);
   service.joinChallenge(participant, challenge.id);
+  database.prepare("UPDATE challenge_participations SET joined_at='2026-12-08T00:00:00.000Z' WHERE challenge_id=?").run(challenge.id);
   service.demoPolicy = {
     mode: 'human-review-v1',
     challengeIds: new Set([challenge.id]),
@@ -246,16 +247,16 @@ test('isolated testnet human review rejects weak evidence and cannot unlock prod
   };
   let nonce = service.issueTestnetDemoActivityNonce(participant, challenge.id).nonce;
   assert.throws(() => service.submitTestnetDemoActivity(participant, challenge.id, {
-    nonce, timezone: 'Africa/Lagos', records: [{ ...record, recordingMethod: 3 }],
+    nonce, timezone: 'Africa/Lagos', deviceId: 'test-install-0001', records: [{ ...record, recordingMethod: 3 }],
   }), /manually entered or unknown/i);
   assert.throws(() => service.submitTestnetDemoActivity(participant, challenge.id, {
-    nonce, timezone: 'Africa/Lagos', records: [record, { ...record, recordId: 'test-hc-record-2', startTime: '2026-12-08T10:00:00+01:00', count: 1000 }],
+    nonce, timezone: 'Africa/Lagos', deviceId: 'test-install-0001', records: [record, { ...record, recordId: 'test-hc-record-2', startTime: '2026-12-08T10:00:00+01:00', count: 1000 }],
   }), /overlapping/i);
   assert.throws(() => service.submitTestnetDemoActivity(participant, challenge.id, {
-    nonce, timezone: 'Africa/Lagos', records: [{ ...record, count: 10000, startTime: '2026-12-08T09:00:00+01:00', endTime: '2026-12-08T09:01:00+01:00' }],
+    nonce, timezone: 'Africa/Lagos', deviceId: 'test-install-0001', records: [{ ...record, count: 10000, startTime: '2026-12-08T09:00:00+01:00', endTime: '2026-12-08T09:01:00+01:00' }],
   }), /walking-rate/i);
 
-  const first = service.submitTestnetDemoActivity(participant, challenge.id, { nonce, timezone: 'Africa/Lagos', records: [record] });
+  const first = service.submitTestnetDemoActivity(participant, challenge.id, { nonce, timezone: 'Africa/Lagos', deviceId: 'test-install-0001', records: [record] });
   assert.equal(first.status, 'pending');
   assert.equal(service.rewardEligibility(participant, challenge.id).eligible, false);
   assert.throws(() => service.reviewTestnetDemoActivity(participant, first.id, { decision: 'approve', reviewedOnDevice: true }), /host-authorized sponsor/i);
@@ -265,16 +266,16 @@ test('isolated testnet human review rejects weak evidence and cannot unlock prod
   // Below-target evidence is refused before anything is stored.
   nonce = service.issueTestnetDemoActivityNonce(participant, challenge.id).nonce;
   assert.throws(() => service.submitTestnetDemoActivity(participant, challenge.id, {
-    nonce, timezone: 'Africa/Lagos', records: [{ ...record, recordId: 'test-hc-short', count: 4000 }],
+    nonce, timezone: 'Africa/Lagos', deviceId: 'test-install-0001', records: [{ ...record, recordId: 'test-hc-short', count: 4000 }],
   }), /needs 10,000.*Nothing was submitted/i);
   assert.equal(database.prepare('SELECT COUNT(*) c FROM testnet_demo_activity_evidence').get().c, 1);
   // A declined review releases its records, so the same genuine records can be resubmitted.
-  const pending = service.submitTestnetDemoActivity(participant, challenge.id, { nonce, timezone: 'Africa/Lagos', records: [record] });
+  const pending = service.submitTestnetDemoActivity(participant, challenge.id, { nonce, timezone: 'Africa/Lagos', deviceId: 'test-install-0001', records: [record] });
   assert.equal(pending.status, 'pending');
   assert.equal(service.rewardEligibility(participant, challenge.id).eligible, false);
   assert.equal(service.challengeDetail(participant, challenge.id).activity_review_status, 'pending');
   nonce = service.issueTestnetDemoActivityNonce(participant, challenge.id).nonce;
-  assert.throws(() => service.submitTestnetDemoActivity(participant, challenge.id, { nonce, timezone: 'Africa/Lagos', records: [record] }), /already awaiting review/i);
+  assert.throws(() => service.submitTestnetDemoActivity(participant, challenge.id, { nonce, timezone: 'Africa/Lagos', deviceId: 'test-install-0001', records: [record] }), /already awaiting review/i);
   service.reviewTestnetDemoActivity(sponsor, pending.id, { decision: 'approve', reviewedOnDevice: true });
   const eligibility = service.rewardEligibility(participant, challenge.id);
   assert.equal(eligibility.eligible, true);
@@ -282,7 +283,7 @@ test('isolated testnet human review rejects weak evidence and cannot unlock prod
   assert.equal(service.challengeDetail(participant, challenge.id).verified_steps, 10000);
   // Approved records stay consumed: the same activity cannot be submitted again.
   nonce = service.issueTestnetDemoActivityNonce(participant, challenge.id).nonce;
-  assert.throws(() => service.submitTestnetDemoActivity(participant, challenge.id, { nonce, timezone: 'Africa/Lagos', records: [record] }), /already awaiting review or has been approved/i);
+  assert.throws(() => service.submitTestnetDemoActivity(participant, challenge.id, { nonce, timezone: 'Africa/Lagos', deviceId: 'test-install-0001', records: [record] }), /already awaiting review or has been approved/i);
 
   const productionNonce = service.issueActivityNonce(participant).nonce;
   await assert.rejects(() => service.syncActivity(participant, {
@@ -332,4 +333,112 @@ test('repeated failed sign-ins are throttled per email without revealing whether
   assert.throws(() => service.login({ email: 'throttle@walk.test', password: 'a-secure-password' }), error => error.status === 429);
   for (let i = 0; i < 8; i += 1) assert.throws(() => service.login({ email: 'nobody@walk.test', password: 'wrong-password-1' }), /incorrect/);
   assert.throws(() => service.login({ email: 'nobody@walk.test', password: 'x' }), error => error.status === 429);
+});
+
+async function demoSetup(participantCount = 2, backdateJoin = true) {
+  const database = openDatabase(':memory:');
+  const clock = { now: new Date('2026-12-08T12:00:00.000Z') };
+  const service = new WalkService({
+    database, fiber: new MockFiber(),
+    attestation: { async verify() { throw new Error('production verifier unavailable'); } },
+    rewardNetwork: 'testnet', networkVerifier: async () => true, now: () => clock.now,
+  });
+  const sponsorSession = register(service, 'adv_sponsor');
+  grantTestnetSponsor(database, sponsorSession.user.email, new Date('2026-12-08T12:00:00.000Z'));
+  const sponsor = service.authenticate(sponsorSession.token);
+  const participants = Array.from({ length: participantCount }, (_, index) => service.authenticate(register(service, `adv_walker${index}`).token));
+  const challenge = await service.createSponsoredChallenge(sponsor, {
+    title: 'Adversarial test', targetSteps: 10000, startsOn: '2026-12-08', endsOn: '2026-12-22',
+    rewardPerUser: '50000000', budgetShannons: '100000000',
+  });
+  await service.verifyChallengeFunding(sponsor, challenge.id);
+  service.demoPolicy = { mode: 'human-review-v1', challengeIds: new Set([challenge.id]), participantIds: new Set(participants.map(p => p.id)), reviewerIds: new Set([sponsor.id]) };
+  for (const participant of participants) service.joinChallenge(participant, challenge.id);
+  if (backdateJoin) database.prepare("UPDATE challenge_participations SET joined_at='2026-12-08T00:00:00.000Z' WHERE challenge_id=?").run(challenge.id);
+  clock.now = new Date('2026-12-08T12:00:00.000Z');
+  const submit = (participant, records, extra = {}) => {
+    const nonce = service.issueTestnetDemoActivityNonce(participant, challenge.id).nonce;
+    return service.submitTestnetDemoActivity(participant, challenge.id, { nonce, timezone: 'Africa/Lagos', deviceId: extra.deviceId ?? `device-${participant.id}`, records });
+  };
+  return { database, service, sponsor, participants, challenge, submit, clock };
+}
+const walkRecord = (overrides = {}) => ({
+  recordId: 'hc-record-1', dataOrigin: 'com.android.healthconnect.phone.abc', recordingMethod: 2,
+  startTime: '2026-12-08T09:00:00+01:00', endTime: '2026-12-08T10:30:00+01:00', count: 10000, ...overrides,
+});
+
+test('ADVERSARIAL: the same Health Connect records cannot be reused through a second account', async () => {
+  const { service, participants, submit, database } = await demoSetup();
+  submit(participants[0], [walkRecord()], { deviceId: 'phone-install-1' });
+  // Attack 1: same records, other account, fresh nonce (submit() issues one), same app install.
+  assert.throws(() => submit(participants[1], [walkRecord()], { deviceId: 'phone-install-1' }), /another account|already/i);
+  // Attack 2: same records, other account, different install id (reinstall / second device id).
+  assert.throws(() => submit(participants[1], [walkRecord()], { deviceId: 'phone-install-2' }), /another account|already/i);
+  // Attack 3: new record IDs but identical intervals and counts (re-exported or renamed records).
+  assert.throws(() => submit(participants[1], [walkRecord({ recordId: 'renamed-record' })], { deviceId: 'phone-install-2' }), /another account|matches/i);
+  // Attack 4: the same install tries to bind a second account with different, genuinely new records.
+  assert.throws(() => submit(participants[1], [walkRecord({ recordId: 'new-1', startTime: '2026-12-08T11:00:00+01:00', endTime: '2026-12-08T12:30:00+01:00' })], { deviceId: 'phone-install-1' }), /device|install|another account/i);
+  assert.equal(database.prepare("SELECT COUNT(*) c FROM testnet_demo_activity_evidence WHERE status='pending'").get().c, 1);
+  database.close();
+});
+
+test('ADVERSARIAL: slightly shifted copies and another source reporting the same walk are caught', async () => {
+  const { participants, submit, database } = await demoSetup();
+  submit(participants[0], [walkRecord()], { deviceId: 'phone-a' });
+  // Same walk, another recording source, times shifted by a few seconds, same total.
+  assert.throws(() => submit(participants[1], [walkRecord({ recordId: 'fit-1', dataOrigin: 'com.google.android.apps.fitness', startTime: '2026-12-08T09:00:20+01:00', endTime: '2026-12-08T10:30:20+01:00' })], { deviceId: 'phone-b' }), /another account|matches/i);
+  database.close();
+});
+
+test('ADVERSARIAL: genuinely different walking by a second person on a different device is accepted', async () => {
+  const { participants, submit, database } = await demoSetup();
+  submit(participants[0], [walkRecord()], { deviceId: 'phone-a' });
+  const other = submit(participants[1], [walkRecord({ recordId: 'other-1', dataOrigin: 'com.android.healthconnect.phone.xyz', startTime: '2026-12-08T09:03:00+01:00', endTime: '2026-12-08T10:41:00+01:00', count: 11234 })], { deviceId: 'phone-b' });
+  assert.equal(other.status, 'pending'); // simultaneous walking together is legitimate; only identical evidence is rejected
+  database.close();
+});
+
+test('ADVERSARIAL: activity before the participant joined the challenge does not qualify, and a device id is mandatory', async () => {
+  const { service, participants, submit, database, challenge, clock } = await demoSetup(1, false);
+  // Joined at 12:00 UTC; this walk ended at 09:30 UTC (before joining).
+  assert.throws(() => submit(participants[0], [walkRecord()]), /before you joined/i);
+  const nonce = service.issueTestnetDemoActivityNonce(participants[0], challenge.id).nonce;
+  clock.now = new Date('2026-12-08T20:00:00.000Z');
+  assert.throws(() => service.submitTestnetDemoActivity(participants[0], challenge.id, { nonce, timezone: 'Africa/Lagos', records: [walkRecord({ startTime: '2026-12-08T13:30:00+01:00', endTime: '2026-12-08T15:00:00+01:00' })] }), /device/i);
+  database.close();
+});
+
+test('ADVERSARIAL: concurrent submissions of the same records cannot both be stored', async () => {
+  const { participants, submit, database } = await demoSetup();
+  const results = [participants[0], participants[1]].map(p => { try { return submit(p, [walkRecord()], { deviceId: 'phone-same' }); } catch (error) { return error; } });
+  assert.equal(results.filter(r => !(r instanceof Error)).length, 1);
+  database.close();
+});
+
+test('social step sharing is opt-in, private by default, removable, and never touches reward evidence', () => {
+  const database = openDatabase(':memory:');
+  const service = new WalkService({ database, fiber: new MockFiber(), attestation: new MockAttestation(), now: () => new Date('2026-12-09T12:00:00.000Z') });
+  const [a, b, c] = ['soc_a', 'soc_b', 'soc_c'].map(name => service.authenticate(register(service, name).token));
+  const community = service.createCommunity(a, { name: 'Morning walkers', visibility: 'public' });
+  service.joinPublicCommunity(b, community.id); service.joinPublicCommunity(c, community.id);
+
+  assert.deepEqual(service.socialSharing(a), { enabled: false, purpose: 'social-only' });
+  assert.throws(() => service.submitSocialSteps(a, { days: [{ localDate: '2026-12-09', steps: 5000 }] }), /Turn on step sharing/);
+  service.setSocialSharing(a, { enabled: true }); service.setSocialSharing(b, { enabled: true });
+  service.submitSocialSteps(a, { days: [{ localDate: '2026-12-08', steps: 9000 }, { localDate: '2026-12-09', steps: 4000 }] });
+  service.submitSocialSteps(b, { days: [{ localDate: '2026-12-09', steps: 13000 }] });
+  assert.throws(() => service.submitSocialSteps(a, { days: [{ localDate: '2026-12-09', steps: 100001 }] }), /0 to 100,000/);
+  assert.throws(() => service.submitSocialSteps(a, { days: [{ localDate: '2026-10-01', steps: 10 }] }), /last 35 days/);
+  assert.throws(() => service.submitSocialSteps(a, { days: [{ localDate: '2026-12-09', steps: -1 }] }), /whole number/);
+
+  const board = service.socialLeaderboard(a, community.id, '2026-12-03', '2026-12-09');
+  assert.deepEqual(board.entries.map(e => [e.handle, e.steps, e.rank, e.is_you]), [['soc_a_walk', 13000, 1, true], ['soc_b_walk', 13000, 1, false]]);
+  assert.equal(board.notSharing, 1, 'a member who has not opted in is counted, never named');
+  assert.ok(!JSON.stringify(board).includes('soc_c'));
+  const outsider = service.authenticate(register(service, 'soc_out').token);
+  assert.throws(() => service.socialLeaderboard(outsider, community.id), /membership/i);
+  service.setSocialSharing(a, { enabled: false });
+  assert.equal(database.prepare('SELECT COUNT(*) c FROM social_daily_steps WHERE user_id=?').get(a.id).c, 0, 'turning sharing off deletes what was shared');
+  assert.equal(database.prepare('SELECT COUNT(*) c FROM verified_activity').get().c, 0, 'social totals never enter the reward ledger');
+  database.close();
 });

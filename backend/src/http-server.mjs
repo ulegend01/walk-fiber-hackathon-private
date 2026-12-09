@@ -62,6 +62,11 @@ export function createHttpServer({ service, allowedOrigins = [], publicHtml = ''
       if (request.method === 'GET' && match) return send(response, 200, { members: service.communityMembers(user, match[1]) });
       match = url.pathname.match(/^\/v1\/communities\/([^/]+)\/join$/);
       if (request.method === 'POST' && match) return send(response, 200, service.joinPublicCommunity(user, match[1]));
+      if (request.method === 'GET' && url.pathname === '/v1/social/sharing') return send(response, 200, service.socialSharing(user));
+      if (request.method === 'PUT' && url.pathname === '/v1/social/sharing') return send(response, 200, service.setSocialSharing(user, body));
+      if (request.method === 'PUT' && url.pathname === '/v1/social/steps') return send(response, 200, service.submitSocialSteps(user, body));
+      match = url.pathname.match(/^\/v1\/communities\/([^/]+)\/social-leaderboard$/);
+      if (request.method === 'GET' && match) return send(response, 200, service.socialLeaderboard(user, match[1], url.searchParams.get('from'), url.searchParams.get('to')));
       match = url.pathname.match(/^\/v1\/communities\/([^/]+)\/leaderboard$/);
       if (request.method === 'GET' && match) return send(response, 200, { leaderboard: service.leaderboard(user, match[1], url.searchParams.get('from'), url.searchParams.get('to')) });
       match = url.pathname.match(/^\/v1\/challenges\/([^/]+)\/verify-funding$/);

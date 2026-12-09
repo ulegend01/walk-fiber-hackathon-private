@@ -174,3 +174,36 @@ console.log('Walk domain tests: 25 assertions passed');
   assert.equal(domain.normalizePayoutInvoice('fibt1').error !== null, true);
   console.log('Invoice normalisation assertions passed');
 }
+
+// Activity insights, achievements and free challenges
+{
+  const d = domain;
+  const totals = [['2026-12-01', 9000], ['2026-12-02', 8000], ['2026-12-03', 12000], ['2026-12-04', 3000], ['2026-12-05', 8500], ['2026-12-06', 8200], ['2026-12-07', 9000]].map(([localDate, steps]) => ({ localDate, steps }));
+  assert.equal(d.addDays('2026-12-01', -1), '2026-11-30');
+  assert.equal(d.addDays('2026-12-31', 1), '2027-01-01');
+  assert.equal(d.currentStreak(totals, 8000, '2026-12-07'), 3);
+  assert.equal(d.currentStreak(totals, 8000, '2026-12-08'), 3, 'an unfinished day does not break the streak');
+  assert.equal(d.currentStreak(totals, 8000, '2026-12-09'), 0, 'a missed full day does');
+  assert.equal(d.longestStreak(totals, 8000), 3);
+  assert.equal(d.longestStreak(totals, 0), 0);
+  const days = d.lastDays(totals, '2026-12-08', 9);
+  assert.equal(days.length, 9); assert.equal(days[0].localDate, '2026-11-30'); assert.equal(days[0].steps, 0); assert.equal(days.at(-1).steps, 0);
+  const s = d.summarize(d.lastDays(totals, '2026-12-07', 7), 8000);
+  assert.deepEqual([s.total, s.average, s.goalDays, s.activeDays, s.best.steps], [57700, 8243, 6, 7, 12000]);
+  assert.equal(d.summarize([], 8000).best, null);
+  assert.equal(d.estimateDistanceKm(10000), 7.5); assert.equal(d.estimateKcal(10000), 400);
+  const a = d.achievements(totals, 8000, '2026-12-07');
+  const byId = Object.fromEntries(a.map(x => [x.id, x]));
+  assert.equal(byId['first-goal'].earned, true); assert.equal(byId['streak-3'].earned, true); assert.equal(byId['streak-7'].earned, false);
+  assert.equal(byId['big-day'].earned, true); assert.equal(byId['week-70k'].earned, false); assert.match(byId['week-70k'].hint, /12,300 steps to go/);
+  const template = d.FREE_CHALLENGES.find(c => c.id === 'local-56000-seven-days');
+  const p = d.freeChallengeProgress(template, '2026-12-01', totals, 8000, '2026-12-07');
+  assert.equal(p.value, 57700); assert.equal(p.done, true); assert.equal(p.endsOn, '2026-12-07');
+  const streak = d.freeChallengeProgress(d.FREE_CHALLENGES.find(c => c.kind === 'goal-streak'), '2026-12-01', totals, 8000, '2026-12-07');
+  assert.equal(streak.value, 3); assert.equal(streak.done, false); assert.equal(streak.daysLeft, 7);
+  const early = d.freeChallengeProgress(template, '2026-12-05', totals, 8000, '2026-12-07');
+  assert.equal(early.value, 8500 + 8200 + 9000, 'steps before joining never count');
+  const expired = d.freeChallengeProgress(template, '2026-11-01', totals, 8000, '2026-12-07');
+  assert.equal(expired.expired, true);
+  console.log('Insights assertions passed');
+}
