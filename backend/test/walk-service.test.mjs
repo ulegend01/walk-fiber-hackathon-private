@@ -523,3 +523,60 @@ test('evidence review: assessment shows rules, flags and limits; hard checks can
   assert.equal(done.human.status, 'approved'); assert.deepEqual(done.human.events.map(e => e.action), ['request_evidence', 'approve']);
   database.close();
 });
+
+test('DEV test challenges: Friendly Race and Team Sprint are admin-created, unfunded, bounded and never touch rewards', async () => {
+  const { service, sponsor, participants, database, clock } = await demoSetup(3);
+  const [a, b, c] = participants;
+  clock.now = new Date('2026-12-08T12:00:00.000Z');
+  assert.throws(() => service.createTestRace(a, { kind: 'race', title: 'Nope', targetSteps: 500, durationMinutes: 60 }), /authorised administrator/);
+  assert.throws(() => service.createTestRace(sponsor, { kind: 'race', title: 'Too short', targetSteps: 5, durationMinutes: 60 }), /out of range/);
+  const race = service.createTestRace(sponsor, { kind: 'race', title: 'Friendly Race', targetSteps: 500, durationMinutes: 60 });
+  assert.equal(race.devOnly, true); assert.match(race.label, /no rewards/i); assert.equal(race.state, 'active');
+
+  // joining needs a device binding; one install cannot back two accounts
+  assert.throws(() => service.joinTestRace(a, race.id, {}), /device binding/);
+  service.joinTestRace(a, race.id, { deviceId: 'race-phone-a' });
+  assert.throws(() => service.joinTestRace(b, race.id, { deviceId: 'race-phone-a' }), /already takes part/);
+  service.joinTestRace(b, race.id, { deviceId: 'race-phone-b' }); service.joinTestRace(c, race.id, { deviceId: 'race-phone-c' });
+  assert.throws(() => service.reportTestRaceProgress(a, race.id, { steps: 400 }), /more steps than are possible/, 'cannot claim steps faster than time allows');
+
+  clock.now = new Date('2026-12-08T12:10:00.000Z');
+  service.reportTestRaceProgress(a, race.id, { steps: 300 });
+  service.reportTestRaceProgress(b, race.id, { steps: 520 });          // b finishes first
+  clock.now = new Date('2026-12-08T12:15:00.000Z');
+  service.reportTestRaceProgress(a, race.id, { steps: 600 });          // a finishes second
+  service.reportTestRaceProgress(c, race.id, { steps: 100 }); service.reportTestRaceProgress(c, race.id, { steps: 80 });  // a correction down is accepted
+  let detail = service.testRaceDetail(c, race.id);
+  assert.deepEqual(detail.participants.map(p => [p.handle, p.rank, Boolean(p.finishedAt)]), [['adv_walker1_walk', 1, true], ['adv_walker0_walk', 2, true], ['adv_walker2_walk', 3, false]]);
+  assert.equal(detail.winner.handle, 'adv_walker1_walk'); assert.equal(detail.state, 'completed');
+  // a finished race entry is final even if later reports differ
+  service.reportTestRaceProgress(b, race.id, { steps: 10 });
+  assert.equal(service.testRaceDetail(b, race.id).participants.find(p => p.isYou).steps, 520);
+
+  // after the end time nothing changes
+  clock.now = new Date('2026-12-08T13:30:00.000Z');
+  assert.throws(() => service.reportTestRaceProgress(c, race.id, { steps: 90 }), /ended/);
+  assert.throws(() => service.joinTestRace(service.authenticate(register(service, 'late_walker').token), race.id, { deviceId: 'late-phone-1' }), /ended/);
+
+  // team sprint: community members combine steps; outsiders cannot see or join
+  clock.now = new Date('2026-12-08T14:00:00.000Z');
+  const community = service.createCommunity(sponsor, { name: 'Sprint crew', visibility: 'private' });
+  database.prepare("INSERT INTO community_memberships (community_id,user_id,role,joined_at) VALUES (?,?,'member',?)").run(community.id, a.id, '2026-12-08T14:00:00.000Z');
+  database.prepare("INSERT INTO community_memberships (community_id,user_id,role,joined_at) VALUES (?,?,'member',?)").run(community.id, b.id, '2026-12-08T14:00:00.000Z');
+  assert.throws(() => service.createTestRace(sponsor, { kind: 'team', title: 'Team Sprint', targetSteps: 1000, durationMinutes: 120 }), /community/);
+  const team = service.createTestRace(sponsor, { kind: 'team', title: 'Team Sprint', targetSteps: 1000, durationMinutes: 120, communityId: community.id });
+  assert.throws(() => service.testRaceDetail(c, team.id), /not found/i, 'non-members cannot see a team sprint');
+  assert.throws(() => service.joinTestRace(c, team.id, { deviceId: 'team-phone-c' }), /not found/i);
+  service.joinTestRace(a, team.id, { deviceId: 'team-phone-a' }); service.joinTestRace(b, team.id, { deviceId: 'team-phone-b' });
+  clock.now = new Date('2026-12-08T14:30:00.000Z');
+  service.reportTestRaceProgress(a, team.id, { steps: 450 });
+  assert.equal(service.testRaceDetail(a, team.id).state, 'active');
+  service.reportTestRaceProgress(b, team.id, { steps: 600 });
+  const done = service.testRaceDetail(b, team.id);
+  assert.deepEqual([done.teamSteps, done.state], [1050, 'completed']);
+  assert.deepEqual(done.participants.map(p => [p.steps]), [[600], [450]], 'individual contributions are listed');
+
+  // none of this is reward or verified evidence
+  for (const table of ['verified_activity', 'reward_claims', 'testnet_demo_activity_evidence']) assert.equal(database.prepare(`SELECT COUNT(*) c FROM ${table}`).get().c, 0);
+  database.close();
+});

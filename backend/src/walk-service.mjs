@@ -686,6 +686,112 @@ export class WalkService {
     return { goal: { weeklySteps: steps } };
   }
 
+  // ---------- development-only multi-user test challenges (no funding, no rewards, no achievements) ----------
+
+  canCreateTestRace(user) {
+    return user.role === 'admin' || Boolean(this.demoPolicy?.reviewerIds?.has(user.id) && user.role === 'sponsor');
+  }
+
+  createTestRace(user, input) {
+    if (!this.canCreateTestRace(user)) throw forbidden('Only an authorised administrator can create test challenges.');
+    const kind = input.kind;
+    if (!['race', 'team'].includes(kind)) throw bad('Choose a race or a team sprint.');
+    const title = requiredText(input.title, 3, 60, 'title');
+    const target = clampInteger(input.targetSteps, 50, 20000, 'target steps');
+    const minutes = clampInteger(input.durationMinutes, 5, 1440, 'duration in minutes');
+    let communityId = null;
+    if (kind === 'team') {
+      communityId = String(input.communityId ?? '');
+      if (!this.membership(communityId, user.id)) throw bad('A team sprint needs a community you belong to.');
+    }
+    const raceId = id('trc');
+    const now = this.now();
+    this.db.prepare('INSERT INTO test_races (id,kind,title,community_id,target_steps,duration_minutes,created_by,created_at,ends_at) VALUES (?,?,?,?,?,?,?,?,?)')
+      .run(raceId, kind, title, communityId, target, minutes, user.id, now.toISOString(), new Date(now.getTime() + minutes * 60_000).toISOString());
+    this.audit(user.id, 'test_race.created', 'test_race', raceId, { kind, target, minutes });
+    return this.testRaceDetail(user, raceId);
+  }
+
+  getTestRace(raceId) {
+    const race = this.db.prepare('SELECT * FROM test_races WHERE id=?').get(raceId);
+    if (!race) throw notFound('Test challenge not found.');
+    return race;
+  }
+
+  canSeeTestRace(user, race) {
+    return race.kind !== 'team' || Boolean(this.membership(race.community_id, user.id));
+  }
+
+  listTestRaces(user) {
+    return this.db.prepare('SELECT * FROM test_races ORDER BY created_at DESC LIMIT 50').all()
+      .filter(race => this.canSeeTestRace(user, race))
+      .map(race => this.testRaceSummary(user, race));
+  }
+
+  testRaceSummary(user, race) {
+    const now = this.now().toISOString();
+    const rows = this.db.prepare('SELECT * FROM test_race_participants WHERE race_id=?').all(race.id);
+    const mine = rows.find(row => row.user_id === user.id);
+    const total = rows.reduce((sum, row) => sum + row.steps, 0);
+    const done = race.kind === 'team' ? total >= race.target_steps : rows.some(row => row.finished_at);
+    return {
+      id: race.id, kind: race.kind, title: race.title, devOnly: true, label: 'Test challenge: no rewards, not counted in achievements',
+      targetSteps: race.target_steps, durationMinutes: race.duration_minutes, createdAt: race.created_at, endsAt: race.ends_at,
+      state: done ? 'completed' : now >= race.ends_at ? 'expired' : 'active', participantCount: rows.length, joined: Boolean(mine),
+      teamSteps: race.kind === 'team' ? total : undefined, communityId: race.community_id,
+    };
+  }
+
+  testRaceDetail(user, raceId) {
+    const race = this.getTestRace(raceId);
+    if (!this.canSeeTestRace(user, race)) throw notFound('Test challenge not found.');
+    const summary = this.testRaceSummary(user, race);
+    const rows = this.db.prepare(`SELECT p.*,u.display_name,u.handle FROM test_race_participants p JOIN users u ON u.id=p.user_id WHERE p.race_id=?`).all(raceId);
+    // Finishers first by finish time, then everyone else by steps; equal results share a rank.
+    const ordered = rows.sort((a, b) => {
+      if (a.finished_at && b.finished_at) return a.finished_at.localeCompare(b.finished_at) || b.steps - a.steps;
+      if (a.finished_at) return -1; if (b.finished_at) return 1;
+      return b.steps - a.steps || a.handle.localeCompare(b.handle);
+    });
+    const key = row => row.finished_at ? `f:${row.finished_at}` : `s:${row.steps}`;
+    const participants = ordered.reduce((out, row, index) => { out.push({ userId: row.user_id, displayName: row.display_name, handle: row.handle, steps: row.steps, finishedAt: row.finished_at, joinedAt: row.joined_at, isYou: row.user_id === user.id, rank: index > 0 && key(row) === key(ordered[index - 1]) ? out[index - 1].rank : index + 1 }); return out; }, []);
+    const total = rows.reduce((sum, row) => sum + row.steps, 0);
+    return { ...summary, participants, teamSteps: race.kind === 'team' ? total : undefined,
+      winner: race.kind === 'race' ? (participants.find(p => p.finishedAt && p.rank === 1) ?? null) : null,
+      rules: 'Only steps recorded by this phone after you joined count, up to the end time. One app install can back one account per test challenge. These steps are self-reported by the app: this is for testing, not verification, and never pays a reward.' };
+  }
+
+  joinTestRace(user, raceId, input) {
+    const race = this.getTestRace(raceId);
+    if (!this.canSeeTestRace(user, race)) throw notFound('Test challenge not found.');
+    if (this.now().toISOString() >= race.ends_at) throw conflict('This test challenge has ended.');
+    const deviceId = String(input.deviceId ?? '');
+    if (!/^[A-Za-z0-9_.-]{6,128}$/.test(deviceId)) throw bad('This app version did not send a device binding. Update Walk and try again.');
+    const deviceHash = sha256(`walk-install:${deviceId}`);
+    const taken = this.db.prepare('SELECT user_id FROM test_race_participants WHERE race_id=? AND device_hash=?').get(raceId, deviceHash);
+    if (taken && taken.user_id !== user.id) throw conflict('This app install already takes part with another account in this test challenge.');
+    if (this.db.prepare('SELECT 1 FROM test_race_participants WHERE race_id=? AND user_id=?').get(raceId, user.id)) return this.testRaceDetail(user, raceId);
+    this.db.prepare('INSERT INTO test_race_participants (race_id,user_id,device_hash,joined_at,updated_at) VALUES (?,?,?,?,?)').run(raceId, user.id, deviceHash, this.iso(), this.iso());
+    this.audit(user.id, 'test_race.joined', 'test_race', raceId, {});
+    return this.testRaceDetail(user, raceId);
+  }
+
+  /** The phone reports the steps it recorded since joined_at. The server bounds them by time and rate; a later correction replaces an earlier value until the end. */
+  reportTestRaceProgress(user, raceId, input) {
+    const race = this.getTestRace(raceId);
+    const row = this.db.prepare('SELECT * FROM test_race_participants WHERE race_id=? AND user_id=?').get(raceId, user.id);
+    if (!row) throw forbidden('Join this test challenge first.');
+    const nowIso = this.iso();
+    if (nowIso > race.ends_at) throw conflict('This test challenge has ended; results are final.');
+    if (row.finished_at && race.kind === 'race') return this.testRaceDetail(user, raceId);
+    const steps = clampInteger(input.steps, 0, 20000, 'steps');
+    const minutes = Math.max((this.now().getTime() - Date.parse(row.joined_at)) / 60_000, 0);
+    if (steps > Math.ceil(minutes * 240) + 20) throw bad('That is more steps than are possible since you joined, so it was not recorded.');
+    const finishedAt = row.finished_at ?? (race.kind === 'race' && steps >= race.target_steps ? nowIso : null);
+    this.db.prepare('UPDATE test_race_participants SET steps=?,updated_at=?,finished_at=? WHERE race_id=? AND user_id=?').run(steps, nowIso, finishedAt, raceId, user.id);
+    return this.testRaceDetail(user, raceId);
+  }
+
   socialLeaderboard(user, communityId, from, to) {
     if (!this.membership(communityId, user.id)) throw forbidden('Community membership is required.');
     const end = isValidDay(to ?? '') ? to : this.now().toISOString().slice(0, 10);

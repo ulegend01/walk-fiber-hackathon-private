@@ -1,9 +1,10 @@
-import { router } from 'expo-router';
+import { Link, router } from 'expo-router';
 import { ArrowLeft } from 'lucide-react-native';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
+import { apiRequest } from '../src/api/client';
 import { ActionButton, StatePanel, StatusPill } from '../src/components/ui';
 import { getProfile, listTestAttempts, startTestAttempt, updateTestAttempt, type TestAttempt } from '../src/data/database';
 import { getOrCreateLocalSubjectId } from '../src/data/session';
@@ -19,6 +20,25 @@ export default function TestChallenges() {
   const [now, setNow] = useState(() => Date.now());
   const [message, setMessage] = useState('');
   const busy = useRef(false);
+  const [races, setRaces] = useState<{ id: string; kind: 'race' | 'team'; title: string; state: string; participantCount: number; joined: boolean; targetSteps: number; durationMinutes: number }[]>([]);
+  const [canCreate, setCanCreate] = useState(false);
+  const [groups, setGroups] = useState<{ id: string; name: string }[]>([]);
+  const [raceMessage, setRaceMessage] = useState('');
+  useEffect(() => {
+    let live = true;
+    apiRequest<{ races: typeof races; canCreate: boolean }>('/v1/test-races').then(async result => {
+      const list = result.canCreate ? (await apiRequest<{ communities: { id: string; name: string }[] }>('/v1/communities')).communities : [];
+      if (live) { setRaces(result.races); setCanCreate(result.canCreate); setGroups(list); }
+    }).catch(() => { /* signed out or offline: the solo challenges still work */ });
+    return () => { live = false; };
+  }, []);
+  async function createRace(kind: 'race' | 'team', communityId?: string) {
+    setRaceMessage('');
+    try {
+      const created = await apiRequest<{ id: string }>('/v1/test-races', { method: 'POST', body: JSON.stringify(kind === 'race' ? { kind, title: 'Friendly Race', targetSteps: 500, durationMinutes: 60 } : { kind, title: 'Team Sprint', targetSteps: 1000, durationMinutes: 120, communityId }) });
+      router.push({ pathname: '/test-races/[id]', params: { id: created.id } });
+    } catch (caught) { setRaceMessage(caught instanceof Error ? caught.message : 'Could not create it.'); }
+  }
 
   const reload = useCallback(async (id: string) => {
     if (busy.current) return; busy.current = true;
@@ -76,6 +96,17 @@ export default function TestChallenges() {
           </> : <View style={{ marginTop: 12 }}><ActionButton label="Start" onPress={() => start(template.id)} /></View>}
         </View>;
       })}
+
+      <Text style={styles.section}>With other people</Text>
+      <Text style={styles.body}>Friendly Race and Team Sprint run on the server with real participants. They are for testing, pay no reward and are never counted in achievements.</Text>
+      {races.filter(race => race.state === 'active' || race.joined).map(race => <Link key={race.id} href={{ pathname: '/test-races/[id]', params: { id: race.id } }} asChild><Pressable accessibilityRole="button" style={styles.card}><Text style={styles.cardTitle}>{race.title}</Text><Text style={styles.body}>{race.kind === 'team' ? `Team · ${race.targetSteps} combined steps` : `Race · first to ${race.targetSteps} steps`} · {race.durationMinutes} min · {race.participantCount} joined · {race.state}{race.joined ? ' · you’re in' : ''}</Text></Pressable></Link>)}
+      {races.filter(race => race.state === 'active' || race.joined).length === 0 ? <StatePanel title="Nothing running right now" body={canCreate ? 'Start one below.' : 'An administrator starts these. Check back soon.'} /> : null}
+      {canCreate ? <View style={styles.card}>
+        <Text style={styles.cardTitle}>Start a test challenge (administrators)</Text>
+        <View style={{ marginTop: 10 }}><ActionButton label="Friendly Race · 500 steps · 1 hour" onPress={() => createRace('race')} tone="light" /></View>
+        {groups.map(group => <View key={group.id} style={{ marginTop: 8 }}><ActionButton label={`Team Sprint · 1,000 steps · 2 hours · ${group.name}`} onPress={() => createRace('team', group.id)} tone="light" /></View>)}
+        {raceMessage ? <Text accessibilityRole="alert" style={styles.error}>{raceMessage}</Text> : null}
+      </View> : null}
 
       <Text style={styles.section}>Attempts</Text>
       {attempts.filter(item => item.state !== 'active').length === 0 ? <StatePanel title="No finished attempts" body="Completed and expired attempts appear here." /> : attempts.filter(item => item.state !== 'active').map(item => {

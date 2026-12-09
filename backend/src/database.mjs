@@ -262,6 +262,32 @@ export function openDatabase(path) {
       FOREIGN KEY (evidence_id) REFERENCES testnet_demo_activity_evidence(id) ON DELETE CASCADE,
       FOREIGN KEY (reviewer_id) REFERENCES users(id) ON DELETE RESTRICT
     );
+    CREATE TABLE IF NOT EXISTS test_races (
+      id TEXT PRIMARY KEY,
+      kind TEXT NOT NULL CHECK (kind IN ('race','team')),
+      title TEXT NOT NULL,
+      community_id TEXT,
+      target_steps INTEGER NOT NULL CHECK (target_steps BETWEEN 50 AND 20000),
+      duration_minutes INTEGER NOT NULL CHECK (duration_minutes BETWEEN 5 AND 1440),
+      created_by TEXT NOT NULL,
+      created_at TEXT NOT NULL,
+      ends_at TEXT NOT NULL,
+      FOREIGN KEY (community_id) REFERENCES communities(id) ON DELETE CASCADE,
+      FOREIGN KEY (created_by) REFERENCES users(id) ON DELETE RESTRICT
+    );
+    CREATE TABLE IF NOT EXISTS test_race_participants (
+      race_id TEXT NOT NULL,
+      user_id TEXT NOT NULL,
+      device_hash TEXT NOT NULL,
+      joined_at TEXT NOT NULL,
+      steps INTEGER NOT NULL DEFAULT 0 CHECK (steps BETWEEN 0 AND 20000),
+      updated_at TEXT NOT NULL,
+      finished_at TEXT,
+      PRIMARY KEY (race_id, user_id),
+      UNIQUE (race_id, device_hash),
+      FOREIGN KEY (race_id) REFERENCES test_races(id) ON DELETE CASCADE,
+      FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+    );
     CREATE TABLE IF NOT EXISTS community_goals (
       community_id TEXT PRIMARY KEY,
       weekly_steps INTEGER NOT NULL CHECK (weekly_steps BETWEEN 1000 AND 10000000),
