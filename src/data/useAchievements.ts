@@ -44,13 +44,15 @@ export function useAchievements(activity: ActivityState) {
       });
       let unlocks: Record<string, string> = {};
       try {
-        await recordAchievementUnlocks(activity.profile!.id, evaluated.filter(item => item.earned).map(item => item.id), activity.today);
+        // Only device-owned fitness achievements are remembered per phone. Community, challenge and reward achievements belong to the signed-in
+        // account and are recomputed from it each time, so switching accounts can never hand one account another's social or financial unlocks.
+        await recordAchievementUnlocks(activity.profile!.id, evaluated.filter(item => item.earned && item.group !== 'social').map(item => item.id), activity.today);
         unlocks = await getAchievementUnlocks(activity.profile!.id);
       } catch { /* never hide the achievement list because saving unlock dates failed */ }
       if (!live) return;
       setCounts({ communities, challenges: challenges + rewards, rewards });
       // Something once unlocked stays unlocked, even when today's data cannot be reached.
-      setItems(evaluated.map(item => ({ ...item, earned: item.earned || Boolean(unlocks[item.id]), unlockedOn: unlocks[item.id] ?? null })));
+      setItems(evaluated.map(item => item.group === 'social' ? { ...item, unlockedOn: null } : { ...item, earned: item.earned || Boolean(unlocks[item.id]), unlockedOn: unlocks[item.id] ?? null }));
     })();
     return () => { live = false; };
   }, [activity.profile, activity.totals, activity.goal, activity.today]);
