@@ -1,6 +1,7 @@
 import { router } from 'expo-router';
 import { useState } from 'react';
-import { KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { KeyboardAvoidingView, Platform, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { KeyboardAwareScrollView as ScrollView } from '../src/components/keyboard';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { authenticateSharedAccount, isSharedBackendConfigured } from '../src/api/client';

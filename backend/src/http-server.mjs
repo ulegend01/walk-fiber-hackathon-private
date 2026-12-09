@@ -79,6 +79,10 @@ export function createHttpServer({ service, allowedOrigins = [], publicHtml = ''
       match = url.pathname.match(/^\/v1\/test-races\/([^/]+)\/progress$/);
       if (request.method === 'PUT' && match) return send(response, 200, service.reportTestRaceProgress(user, match[1], body));
       if (request.method === 'GET' && url.pathname === '/v1/social/overview') return send(response, 200, service.socialOverview(user, url.searchParams.get('from'), url.searchParams.get('to')));
+      match = url.pathname.match(/^\/v1\/communities\/([^/]+)\/movement$/);
+      if (request.method === 'GET' && match) return send(response, 200, service.communityMovement(user, match[1], url.searchParams.get('weekStart'), url.searchParams.get('through')));
+      match = url.pathname.match(/^\/v1\/test-races\/([^/]+)\/end$/);
+      if (request.method === 'POST' && match) return send(response, 200, service.cancelTestRace(user, match[1]));
       match = url.pathname.match(/^\/v1\/communities\/([^/]+)\/goal$/);
       if (request.method === 'PUT' && match) return send(response, 200, service.setCommunityGoal(user, match[1], body));
       match = url.pathname.match(/^\/v1\/communities\/([^/]+)\/social-leaderboard$/);

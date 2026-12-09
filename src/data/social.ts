@@ -1,47 +1,32 @@
-import * as SecureStore from 'expo-secure-store';
-
-import { apiRequest, getSharedUser } from '../api/client';
-import { addDays, sharingAccess } from '../domain';
+import { apiRequest } from '../api/client';
+import { addDays } from '../domain';
 import type { DayTotal } from '../domain';
+import { getInstallId } from './install';
 
-const BOUND_KEY = 'walk.social.bound-user';
+export type SharingState = { enabled: boolean; device: 'unlinked' | 'linked-to-you' | 'linked-elsewhere'; firstDate?: string };
 
-export type SharingState = { enabled: boolean; boundTo: string | null; blockedFor: { id: string; handle: string } | null };
-
-export async function getBoundUser() { return SecureStore.getItemAsync(BOUND_KEY); }
-
+/** Which account this phone's step history feeds is decided by the server, per app install. */
 export async function getSharing(): Promise<SharingState> {
-  const [result, user, bound] = await Promise.all([apiRequest<{ enabled: boolean }>('/v1/social/sharing'), getSharedUser(), getBoundUser()]);
-  const blocked = Boolean(user) && sharingAccess(bound, user!.id) === 'blocked';
-  return { enabled: result.enabled, boundTo: bound, blockedFor: blocked && user ? { id: user.id, handle: user.handle } : null };
+  const deviceId = await getInstallId();
+  return apiRequest<SharingState>(`/v1/social/sharing?deviceId=${encodeURIComponent(deviceId)}`);
 }
 
-/** Pushes the last 30 days of this phone's totals, only to the account this phone's history is linked to. */
+/** Pushes the last 30 days of this phone's totals. The server ignores days before this account's link date and refuses unlinked accounts. */
 export async function pushSharedSteps(totals: readonly DayTotal[], today: string) {
-  const user = await getSharedUser();
-  if (!user || sharingAccess(await getBoundUser(), user.id) !== 'ok') return false;
   const from = addDays(today, -29);
   const days = totals.filter(row => row.localDate >= from && row.localDate <= today && row.steps <= 100_000).map(row => ({ localDate: row.localDate, steps: row.steps }));
-  if (days.length) await apiRequest('/v1/social/steps', { method: 'PUT', body: JSON.stringify({ days }) });
+  if (!days.length) return false;
+  await apiRequest('/v1/social/steps', { method: 'PUT', body: JSON.stringify({ deviceId: await getInstallId(), days }) });
   return true;
 }
 
 export async function setSharing(enabled: boolean, totals: readonly DayTotal[], today: string): Promise<SharingState> {
-  const user = await getSharedUser();
-  if (!user) throw new Error('Sign in to share steps with communities.');
-  if (enabled) {
-    const access = sharingAccess(await getBoundUser(), user.id);
-    if (access === 'blocked') throw new Error('This phone’s step history is linked to another Walk account.');
-    if (access === 'bind') await SecureStore.setItemAsync(BOUND_KEY, user.id);
-  }
-  await apiRequest('/v1/social/sharing', { method: 'PUT', body: JSON.stringify({ enabled }) });
+  await apiRequest('/v1/social/sharing', { method: 'PUT', body: JSON.stringify({ enabled, deviceId: await getInstallId() }) });
   if (enabled) await pushSharedSteps(totals, today);
   return getSharing();
 }
 
-/** Deliberate re-link after the phone owner confirms. The previous account's already-shared days stay with that account until it turns sharing off. */
+/** Deliberate re-link after the phone owner confirms. Takes effect from tomorrow; earlier days stay with the previous account. */
 export async function relinkToCurrentAccount() {
-  const user = await getSharedUser();
-  if (!user) throw new Error('Sign in first.');
-  await SecureStore.setItemAsync(BOUND_KEY, user.id);
+  return apiRequest<{ linked: boolean; firstDate: string }>('/v1/social/relink', { method: 'POST', body: JSON.stringify({ deviceId: await getInstallId(), confirm: true }) });
 }

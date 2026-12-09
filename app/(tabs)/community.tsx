@@ -17,6 +17,7 @@ import { colors } from '../../src/theme';
 type Card = {
   id: string; name: string; role: string; member_count: number; sharing_count: number; total_steps: number; today_steps: number;
   my_steps: number | null; my_rank: number | null; goal_steps: number | null;
+  test_challenges: { id: string; title: string; kind: string; state: string; participantCount: number; joined: boolean }[];
   active_challenges: { id: string; title: string; target_steps: number; ends_on: string; participant_count: number }[];
 };
 type Overview = { from: string; to: string; sharing: boolean; unique_total_steps: number; communities: Card[] };
@@ -91,6 +92,7 @@ export default function SocialRoute() {
                 <View><Text style={styles.big}>{card.my_steps === null ? '—' : formatSteps(card.my_steps)}</Text><Text style={styles.label}>{card.my_steps === null ? 'you’re not sharing' : 'your contribution'}</Text></View>
               </View>}
               {goalFraction !== null && period === 'week' ? <><View style={styles.track}><View style={[styles.fill, { width: `${Math.round(goalFraction * 100)}%` }]} /></View><Text style={styles.label}>Community goal: {formatSteps(card.total_steps)} of {formatSteps(card.goal_steps!)} steps this week</Text></> : null}
+              {card.test_challenges.map(race => <Pressable key={race.id} accessibilityRole="button" onPress={() => router.push({ pathname: '/test-races/[id]', params: { id: race.id } })}><Text style={styles.challengeLine}>Test challenge · {race.title} · {race.participantCount} joined{race.joined ? ' · you’re in' : ''}</Text></Pressable>)}
               {card.active_challenges.map(challenge => <Text key={challenge.id} style={styles.challengeLine}>Challenge · {challenge.title} · {challenge.participant_count} joined · ends {challenge.ends_on}</Text>)}
             </Pressable>
           </Link>;

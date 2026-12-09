@@ -664,3 +664,40 @@ test('TEST RACES: one install cannot contribute through several accounts in the 
   assert.ok(service.joinTestRace(participants[1], other.id, { deviceId: 'one-install-xyz' }).joined);
   database.close();
 });
+
+test('WEEKLY MOVEMENT: reads consented social totals (not the reward ledger), with week range, comparison, contributions and honest empty states', () => {
+  const database = openDatabase(':memory:');
+  const service = new WalkService({ database, fiber: new MockFiber(), attestation: new MockAttestation(), now: () => new Date('2026-12-09T12:00:00.000Z') });
+  const [a, b, c] = ['mv_a', 'mv_b', 'mv_c'].map(name => service.authenticate(register(service, name).token));
+  const community = service.createCommunity(a, { name: 'Movement crew', visibility: 'public' });
+  service.joinPublicCommunity(b, community.id); service.joinPublicCommunity(c, community.id);
+  assert.equal(database.prepare('SELECT COUNT(*) c FROM verified_activity').get().c, 0, 'the reward ledger is empty, as in production');
+
+  assert.throws(() => service.communityMovement(a, community.id, '2026-12-09'), /Monday/);
+  let view = service.communityMovement(a, community.id, '2026-12-07', '2026-12-09');
+  assert.deepEqual([view.dataState, view.sharingCount, view.notSharing, view.total, view.previousTotal], ['nobody-sharing', 0, 3, 0, null]);
+
+  service.setSocialSharing(a, { enabled: true, deviceId: 'mv-phone-a-1' }); service.setSocialSharing(b, { enabled: true, deviceId: 'mv-phone-b-1' });
+  service.submitSocialSteps(a, { deviceId: 'mv-phone-a-1', days: [{ localDate: '2026-11-30', steps: 5000 }, { localDate: '2026-12-01', steps: 4000 }, { localDate: '2026-12-02', steps: 3000 }, { localDate: '2026-12-07', steps: 8000 }, { localDate: '2026-12-08', steps: 6000 }, { localDate: '2026-12-09', steps: 2000 }] });
+  service.setSocialSharing(b, { enabled: true, deviceId: 'mv-phone-b-1' });
+  view = service.communityMovement(a, community.id, '2026-12-07', '2026-12-09');
+  assert.deepEqual([view.weekStart, view.weekEnd, view.elapsedDays, view.weekComplete], ['2026-12-07', '2026-12-13', 3, false]);
+  assert.deepEqual([view.total, view.sharingCount, view.notSharing, view.memberCount], [16000, 2, 1, 3]);
+  assert.deepEqual(view.previousComparable, { from: '2026-11-30', to: '2026-12-02' }, 'compares the same three days of last week');
+  assert.deepEqual([view.previousTotal, view.changePercent], [12000, 33]);
+  assert.equal(view.myEntry.steps, 16000); assert.equal(view.myEntry.rank, 1);
+  assert.deepEqual(view.entries.map(e => [e.handle, e.steps, e.state]), [['mv_a_walk', 16000, 'recorded'], ['mv_b_walk', 0, 'no-data-yet']], 'a sharer with no data is not shown as a zero-step walker');
+  assert.equal(view.dataState, 'ok');
+
+  service.setCommunityGoal(a, community.id, { weeklySteps: 50000 });
+  assert.equal(service.communityMovement(b, community.id, '2026-12-07', '2026-12-09').goalSteps, 50000);
+  // a different week boundary: the week before is complete and has its own range
+  const last = service.communityMovement(a, community.id, '2026-11-30', '2026-12-09');
+  assert.deepEqual([last.weekComplete, last.total, last.elapsedDays], [true, 12000, 7]);
+  // a Health Connect correction replaces the earlier total
+  service.submitSocialSteps(a, { deviceId: 'mv-phone-a-1', days: [{ localDate: '2026-12-08', steps: 1000 }] });
+  assert.equal(service.communityMovement(a, community.id, '2026-12-07', '2026-12-09').total, 11000);
+  // outsiders cannot read it
+  assert.throws(() => service.communityMovement(service.authenticate(register(service, 'mv_out').token), community.id, '2026-12-07'), /membership/i);
+  database.close();
+});

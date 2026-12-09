@@ -1,6 +1,7 @@
 import { Link, router, useFocusEffect } from 'expo-router';
 import { useCallback, useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, Text, TextInput } from 'react-native';
+import { Pressable, StyleSheet, Text, TextInput } from 'react-native';
+import { KeyboardAwareScrollView as ScrollView } from '../../src/components/keyboard';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { apiRequest, getApiToken } from '../../src/api/client';

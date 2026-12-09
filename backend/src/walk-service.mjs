@@ -666,8 +666,13 @@ export class WalkService {
 
   submitSocialSteps(user, input) {
     if (!this.socialSharing(user).enabled) throw forbidden('Turn on step sharing before sharing daily totals.');
-    const link = this.activeSocialLink(this.socialDeviceHash(input.deviceId));
-    if (!link || link.user_id !== user.id) throw forbidden('This phone’s step history is linked to another Walk account, so it was not shared.');
+    const hash = this.socialDeviceHash(input.deviceId);
+    let link = this.activeSocialLink(hash);
+    if (!link) { // sharing was switched on before install links existed: the first account to upload claims the install
+      link = { id: id('sdl'), device_hash: hash, user_id: user.id, first_date: new Date(this.now().getTime() - 34 * 86400_000).toISOString().slice(0, 10) };
+      this.db.prepare('INSERT INTO social_device_links (id,device_hash,user_id,first_date,linked_at) VALUES (?,?,?,?,?)').run(link.id, hash, user.id, link.first_date, this.iso());
+    }
+    if (link.user_id !== user.id) throw forbidden('This phone’s step history is linked to another Walk account, so it was not shared.');
     const days = Array.isArray(input.days) ? input.days : [];
     if (!days.length || days.length > 31) throw bad('Send between 1 and 31 daily totals.');
     const today = this.now();
@@ -720,6 +725,7 @@ export class WalkService {
         id: community.id, name: community.name, role: community.role, member_count: Number(community.member_count),
         sharing_count: rows.length, total_steps: rows.reduce((sum, row) => sum + Number(row.steps), 0), today_steps: rows.reduce((sum, row) => sum + Number(row.today), 0),
         my_steps: me ? Number(me.steps) : null, my_rank: rank, goal_steps: goal ? Number(goal.weekly_steps) : null,
+        test_challenges: this.db.prepare('SELECT * FROM test_races WHERE community_id=? AND ends_at>? ORDER BY created_at DESC').all(community.id, this.iso()).map(race => { const r = this.testRaceSummary(user, race); return { id: r.id, title: r.title, kind: r.kind, state: r.state, participantCount: r.participantCount, joined: r.joined }; }),
         active_challenges: challenges.map(c => ({ ...c, target_steps: Number(c.target_steps), participant_count: Number(c.participant_count) })),
       };
     });
@@ -795,7 +801,7 @@ export class WalkService {
       id: race.id, kind: race.kind, title: race.title, devOnly: true, label: 'Test challenge: no rewards, not counted in achievements',
       targetSteps: race.target_steps, durationMinutes: race.duration_minutes, createdAt: race.created_at, endsAt: race.ends_at,
       state: done ? 'completed' : now >= race.ends_at ? 'expired' : 'active', participantCount: rows.length, joined: Boolean(mine),
-      teamSteps: race.kind === 'team' ? total : undefined, communityId: race.community_id,
+      teamSteps: race.kind === 'team' ? total : undefined, communityId: race.community_id, createdByYou: race.created_by === user.id,
     };
   }
 
@@ -846,6 +852,60 @@ export class WalkService {
     if (steps > Math.ceil(minutes * 240) + 20) throw bad('That is more steps than are possible since you joined, so it was not recorded.');
     const finishedAt = row.finished_at ?? (race.kind === 'race' && steps >= race.target_steps ? nowIso : null);
     this.db.prepare('UPDATE test_race_participants SET steps=?,updated_at=?,finished_at=? WHERE race_id=? AND user_id=?').run(steps, nowIso, finishedAt, raceId, user.id);
+    return this.testRaceDetail(user, raceId);
+  }
+
+  /**
+   * The one community "movement" view: a Monday-to-Sunday week of consented, self-reported daily totals.
+   * It never reads the reward ledger. Missing data, zero steps and non-sharing members are reported separately.
+   */
+  communityMovement(user, communityId, weekStartInput, throughInput) {
+    if (!this.membership(communityId, user.id)) throw forbidden('Community membership is required.');
+    const weekStart = String(weekStartInput ?? '');
+    if (!isValidDay(weekStart) || new Date(`${weekStart}T12:00:00Z`).getUTCDay() !== 1) throw bad('Choose the Monday that starts the week.');
+    const addDays = (day, delta) => new Date(new Date(`${day}T12:00:00Z`).getTime() + delta * 86400_000).toISOString().slice(0, 10);
+    const weekEnd = addDays(weekStart, 6);
+    const todayUtc = this.now().toISOString().slice(0, 10);
+    const through = isValidDay(String(throughInput ?? '')) && throughInput <= addDays(todayUtc, 1) ? throughInput : todayUtc;
+    const countedEnd = through < weekStart ? addDays(weekStart, -1) : through < weekEnd ? through : weekEnd;
+    const elapsed = Math.max(0, Math.round((new Date(`${countedEnd}T12:00:00Z`) - new Date(`${weekStart}T12:00:00Z`)) / 86400_000) + 1);
+    const prevStart = addDays(weekStart, -7);
+    const prevEnd = elapsed > 0 ? addDays(prevStart, elapsed - 1) : prevStart;
+    const rows = this.db.prepare(`SELECT u.id user_id,u.display_name,u.handle,
+        COALESCE(SUM(CASE WHEN s.local_date BETWEEN ? AND ? THEN s.steps END),0) steps,
+        COUNT(CASE WHEN s.local_date BETWEEN ? AND ? THEN 1 END) active_days,
+        COALESCE(SUM(CASE WHEN s.local_date BETWEEN ? AND ? THEN s.steps END),0) prev_steps,
+        COUNT(CASE WHEN s.local_date BETWEEN ? AND ? THEN 1 END) prev_days
+      FROM community_memberships m JOIN users u ON u.id=m.user_id
+      JOIN social_sharing g ON g.user_id=u.id AND g.enabled=1
+      LEFT JOIN social_daily_steps s ON s.user_id=u.id
+      WHERE m.community_id=? GROUP BY u.id ORDER BY steps DESC,u.handle ASC`)
+      .all(weekStart, weekEnd, weekStart, weekEnd, prevStart, prevEnd, prevStart, prevEnd, communityId);
+    const entries = rows.map(row => ({ user_id: row.user_id, display_name: row.display_name, handle: row.handle, steps: Number(row.steps), active_days: Number(row.active_days),
+      state: Number(row.active_days) === 0 ? 'no-data-yet' : 'recorded', is_you: row.user_id === user.id }))
+      .reduce((ranked, entry, index) => { ranked.push({ ...entry, rank: index > 0 && entry.steps === ranked[index - 1].steps ? ranked[index - 1].rank : index + 1 }); return ranked; }, []);
+    const memberCount = Number(this.db.prepare('SELECT COUNT(*) c FROM community_memberships WHERE community_id=?').get(communityId).c);
+    const total = entries.reduce((sum, entry) => sum + entry.steps, 0);
+    const previousKnown = rows.some(row => Number(row.prev_days) > 0);
+    const previousTotal = rows.reduce((sum, row) => sum + Number(row.prev_steps), 0);
+    const goal = this.db.prepare('SELECT weekly_steps FROM community_goals WHERE community_id=?').get(communityId);
+    const races = this.db.prepare("SELECT * FROM test_races WHERE community_id=? ORDER BY created_at DESC LIMIT 10").all(communityId).map(race => this.testRaceSummary(user, race));
+    return {
+      weekStart, weekEnd, through: countedEnd, elapsedDays: elapsed, weekComplete: countedEnd >= weekEnd, previousComparable: { from: prevStart, to: prevEnd },
+      memberCount, sharingCount: entries.length, notSharing: memberCount - entries.length,
+      dataState: entries.length === 0 ? 'nobody-sharing' : entries.every(entry => entry.state === 'no-data-yet') ? 'sharing-but-no-data-yet' : 'ok',
+      total, previousTotal: previousKnown ? previousTotal : null, changePercent: previousKnown && previousTotal > 0 ? Math.round(((total - previousTotal) / previousTotal) * 100) : null,
+      goalSteps: goal ? Number(goal.weekly_steps) : null, entries, myEntry: entries.find(entry => entry.is_you) ?? null, testChallenges: races,
+      source: 'self-reported daily totals from members who turned sharing on; never used for rewards',
+    };
+  }
+
+  /** Lets the person who created a test challenge end it early. */
+  cancelTestRace(user, raceId) {
+    const race = this.getTestRace(raceId);
+    if (race.created_by !== user.id && user.role !== 'admin') throw forbidden('Only the creator or an administrator can end this test challenge.');
+    this.db.prepare('UPDATE test_races SET ends_at=? WHERE id=? AND ends_at>?').run(this.iso(), raceId, this.iso());
+    this.audit(user.id, 'test_race.ended_early', 'test_race', raceId, {});
     return this.testRaceDetail(user, raceId);
   }
 

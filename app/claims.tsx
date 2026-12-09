@@ -3,7 +3,8 @@ import * as Clipboard from 'expo-clipboard';
 import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { CheckCircle2, Footprints } from 'lucide-react-native';
 import { useCallback, useState } from 'react';
-import { Pressable, RefreshControl, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Pressable, RefreshControl, StyleSheet, Text, TextInput, View } from 'react-native';
+import { KeyboardAwareScrollView as ScrollView } from '../src/components/keyboard';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { apiRequest } from '../src/api/client';

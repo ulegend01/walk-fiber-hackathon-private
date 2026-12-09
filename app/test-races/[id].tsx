@@ -13,7 +13,7 @@ import { colors } from '../../src/theme';
 
 type Race = {
   id: string; kind: 'race' | 'team'; title: string; label: string; targetSteps: number; durationMinutes: number; endsAt: string;
-  state: 'active' | 'completed' | 'expired'; joined: boolean; teamSteps?: number; rules: string;
+  state: 'active' | 'completed' | 'expired'; joined: boolean; createdByYou?: boolean; teamSteps?: number; rules: string;
   participants: { userId: string; displayName: string; handle: string; steps: number; finishedAt: string | null; joinedAt: string; isYou: boolean; rank: number }[];
   winner: { displayName: string } | null;
 };
@@ -73,6 +73,7 @@ export default function TestRace() {
           <Text style={styles.heroNote}>{race.state === 'completed' ? (race.kind === 'team' ? 'Team goal reached' : `Finished · winner ${race.winner?.displayName ?? '—'}`) : race.state === 'expired' ? 'Time is up' : `${mins}:${String(secs).padStart(2, '0')} left`}</Text>
         </View>
         {!race.joined && race.state === 'active' ? <View style={{ marginTop: 12 }}><ActionButton label="Join this test challenge" busy={busy} onPress={join} /></View> : null}
+        {race.createdByYou && race.state === 'active' ? <View style={{ marginTop: 10 }}><ActionButton label="End this test challenge now" tone="light" busy={busy} onPress={async () => { setBusy(true); try { setRace(await apiRequest<Race>(`/v1/test-races/${id}/end`, { method: 'POST', body: '{}' })); } catch (caught) { setError(caught instanceof Error ? caught.message : 'Could not end it.'); } finally { setBusy(false); } }} /></View> : null}
         <Text style={styles.section}>{race.kind === 'team' ? 'Contributions' : 'Standings'}</Text>
         {race.participants.length === 0 ? <StatePanel title="Nobody has joined yet" body="Be the first. Only steps you record after joining count." /> : race.participants.map(p => <View key={p.userId} style={[styles.row, p.isYou && styles.rowYou]}>
           <Text style={styles.rank}>{p.rank}</Text><View style={{ flex: 1 }}><Text style={styles.name}>{p.displayName}{p.isYou ? ' (you)' : ''}</Text><Text style={styles.sub}>@{p.handle}{p.finishedAt ? ' · finished' : ''}</Text></View><Text style={styles.steps}>{formatSteps(p.steps)}</Text>

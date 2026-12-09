@@ -1,10 +1,11 @@
+import { router } from 'expo-router';
 import { useEffect, useState } from 'react';
 import { Pressable, StyleSheet, Switch, Text, TextInput, View } from 'react-native';
 
 import { apiRequest } from '../api/client';
 import { getSharing, relinkToCurrentAccount, setSharing, type SharingState } from '../data/social';
 import type { ActivityState } from '../data/useActivity';
-import { addDays } from '../domain';
+import { addDays, weekStart } from '../domain';
 import { colors } from '../theme';
 import { formatSteps } from './charts';
 import { Avatar, StatePanel } from './ui';
@@ -21,7 +22,7 @@ export function SharingPanel({ activity, onChange }: { activity: ActivityState; 
     catch (caught) { setError(caught instanceof Error ? caught.message : 'Could not change sharing. Nothing was changed.'); }
     finally { setBusy(false); }
   }
-  const blocked = state?.blockedFor ?? null;
+  const blocked = state?.device === 'linked-elsewhere';
   return <View style={styles.panel}>
     <View style={styles.panelRow}>
       <View style={styles.panelCopy}>
@@ -31,9 +32,9 @@ export function SharingPanel({ activity, onChange }: { activity: ActivityState; 
       <Switch accessibilityLabel="Share my daily steps with my communities" disabled={busy || state === null || Boolean(blocked)} value={Boolean(state?.enabled)} onValueChange={value => void run(() => setSharing(value, activity.totals, activity.today))} trackColor={{ true: colors.moss, false: '#C9D0C8' }} />
     </View>
     {blocked ? <View style={styles.notice}>
-      <Text style={styles.noticeText}>This phone’s step history is already linked to another Walk account, so @{blocked.handle} cannot share it. That stops one person’s steps from being uploaded to several accounts. If this phone now belongs to @{blocked.handle}, you can move the link. Days already shared by the other account stay there until that account turns sharing off.</Text>
-      <Pressable accessibilityRole="button" onPress={() => void run(async () => { await relinkToCurrentAccount(); })} style={styles.noticeButton}><Text style={styles.noticeButtonText}>Link this phone to @{blocked.handle}</Text></Pressable>
-    </View> : null}
+      <Text style={styles.noticeText}>This phone’s step history is already linked to a different Walk account, so this account cannot share it. That stops one person’s steps from counting for two accounts. If this phone now belongs to you, you can move the link: it starts tomorrow, and the days already shared stay with the other account.</Text>
+      <Pressable accessibilityRole="button" onPress={() => void run(async () => { await relinkToCurrentAccount(); })} style={styles.noticeButton}><Text style={styles.noticeButtonText}>This phone is mine: link it to this account</Text></Pressable>
+    </View> : state?.device === 'linked-to-you' && state.firstDate ? <Text style={styles.panelBody}>This phone’s steps are linked to this account{state.firstDate > new Date().toISOString().slice(0, 10) ? `, starting ${state.firstDate}` : ''}.</Text> : null}
     {error ? <Text accessibilityRole="alert" style={styles.error}>{error}</Text> : null}
   </View>;
 }
@@ -60,39 +61,77 @@ export function GoalEditor({ communityId }: { communityId: string }) {
   </View>;
 }
 
-type Entry = { user_id: string; display_name: string; handle: string; steps: number; active_days: number; is_you: boolean; rank: number };
-const RANGES = [{ key: 'today', label: 'Today', days: 1 }, { key: 'week', label: '7 days', days: 7 }, { key: 'month', label: '30 days', days: 30 }] as const;
+type Movement = {
+  weekStart: string; weekEnd: string; through: string; elapsedDays: number; weekComplete: boolean; previousComparable: { from: string; to: string };
+  memberCount: number; sharingCount: number; notSharing: number; dataState: 'nobody-sharing' | 'sharing-but-no-data-yet' | 'ok';
+  total: number; previousTotal: number | null; changePercent: number | null; goalSteps: number | null;
+  entries: { user_id: string; display_name: string; handle: string; steps: number; active_days: number; state: 'recorded' | 'no-data-yet'; is_you: boolean; rank: number }[];
+  myEntry: { steps: number; rank: number } | null;
+  testChallenges: { id: string; title: string; kind: 'race' | 'team'; state: string; participantCount: number; targetSteps: number; teamSteps?: number; durationMinutes: number }[];
+};
+const shortDate = (key: string) => new Date(`${key}T12:00:00`).toLocaleDateString(undefined, { day: 'numeric', month: 'short' });
 
-/** Rankings among members who opted in. Ties share a rank; people who are not sharing are counted but never named. */
-export function SocialLeaderboard({ communityId, today }: { communityId: string; today: string }) {
-  const [range, setRange] = useState<(typeof RANGES)[number]['key']>('week');
-  const [data, setData] = useState<{ entries: Entry[]; notSharing: number } | null>(null);
+/**
+ * The single community movement view (replaces the old "Weekly movement" board, which read the reward ledger and was always zero).
+ * Monday to Sunday weeks of consented, self-reported daily totals. Zero, no-data-yet and not-sharing are shown differently.
+ */
+export function CommunityMovement({ communityId, today, canSetGoal }: { communityId: string; today: string; canSetGoal: boolean }) {
+  const currentWeek = weekStart(today);
+  const [week, setWeek] = useState(currentWeek);
+  const [data, setData] = useState<Movement | null>(null);
   const [error, setError] = useState('');
   useEffect(() => {
     let live = true;
-    const days = RANGES.find(item => item.key === range)!.days;
-    apiRequest<{ entries: Entry[]; notSharing: number }>(`/v1/communities/${communityId}/social-leaderboard?from=${addDays(today, -(days - 1))}&to=${today}`)
+    apiRequest<Movement>(`/v1/communities/${communityId}/movement?weekStart=${week}&through=${today}`)
       .then(result => { if (live) { setData(result); setError(''); } })
-      .catch(() => { if (live) setError('Could not load the leaderboard.'); });
+      .catch(() => { if (live) setError('Could not load this week’s movement.'); });
     return () => { live = false; };
-  }, [communityId, today, range]);
+  }, [communityId, today, week]);
+  const goalFraction = data?.goalSteps ? Math.min(data.total / data.goalSteps, 1) : null;
   return <View>
-    <View accessibilityRole="tablist" style={styles.segment}>{RANGES.map(item => <Pressable key={item.key} accessibilityRole="tab" accessibilityState={{ selected: range === item.key }} onPress={() => setRange(item.key)} style={[styles.segItem, range === item.key && styles.segActive]}><Text style={[styles.segText, range === item.key && styles.segTextActive]}>{item.label}</Text></Pressable>)}</View>
+    <View style={styles.weekRow}>
+      <Pressable accessibilityRole="button" accessibilityLabel="Previous week" onPress={() => setWeek(addDays(week, -7))} style={styles.weekButton}><Text style={styles.weekArrow}>‹</Text></Pressable>
+      <View style={{ alignItems: 'center', flex: 1 }}><Text style={styles.name}>{shortDate(week)} – {shortDate(addDays(week, 6))}</Text><Text style={styles.sub}>{week === currentWeek ? 'This week' : 'Earlier week'}</Text></View>
+      <Pressable accessibilityRole="button" accessibilityLabel="Next week" accessibilityState={{ disabled: week >= currentWeek }} disabled={week >= currentWeek} onPress={() => setWeek(addDays(week, 7))} style={[styles.weekButton, week >= currentWeek && { opacity: 0.3 }]}><Text style={styles.weekArrow}>›</Text></Pressable>
+    </View>
     {error ? <Text accessibilityRole="alert" style={styles.error}>{error}</Text> : null}
-    {data && data.entries.length === 0 ? <StatePanel title="Nobody is sharing yet" body="Members who turn on step sharing in the Social tab appear here." /> : null}
-    {data?.entries.map(entry => <View key={entry.user_id} style={[styles.row, entry.is_you && styles.rowYou]} accessible accessibilityLabel={`Rank ${entry.rank}, ${entry.display_name}, ${formatSteps(entry.steps)} steps`}>
-      <Text style={styles.rank}>{entry.rank}</Text><Avatar name={entry.display_name} size={34} />
-      <View style={styles.rowCopy}><Text style={styles.name}>{entry.display_name}{entry.is_you ? ' (you)' : ''}</Text><Text style={styles.sub}>@{entry.handle} · {entry.active_days} day{entry.active_days === 1 ? '' : 's'} shared</Text></View>
-      <Text style={styles.steps}>{formatSteps(entry.steps)}</Text>
-    </View>)}
-    {data && data.notSharing > 0 ? <Text style={styles.sub}>{data.notSharing} member{data.notSharing === 1 ? ' is' : 's are'} not sharing.</Text> : null}
-    <Text style={styles.sub}>Self-reported daily totals from members’ phones, for fun. Not verified and never used for rewards.</Text>
+    {data ? <>
+      <View style={styles.hero}>
+        <Text style={styles.heroNumber}>{formatSteps(data.total)}</Text>
+        <Text style={styles.heroLabel}>combined steps · {data.sharingCount} of {data.memberCount} member{data.memberCount === 1 ? '' : 's'} sharing</Text>
+        {data.changePercent !== null && data.previousTotal !== null
+          ? <Text style={styles.heroNote}>{data.changePercent >= 0 ? '+' : ''}{data.changePercent}% vs {data.weekComplete ? 'the week before' : `the same ${data.elapsedDays} day${data.elapsedDays === 1 ? '' : 's'} last week`} ({formatSteps(data.previousTotal)})</Text>
+          : <Text style={styles.heroNote}>No shared steps from last week to compare with.</Text>}
+        {goalFraction !== null ? <><View style={styles.heroTrack}><View style={[styles.heroFill, { width: `${Math.round(goalFraction * 100)}%` }]} /></View><Text style={styles.heroNote}>Weekly goal: {formatSteps(data.total)} of {formatSteps(data.goalSteps!)} steps ({Math.round(goalFraction * 100)}%)</Text></> : null}
+      </View>
+      {data.dataState === 'nobody-sharing' ? <StatePanel title="Nobody is sharing steps yet" body="Nothing is hidden or zero here: no member has turned on step sharing. Members can do it in the Social tab." /> : null}
+      {data.dataState === 'sharing-but-no-data-yet' ? <StatePanel title="Sharing is on, but no steps have arrived for this week" body="Open Walk on a phone with step access so it can sync. This is missing data, not zero steps." /> : null}
+      {data.myEntry ? <Text style={styles.mine}>Your contribution: {formatSteps(data.myEntry.steps)} steps · rank {data.myEntry.rank}</Text> : <Text style={styles.sub}>You’re not counted yet. Turn on step sharing in the Social tab to contribute.</Text>}
+      {data.entries.map(entry => <View key={entry.user_id} style={[styles.row, entry.is_you && styles.rowYou]} accessible accessibilityLabel={`Rank ${entry.rank}, ${entry.display_name}, ${entry.state === 'recorded' ? `${formatSteps(entry.steps)} steps` : 'no data yet'}`}>
+        <Text style={styles.rank}>{entry.state === 'recorded' ? entry.rank : '–'}</Text><Avatar name={entry.display_name} size={34} />
+        <View style={styles.rowCopy}><Text style={styles.name}>{entry.display_name}{entry.is_you ? ' (you)' : ''}</Text><Text style={styles.sub}>@{entry.handle} · {entry.state === 'recorded' ? `${entry.active_days} day${entry.active_days === 1 ? '' : 's'} shared` : 'no data yet this week'}</Text></View>
+        <Text style={styles.steps}>{entry.state === 'recorded' ? formatSteps(entry.steps) : '—'}</Text>
+      </View>)}
+      {data.notSharing > 0 ? <Text style={styles.sub}>{data.notSharing} member{data.notSharing === 1 ? ' has' : 's have'} not turned on sharing and {data.notSharing === 1 ? 'is' : 'are'} not counted.</Text> : null}
+      <Text style={styles.sub}>Self-reported daily totals from members’ phones, week boundaries Monday to Sunday. Not verified and never used for rewards.</Text>
+      {data.testChallenges.length ? <>
+        <Text style={[styles.panelTitle, { marginTop: 18 }]}>Test challenges in this community</Text>
+        {data.testChallenges.map(race => <Pressable key={race.id} accessibilityRole="button" onPress={() => router.push({ pathname: '/test-races/[id]', params: { id: race.id } })} style={styles.panel}>
+          <Text style={styles.panelTitle}>{race.title}</Text>
+          <Text style={styles.panelBody}>{race.kind === 'team' ? `Team · ${formatSteps(race.teamSteps ?? 0)} of ${formatSteps(race.targetSteps)} steps` : `Race · first to ${formatSteps(race.targetSteps)}`} · {race.participantCount} joined · {race.state} · development only</Text>
+        </Pressable>)}
+      </> : null}
+    </> : !error ? <StatePanel title="Loading this week" body="Fetching shared totals…" /> : null}
+    {canSetGoal ? <GoalEditor communityId={communityId} /> : null}
   </View>;
 }
 
 const styles = StyleSheet.create({
   notice: { backgroundColor: '#FFF6DD', borderRadius: 12, marginTop: 10, padding: 12 }, noticeText: { color: '#5C4A12', fontSize: 12, lineHeight: 17 }, noticeButton: { alignItems: 'center', backgroundColor: colors.forest, borderRadius: 10, marginTop: 10, minHeight: 44, justifyContent: 'center' }, noticeButtonText: { color: '#FFFFFF', fontSize: 13, fontWeight: '800' },
   input: { borderColor: colors.border, borderRadius: 10, borderWidth: 1, color: colors.ink, fontSize: 15, marginTop: 10, minHeight: 46, paddingHorizontal: 12 },
+  weekRow: { alignItems: 'center', flexDirection: 'row', marginBottom: 10 }, weekButton: { alignItems: 'center', height: 44, justifyContent: 'center', width: 44 }, weekArrow: { color: colors.forest, fontSize: 28, fontWeight: '900' },
+  hero: { backgroundColor: colors.forest, borderRadius: 18, padding: 18 }, heroNumber: { color: '#FFFFFF', fontSize: 36, fontWeight: '900', letterSpacing: -1 }, heroLabel: { color: colors.lime, fontSize: 12, fontWeight: '800', marginTop: 2 }, heroNote: { color: '#D8E4DB', fontSize: 12, marginTop: 8 },
+  heroTrack: { backgroundColor: '#3C6252', borderRadius: 4, height: 7, marginTop: 12, overflow: 'hidden' }, heroFill: { backgroundColor: colors.lime, height: '100%' }, mine: { color: colors.forest, fontSize: 14, fontWeight: '900', marginVertical: 10 },
   panel: { backgroundColor: '#FFFEFA', borderColor: colors.border, borderRadius: 16, borderWidth: 1, marginTop: 14, padding: 14 }, panelRow: { alignItems: 'center', flexDirection: 'row', gap: 12 }, panelCopy: { flex: 1 },
   panelTitle: { color: colors.ink, fontSize: 15, fontWeight: '900' }, panelBody: { color: colors.muted, fontSize: 12, lineHeight: 17, marginTop: 4 }, error: { color: colors.danger, fontSize: 12, marginTop: 8 },
   segment: { backgroundColor: '#E8EBE3', borderRadius: 12, flexDirection: 'row', marginBottom: 10, padding: 3 }, segItem: { alignItems: 'center', borderRadius: 9, flex: 1, justifyContent: 'center', minHeight: 38 }, segActive: { backgroundColor: '#FFFEFA' },
