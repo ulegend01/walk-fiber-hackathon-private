@@ -701,3 +701,17 @@ test('WEEKLY MOVEMENT: reads consented social totals (not the reward ledger), wi
   assert.throws(() => service.communityMovement(service.authenticate(register(service, 'mv_out').token), community.id, '2026-12-07'), /membership/i);
   database.close();
 });
+
+test('SOCIAL OWNERSHIP: re-link starts after the later of UTC and local date, in any time zone', () => {
+  const database = openDatabase(':memory:');
+  const service = new WalkService({ database, fiber: new MockFiber(), attestation: new MockAttestation(), now: () => new Date('2026-12-09T23:30:00.000Z') });
+  const [a, b, c] = ['tz_a', 'tz_b', 'tz_c'].map(name => service.authenticate(register(service, name).token));
+  service.setSocialSharing(a, { enabled: true, deviceId: 'tz-phone-000001' });
+  // UTC+8 owner: local date is already 2026-12-10, so the new account starts 2026-12-11
+  assert.equal(service.relinkSocialDevice(b, { deviceId: 'tz-phone-000001', confirm: true, localDate: '2026-12-10' }).firstDate, '2026-12-11');
+  // UTC-8 owner: local date 2026-12-09 is behind UTC; UTC rule still applies
+  assert.equal(service.relinkSocialDevice(c, { deviceId: 'tz-phone-000001', confirm: true, localDate: '2026-12-09' }).firstDate, '2026-12-10');
+  // an implausible client date is ignored
+  assert.equal(service.relinkSocialDevice(a, { deviceId: 'tz-phone-000001', confirm: true, localDate: '2030-01-01' }).firstDate, '2026-12-10');
+  database.close();
+});

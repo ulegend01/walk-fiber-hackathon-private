@@ -656,7 +656,10 @@ export class WalkService {
     transaction(this.db, () => {
       const link = this.activeSocialLink(hash);
       if (link && link.user_id === user.id) { firstDate = link.first_date; return; }
-      firstDate = new Date(this.now().getTime() + 86400_000).toISOString().slice(0, 10);
+      // The new account starts the day AFTER the later of the server's UTC date and the person's local date, so no time zone can count a day for both accounts.
+      const utcToday = this.now().toISOString().slice(0, 10);
+      const local = isValidDay(String(input.localDate ?? '')) && Math.abs(new Date(`${input.localDate}T12:00:00Z`) - new Date(`${utcToday}T12:00:00Z`)) <= 86400_000 ? input.localDate : utcToday;
+      firstDate = new Date(new Date(`${local > utcToday ? local : utcToday}T12:00:00Z`).getTime() + 86400_000).toISOString().slice(0, 10);
       if (link) this.db.prepare('UPDATE social_device_links SET unlinked_at=? WHERE id=?').run(this.iso(), link.id);
       this.db.prepare('INSERT INTO social_device_links (id,device_hash,user_id,first_date,linked_at) VALUES (?,?,?,?,?)').run(id('sdl'), hash, user.id, firstDate, this.iso());
       this.audit(user.id, 'social.device_relinked', 'user', user.id, { previousAccount: link?.user_id ?? null, firstDate });

@@ -1,5 +1,5 @@
 import { apiRequest } from '../api/client';
-import { addDays } from '../domain';
+import { addDays, dateKey } from '../domain';
 import type { DayTotal } from '../domain';
 import { getInstallId } from './install';
 
@@ -28,5 +28,5 @@ export async function setSharing(enabled: boolean, totals: readonly DayTotal[], 
 
 /** Deliberate re-link after the phone owner confirms. Takes effect from tomorrow; earlier days stay with the previous account. */
 export async function relinkToCurrentAccount() {
-  return apiRequest<{ linked: boolean; firstDate: string }>('/v1/social/relink', { method: 'POST', body: JSON.stringify({ deviceId: await getInstallId(), confirm: true }) });
+  return apiRequest<{ linked: boolean; firstDate: string }>('/v1/social/relink', { method: 'POST', body: JSON.stringify({ deviceId: await getInstallId(), confirm: true, localDate: dateKey(new Date()) }) });
 }
