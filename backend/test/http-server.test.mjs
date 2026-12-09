@@ -118,3 +118,13 @@ test('web password field never demands more than the server and Android app acce
   const html = readFileSync(new URL('../public/index.html', import.meta.url), 'utf8');
   assert.ok(!/minlength="(1[1-9]|[2-9]\d)"/.test(html.match(/<input id="password"[^>]*>/)[0]), 'password minlength must not exceed the 10-character server minimum');
 });
+
+test('public page forbids native form submission so a failed script load cannot put credentials in a URL', async t => {
+  const publicHtml = readFileSync(new URL('../public/index.html', import.meta.url), 'utf8');
+  const server = createHttpServer({ service: { authenticate() { return { id: 'u' }; } }, publicHtml, publicScript: '//' });
+  await new Promise(done => server.listen(0, '127.0.0.1', done));
+  t.after(() => server.close());
+  const response = await fetch(`http://127.0.0.1:${server.address().port}/`);
+  assert.match(response.headers.get('content-security-policy'), /form-action 'none'/);
+  assert.match(publicHtml.match(/<form[^>]*id="auth-form"[^>]*>/)[0], /method="post"/);
+});
