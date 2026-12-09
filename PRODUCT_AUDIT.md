@@ -1,36 +1,44 @@
-# Walk product audit — 2026-12-07
+# Walk product audit (1.4.0 working branch)
 
-This audit covers the source at the preserved `731e22a` milestone and the next-phase remediation. “Verified” means exercised by an automated test or genuine external evidence; it does not mean a pending device or deployment gate has passed.
+Date: 2026-12-09. Branch `feature/walk-1.4-product`. Status labels:
+[PERSONAL ACTIVITY DETAILS REMOVED]
 
-## Mobile flows
+"Implemented" does not mean "device verified". Items below say which.
 
-| Area | Working | Remediation in this phase | Remaining external gate |
+| Area | Feature | Status | Notes |
 |---|---|---|---|
-| Entry and onboarding | Local profile, validation, goal persistence and private-mode routing | Premium visual system and consistent action states | Physical-device visual QA |
-| Today | Real Health Connect aggregate query, seven-day history, streaks and local persistence | Distinctive progress ring, clearer connection state and weekly rhythm | Xiaomi connection; native attestation before shared upload |
-| Shared account | Registration, login, SecureStore token and sign-out | Network timeout/retry messaging | Public HTTPS API URL |
-| Challenges | Free join, sponsored list and join | Per-user joined/claimed state, funding-status action, humane reward language, loading/error/empty states | Hosted API and real attested participant activity |
-| Sponsor | Genuine backend funding invoice | In-app polling/activation action and explicit pending/active states | Sponsor role on hosted account; testnet wallet payment |
-| Claims | Exact invoice validation, claim history and payout receipt fields | Eligibility preview with verified progress and explicit transaction states | Attested activity and an independent payout invoice |
-| Communities | Local/shared creation, invitation issue/accept and leaderboard | Selectable circles rather than hard-wiring the first community; synchronisation states | Hosted API and multiple real signed-in clients |
-| Profile | Local goal, shared-account state and sign-out | Copy and hierarchy cleanup | Device QA |
-| Navigation | Expo Router stack/tabs | Recognizable fitness icons and refined tab treatment | Device QA/accessibility pass |
+| Fitness | Today steps, goal ring, % and remaining | device (1.2/1.3 build); redesigned Home in 1.4.0 is **implemented, build-checked only until device-tested** | Reads Health Connect aggregate |
+| Fitness | Distance / energy | partial | Labelled **estimates** from steps (0.75 m/step, 0.04 kcal/step), not sensor data |
+| Fitness | Streak, goal-reached days | auto | `insights.ts`; unfinished today does not break a streak |
+| Fitness | Activity screen: Day/Week/Month/Year, date navigation, calendar picker, tappable bars, hourly view | implemented (new in 1.4.0), domain logic auto-tested; UI **not yet device verified** | Hourly uses `aggregateGroupByDuration` |
+| Fitness | Local history growth | implemented | Incremental sync (3 recent days + gaps in last 30); stored locally |
+| Fitness | Older history | partial | Needs `ReadHealthDataHistory`; zero-step days before then are stored as "no data", never as zero |
+| Fitness | Missing vs zero | auto | Dashed stub / "No data"; averages exclude unsynced days |
+| Fitness | Per-day goal preserved | auto | `goal_steps` column; editing today's goal does not rewrite earlier days |
+| Fitness | Personal records | auto | Shows its coverage window; week/month records need fully stored periods; no lifetime claims |
+| Fitness | Achievements (15) with unlock dates and progress | auto (logic); persisted in `achievement_unlocks` | Not all financial |
+| Fitness | Deletion / revoked-permission handling | partial | Stored aggregates remain visible and flagged; Health Connect deletions are **not** retro-removed from stored totals (limitation) |
+| Challenges | Free on-device: best-day, streak, 7-day total, 30-day total | auto (progress logic); UI not device verified | Progress counts only after joining |
+| Challenges | Sponsored (testnet) with rules, pool, join | device (1.2/1.3) | Backend-verified lifecycle |
+| Challenges | Community / team cumulative challenges, challenge creation templates | **missing / planned** | |
+| Challenges | Discover/My/Upcoming/Active/Completed | partial | Active/Upcoming/Completed filters exist; richer discovery planned |
+| Verification | Cross-account evidence reuse | auto (5 adversarial tests) | Global record identity, near-duplicate match, install binding, join-time rule |
+| Verification | Limits | documented | Reinstall/data clear resets install binding; compromised client can fabricate Health Connect data; pre-1.4 hashes were account-scoped and not backfilled |
+| Verification | Production attestation | **disabled, fail-closed** | No verifier configured |
+| Verification | Human review of testnet evidence | restricted demo; device (reward paid on testnet) | Reviewer sees summaries, not raw records |
+| Rewards | Testnet payout via Fiber, claim with invoice paste/QR | device (first payout verified); paste/QR UI not device-tested | Node A stands in for a participant wallet; this is **not** a participant wallet or spendable balance |
+| Rewards | Wallet SDK/embedded wallet | **planned** (research pending) | No custodial wallet will be built |
+| Social | Opt-in step sharing + community leaderboard (backend) | auto | Client UI for sharing toggle and leaderboard **not built yet** |
+| Social | Friends, community detail tabs | partial / missing | |
+| Profile | Records, achievements, settings, change password | implemented; settings/password not device-tested | |
+| Web | Web client | partial | Needs desktop-browser test |
+| Release | Public APK | 1.2.4 currently served; 1.4.0 only after validation | |
+| Not claimed | Production reward verification, mainnet, any real funds | not done | |
 
-## Backend integrations
-
-- Accounts, opaque sessions, role boundaries, communities, expiring invitations and synchronized membership are implemented.
-- Leaderboards aggregate only `verified_activity` rows whose source constraint is `health-connect`.
-- Challenge funding uses a genuine receiver invoice and activates only after the exact invoice is `Paid`.
-- Per-user challenge list state and an eligibility endpoint now expose joined, claimed, verified-step and target state without trusting the client.
-- Claims reserve budgets atomically; unique constraints block duplicate user/challenge claims and reused payout hashes.
-- The payout worker is administrator-only, checks prior payment state, and is retry-safe.
-- Mobile requests now have a 15-second timeout and actionable connection errors.
-- The public product landing page is served by the same HTTP service; Fiber RPC remains a loopback-only server dependency.
-
-## Truthful limitations
-
-- The Xiaomi is not currently visible to ADB, so real device activity upload and visual QA have not been completed.
-- The HTTPS service is prepared but not publicly deployed: Railway is installed but unauthenticated, and a generic Railway container cannot reach the private local Fiber RPC. A co-located host/private network and domain credentials are required.
-- The existing installable APK is debug-certificate signed. A dedicated release key is required for the sideload attestation allowlist and all public distribution.
-- Google Cloud/Play Integrity credentials and the native token provider are not configured. The backend therefore continues to reject shared activity rather than accepting unverified steps.
-- The full genuine funding path is proven. The full reward payout path is proven with an adversarial mock Fiber boundary, but a new live payout is intentionally not attempted until real attested activity exists.
+## Known gaps to close before freeze (Dec 15)
+1. Device-verify Home, Activity, Profile, Challenges on 1.4.0 (screen read via adb screencap).
+2. Social tab: sharing toggle + community leaderboard UI; sync of daily totals to `PUT /v1/social/steps`.
+3. Rewards dashboard states and honest wallet explanation.
+4. Evidence review screen with hard constraints and audit trail.
+5. Onboarding, settings depth, accessibility pass, web test.
+6. Research documents: competitor benchmarks (remaining sources), Fiber wallet options.

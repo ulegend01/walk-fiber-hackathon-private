@@ -46,7 +46,10 @@ export default function ActivityRoute() {
   const previousRange = periodRange(kind, shiftPeriod(kind, anchor, -1));
   const previousDays = useMemo(() => daysInRange(totals, previousRange.from, previousRange.to, today), [totals, previousRange.from, previousRange.to, today]);
   const summary = summarize(days.filter(day => !day.future), goal);
-  const previousSummary = summarize(previousDays.filter(day => !day.future), goal);
+  // A period still in progress is compared with the same number of days of the previous period, not the whole of it.
+  const elapsedDays = days.filter(day => !day.future).length;
+  const comparable = isCurrent ? previousDays.slice(0, elapsedDays) : previousDays;
+  const previousSummary = summarize(comparable.filter(day => !day.future), goal);
   const selectedKey = kind === 'day' ? anchor : selected && selected >= range.from && selected <= range.to ? selected : null;
   const selectedDay = selectedKey ? days.find(day => day.localDate === selectedKey) ?? null : null;
   const earliest = totals.length ? totals.reduce((min, row) => (row.localDate < min ? row.localDate : min), totals[0].localDate) : null;
@@ -144,7 +147,7 @@ export default function ActivityRoute() {
           <Stat label="Daily average" value={formatSteps(summary.average)} />
           <Stat label={kind === 'month' ? 'Most active' : 'Best day'} value={summary.best ? formatSteps(summary.best.steps) : '—'} sub={summary.best ? fmt(summary.best.localDate, { day: 'numeric', month: 'short' }) : undefined} />
           <Stat label="Goals reached" value={`${summary.goalDays}/${summary.knownDays}`} sub={summary.knownDays ? `${Math.round((summary.goalDays / summary.knownDays) * 100)}% consistency` : undefined} />
-          {kind !== 'year' ? <Stat label={`vs previous ${kind}`} value={change === null ? '—' : `${change > 0 ? '+' : ''}${change}%`} sub={change === null ? 'nothing to compare' : undefined} /> : null}
+          {kind !== 'year' ? <Stat label={`vs previous ${kind}`} value={change === null ? '—' : `${change > 0 ? '+' : ''}${change}%`} sub={change === null ? 'nothing to compare' : isCurrent ? `first ${elapsedDays} day${elapsedDays === 1 ? '' : 's'} of each` : undefined} /> : null}
         </View>}
         {summary.knownDays > 0 && summary.knownDays < days.filter(day => !day.future).length ? <Text style={styles.coverage}>Based on {summary.knownDays} day{summary.knownDays === 1 ? '' : 's'} with stored data; the others are not counted as zero.</Text> : null}
 
