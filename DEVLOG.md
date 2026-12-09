@@ -252,3 +252,12 @@ This log records verified engineering work and decisions for the CKB Fiber Produ
 - Loophole reproduced: live DB showed `[ACCOUNT IDENTIFIER REDACTED]` and `[ACCOUNT IDENTIFIER REDACTED]` with identical daily totals from one phone. Fix: server-side `social_device_links` (one active account per install), re-link effective next UTC day, exact-match guard, tests for concurrent/interleaved uploads and repeated re-linking. Existing duplicate rows were NOT deleted; owner decision needed.
 - Races: one install per account per competition already enforced; test added.
 - Deployed after backup `walk-pre-ownership-20261209.sqlite` and migration check (1 new table, no row-count changes, integrity ok). Port freed before restart. dev7 installed, not launched (phone in use).
+
+## 2026-12-09 (late night) - friends, free challenges, sponsor dashboard, Reward Sprint prep
+
+- Owner-approved cleanup done: backup `walk-pre-dedupe-20261209.sqlite`, deleted [ACCOUNT IDENTIFIER REDACTED]'s 30 daily rows (2026-11-10..12-09, uploaded in the same sync as [ACCOUNT IDENTIFIER REDACTED]'s), moved the phone link to [ACCOUNT IDENTIFIER REDACTED], audited as `social.duplicate_rows_removed`. Financial tables byte-identical to the backup; claim still `paid`.
+- Re-link boundary: first day = day after the later of the server UTC date and the user's local date (client sends `localDate`); explained in the app.
+- Wallet experiment (isolated, unfunded): see WALLET_RESEARCH.md. Integrated wallet not feasible today.
+- Free challenges (users/organisers), curated artwork, join by code, community challenges; friends (search, requests, privacy, ranking, invitations); sponsor dashboard; Reward Sprint (window_minutes) prepared only: REWARD_SPRINT.md.
+- Regression audit so far: all client API paths resolve to server routes; navigation destinations resolve; sponsored challenge screen no longer implies 0 progress (shows recorded-but-unreviewed steps separately). No "milestone" feature exists in the code; the closest is the community weekly goal editor.
+- Deployed after backup `walk-pre-friends-20261209.sqlite` and a snapshot migration check (5 tables + 1 column, no row-count changes, integrity ok). dev8 installed, not launched (phone in use).

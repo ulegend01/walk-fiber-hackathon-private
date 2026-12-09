@@ -1,6 +1,6 @@
 import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { ArrowLeft, CalendarDays, Footprints, Users } from 'lucide-react-native';
-import { useCallback, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { Alert, Pressable, ScrollView, Share, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
@@ -9,6 +9,7 @@ import { ActionButton, Avatar, SectionTitle, StatePanel, StatusPill } from '../.
 import { getProfile, getVerifiedActivity, joinLocalChallenge, listLocalChallenges, type LocalChallenge } from '../../src/data/database';
 import { getOrCreateLocalSubjectId } from '../../src/data/session';
 import { dateKey, FREE_CHALLENGES, freeChallengeProgress } from '../../src/domain';
+import { stepAccess, stepsBetween } from '../../src/health/activity';
 import { submitChallengeActivityForTestnetReview } from '../../src/health/testnet-demo-evidence';
 import { colors } from '../../src/theme';
 
@@ -117,6 +118,14 @@ export default function ChallengeDetailRoute() {
   }
   async function shareInvoice() { if (detail?.funding_invoice) await Share.share({ message: detail.funding_invoice, title: 'Walk challenge funding invoice' }); }
 
+  const [recorded, setRecorded] = useState<number | null>(null);
+  const joinedAtMs = detail?.joined_at ? Date.parse(detail.joined_at) : null;
+  useEffect(() => {
+    if (!joinedAtMs) return;
+    let live = true;
+    stepAccess(false).then(access => access === 'granted' ? stepsBetween(joinedAtMs, Date.now()) : null).then(steps => { if (live) setRecorded(steps); }).catch(() => undefined);
+    return () => { live = false; };
+  }, [joinedAtMs]);
   const challenge = detail ?? local;
   if (loading && !challenge) return <SafeAreaView edges={['top']} style={styles.screen}><View style={styles.content}><Back onPress={() => router.back()} /><StatePanel title="Opening challenge" body="Loading its rules and verified progress…" /></View></SafeAreaView>;
   if (!challenge) return <SafeAreaView edges={['top']} style={styles.screen}><View style={styles.content}><Back onPress={() => router.back()} /><StatePanel title="Challenge unavailable" body={error || 'This challenge could not be found.'} action={<ActionButton label="Try again" onPress={refresh} tone="light" />} /></View></SafeAreaView>;
@@ -150,6 +159,8 @@ export default function ChallengeDetailRoute() {
       <SectionTitle>Progress</SectionTitle>
       <View style={styles.progressCard}><View style={styles.progressTop}><View style={styles.progressIcon}><Footprints color={colors.forest} size={17}/></View><Text style={styles.progressCaption}>{isLocal ? 'ON-DEVICE ACTIVITY' : 'REWARD-ELIGIBLE STEPS'}</Text></View><Text style={styles.progressValue}>{value.toLocaleString()} <Text style={styles.progressTarget}>/ {target.toLocaleString()} steps</Text></Text><View style={styles.track}><View style={[styles.fill, { width: `${Math.round(percent * 100)}%` }]} /></View><Text style={styles.helper}>{isLocal ? 'Activity read on this phone helps you track progress. Local challenges do not create reward eligibility.' : eligibility?.reason || (joined ? 'Verified Health Connect activity counts for this challenge.' : 'Join this challenge to begin tracking eligible progress.')}</Text></View>
 
+      {!isLocal && joined && recorded !== null ? <Text style={styles.recorded}>Recorded on this phone since you joined: {recorded.toLocaleString()} steps. These are not yet reviewed, so they do not count toward the reward until the sponsor approves your activity.</Text> : null}
+
       <SectionTitle>What to know</SectionTitle>
       <View style={styles.rules}><Rule label="Your goal" value={`${target.toLocaleString()} ${isLocal ? (localTemplate?.unit ?? 'steps') + ' (tracked on this phone)' : 'reward-eligible steps'}`} /><Rule label="Time window" value={detail?.starts_on && detail.ends_on ? `${formatDate(detail.starts_on)} to ${formatDate(detail.ends_on)}` : `${local?.durationDays} days after joining`} /><Rule label="People walking" value={detail ? `${detail.participant_count ?? 0}` : 'Just you'} />{detail ? <Rule label="Reward pool" value={`${formatCkb(detail.budget_shannons ?? '0')} CKB total`} /> : <Rule label="Cost" value="Free" />}</View>
 
@@ -176,6 +187,7 @@ function formatTime(value: string) { return new Date(value).toLocaleTimeString([
 function formatCkb(value: string) { return (Number(value) / 100_000_000).toLocaleString(undefined, { maximumFractionDigits: 2 }); }
 
 const styles = StyleSheet.create({
+  recorded: { color: colors.muted, fontSize: 12, lineHeight: 18, marginTop: 10 },
   demoPanel: { backgroundColor: '#EAF0D7', borderRadius: 17, marginTop: 16, padding: 16 }, demoTitle: { color: colors.forest, fontSize: 14, fontWeight: '900' }, demoCopy: { color: colors.forestSoft, fontSize: 11, lineHeight: 17, marginTop: 7, marginBottom: 10 }, demoStatus: { color: colors.forest, fontSize: 12, fontWeight: '800', marginVertical: 8 }, reviewCard: { backgroundColor: '#FFFEFA', borderColor: colors.border, borderRadius: 16, borderWidth: 1, marginBottom: 9, padding: 14 }, reviewName: { color: colors.ink, fontSize: 13, fontWeight: '900' }, reviewSteps: { color: colors.forest, fontSize: 18, fontWeight: '900', marginTop: 6 }, reviewSource: { color: colors.muted, fontSize: 10, lineHeight: 16, marginTop: 4 }, reviewNotice: { color: '#725A18', fontSize: 10, lineHeight: 15, marginTop: 9 }, reviewButtons: { flexDirection: 'row', gap: 8, marginTop: 11 }, reviewButton: { alignItems: 'center', borderColor: colors.border, borderRadius: 11, borderWidth: 1, flex: 1, justifyContent: 'center', minHeight: 42, padding: 7 }, approveButton: { backgroundColor: colors.lime, borderColor: colors.lime }, reviewButtonText: { color: colors.forest, fontSize: 11, fontWeight: '800' }, approveText: { color: colors.forest, fontSize: 11, fontWeight: '900' }, reviewDisabled: { opacity: 0.55 },
   screen: { backgroundColor: colors.background, flex: 1 }, content: { padding: 22, paddingTop: 12, paddingBottom: 36 }, back: { alignItems: 'center', alignSelf: 'flex-start', flexDirection: 'row', gap: 7, marginBottom: 17, minHeight: 42, paddingRight: 10 }, backText: { color: colors.forest, fontSize: 13, fontWeight: '800' },
   hero: { backgroundColor: colors.forest, borderRadius: 22, padding: 20 }, heroTop: { alignItems: 'center', flexDirection: 'row', justifyContent: 'space-between' }, byline: { color: '#D6E0DA', fontSize: 11, fontWeight: '700' }, title: { color: '#FFFFFF', fontSize: 25, fontWeight: '900', letterSpacing: -0.7, lineHeight: 30, marginTop: 16 }, description: { color: '#DAE4DE', fontSize: 14, lineHeight: 21, marginTop: 8 }, heroMeta: { borderTopColor: '#385E4F', borderTopWidth: 1, gap: 12, marginTop: 17, paddingTop: 14 }, heroMetaItem: { alignItems: 'center', flexDirection: 'row', gap: 8 }, heroMetaText: { color: '#FFFFFF', fontSize: 12, fontWeight: '700' },

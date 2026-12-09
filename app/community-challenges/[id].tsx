@@ -31,11 +31,14 @@ export default function CommunityChallenge() {
   const [sharing, setSharing] = useState<boolean | null>(null);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
+  const [friends, setFriends] = useState<{ userId: string; displayName: string; handle: string }[]>([]);
+  const [invited, setInvited] = useState<string[]>([]);
 
   const load = useCallback(() => {
     return Promise.all([apiRequest<FreeChallenge>(`/v1/free-challenges/${id}`), getSharing().catch(() => null)])
       .then(([result, share]) => { setChallenge(result); setSharing(share ? share.enabled : null); setError(''); });
   }, [id]);
+  useEffect(() => { apiRequest<{ friends: { userId: string; displayName: string; handle: string }[] }>('/v1/friends').then(r => setFriends(r.friends)).catch(() => setFriends([])); }, []);
   useEffect(() => { let live = true; load().catch(() => { if (live) setError('Could not load this challenge. It may be private or removed.'); }); return () => { live = false; }; }, [load]);
 
   async function act(path: string) {
@@ -63,6 +66,10 @@ export default function CommunityChallenge() {
         {!challenge.joined && (challenge.state === 'active' || challenge.state === 'upcoming') ? <ActionButton label="Join this challenge" busy={busy} onPress={() => act('join')} /> : null}
         {challenge.inviteCode ? <View style={styles.invite}><Text style={styles.label}>Invite code</Text><Text selectable style={styles.code}>{challenge.inviteCode}</Text>
           <ActionButton label="Share invitation" tone="light" onPress={async () => { await Share.share({ message: `Join my Walk challenge “${challenge.title}”. In Walk open Challenges, choose “Join with a code” and enter ${challenge.inviteCode}.` }); }} /></View> : null}
+        {challenge.joined && (challenge.state === 'active' || challenge.state === 'upcoming') ? <View style={styles.invite}><Text style={styles.label}>Invite a friend</Text>
+          {friends.length ? friends.map(friend => <View key={friend.userId} style={styles.friendRow}><Text style={styles.name}>{friend.displayName} <Text style={styles.small}>@{friend.handle}</Text></Text>
+            <ActionButton label={invited.includes(friend.userId) ? 'Invited' : 'Invite'} tone="light" disabled={invited.includes(friend.userId)} onPress={async () => { try { await apiRequest(`/v1/free-challenges/${id}/invite`, { method: 'POST', body: JSON.stringify({ userId: friend.userId }) }); setInvited(list => [...list, friend.userId]); } catch (caught) { setError(caught instanceof Error ? caught.message : 'Could not invite.'); } }} /></View>)
+            : <><Text style={styles.small}>Add friends to invite them directly.</Text><ActionButton label="Find friends" tone="light" onPress={() => router.push('/friends')} /></>}</View> : null}
         <Text style={styles.section}>{challenge.participantCount} taking part</Text>
         {challenge.entries.length ? challenge.entries.map(entry => <View key={entry.user_id} style={[styles.row, entry.is_you && styles.rowYou]} accessible accessibilityLabel={`Rank ${entry.rank}, ${entry.display_name}, ${entry.value} ${unit(challenge)}`}>
           <Text style={styles.rank}>{entry.rank}</Text><Avatar name={entry.display_name} size={34} /><View style={{ flex: 1 }}><Text style={styles.name}>{entry.display_name}{entry.is_you ? ' (you)' : ''}</Text><Text style={styles.small}>@{entry.handle}</Text></View><Text style={styles.value}>{formatSteps(entry.value)}</Text></View>)
@@ -86,6 +93,7 @@ const styles = StyleSheet.create({
   small: { color: colors.muted, fontSize: 12, lineHeight: 17, marginTop: 8 }, error: { color: colors.danger, fontSize: 13, fontWeight: '700', marginVertical: 8 },
   notice: { backgroundColor: colors.sand, borderRadius: 14, marginBottom: 14, padding: 14 }, noticeText: { color: colors.ink, fontSize: 13, lineHeight: 19, marginBottom: 10 },
   invite: { backgroundColor: colors.card, borderColor: colors.border, borderRadius: 14, borderWidth: 1, marginTop: 14, padding: 14 }, label: { color: colors.muted, fontSize: 11, fontWeight: '800' }, code: { color: colors.ink, fontSize: 24, fontWeight: '900', letterSpacing: 2, marginVertical: 8 },
+  friendRow: { alignItems: 'center', flexDirection: 'row', justifyContent: 'space-between', marginTop: 8 },
   section: { color: colors.ink, fontSize: 16, fontWeight: '900', marginTop: 20 },
   row: { alignItems: 'center', backgroundColor: colors.card, borderRadius: 14, flexDirection: 'row', gap: 10, marginTop: 8, padding: 12 }, rowYou: { borderColor: colors.forest, borderWidth: 1.5 },
   rank: { color: colors.forest, fontSize: 16, fontWeight: '900', textAlign: 'center', width: 24 }, name: { color: colors.ink, fontSize: 14, fontWeight: '800' }, value: { color: colors.forest, fontSize: 15, fontWeight: '900' },
