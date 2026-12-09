@@ -14,6 +14,7 @@ import { Avatar, StatePanel } from './ui';
 export function SharingPanel({ activity, onChange }: { activity: ActivityState; onChange?: () => void }) {
   const [state, setState] = useState<SharingState | null>(null);
   const [busy, setBusy] = useState(false);
+  const [learn, setLearn] = useState(false);
   const [error, setError] = useState('');
   useEffect(() => { let live = true; void getSharing().then(next => { if (live) setState(next); }).catch(() => { if (live) setError('Could not check your sharing setting.'); }); return () => { live = false; }; }, []);
   async function run(work: () => Promise<SharingState | void>) {
@@ -32,8 +33,17 @@ export function SharingPanel({ activity, onChange }: { activity: ActivityState; 
       <Switch accessibilityLabel="Share my daily steps with my communities" disabled={busy || state === null || Boolean(blocked)} value={Boolean(state?.enabled) && !blocked} onValueChange={value => void run(() => setSharing(value, activity.totals, activity.today))} trackColor={{ true: colors.forest, false: '#C9D0C8' }} thumbColor={state?.enabled && !blocked ? colors.lime : '#F4F3EC'} />
     </View>
     {blocked ? <View style={styles.notice}>
-      <Text style={styles.noticeText}>This phone’s activity is currently connected to a different Walk account, so this account cannot share it with friends, communities or challenges. That keeps one person’s steps from counting for two accounts. Your fitness history on this phone stays on this phone either way, and nothing about wallets or rewards changes. If this phone now belongs to this account, you can move the connection: it starts from tomorrow, days already shared stay with the other account, and community weeks that include the switch are split between the two.</Text>
-      <Pressable accessibilityRole="button" onPress={() => void run(async () => { await relinkToCurrentAccount(); })} style={styles.noticeButton}><Text style={styles.noticeButtonText}>Connect this phone’s activity to this account</Text></Pressable>
+      <Text style={styles.noticeText}>This phone’s activity is connected to {state?.linkedHandle ? `@${state.linkedHandle}` : 'another Walk account'}.</Text>
+      <Pressable accessibilityRole="button" onPress={() => setLearn(value => !value)} style={styles.noticeLink}><Text style={styles.noticeLinkText}>{learn ? 'Hide details' : 'Learn more'}</Text></Pressable>
+      {learn ? <View>
+        <Text style={styles.noticeText}>{'• Why another account can’t share it: one phone’s steps count for one account at a time, so nobody can be counted twice.'}</Text>
+        <Text style={styles.noticeText}>{'• Sharing is not the same as ownership: turning sharing off only hides your totals. The phone stays connected to its account until it is moved.'}</Text>
+        <Text style={styles.noticeText}>{'• If you connect this phone to this account: it takes effect from tomorrow. Days already shared stay with the other account, and community weeks that include the switch are split between the two.'}</Text>
+        <Text style={styles.noticeText}>{'• Untouched either way: your fitness history on this phone, each account’s wallet, rewards, reward evidence, challenges and achievements.'}</Text>
+        <Text style={styles.noticeText}>{'• New or replacement phone: sign in on it and connect it to your account here. The old phone is released automatically. Nothing is deleted, and you are not locked out.'}</Text>
+        <Text style={styles.noticeText}>{'• Only do this if the phone really belongs to this account. Moving history that was already shared to another account is not possible in the app.'}</Text>
+        <Pressable accessibilityRole="button" onPress={() => void run(async () => { await relinkToCurrentAccount(); })} style={styles.noticeButton}><Text style={styles.noticeButtonText}>Connect this phone’s activity to this account</Text></Pressable>
+      </View> : null}
     </View> : state?.device === 'linked-to-you' && state.firstDate ? <Text style={styles.panelBody}>This phone’s steps are linked to this account{state.firstDate > new Date().toISOString().slice(0, 10) ? `, starting ${state.firstDate}` : ''}.</Text> : null}
     {error ? <Text accessibilityRole="alert" style={styles.error}>{error}</Text> : null}
   </View>;
@@ -135,7 +145,7 @@ export function CommunityMovement({ communityId, today, canSetGoal }: { communit
 }
 
 const styles = StyleSheet.create({
-  notice: { backgroundColor: '#FFF6DD', borderRadius: 12, marginTop: 10, padding: 12 }, noticeText: { color: '#5C4A12', fontSize: 12, lineHeight: 17 }, noticeButton: { alignItems: 'center', backgroundColor: colors.forest, borderRadius: 10, marginTop: 10, minHeight: 44, justifyContent: 'center' }, noticeButtonText: { color: '#FFFFFF', fontSize: 13, fontWeight: '800' },
+  notice: { backgroundColor: '#FFF6DD', borderRadius: 12, marginTop: 10, padding: 12 }, noticeText: { color: '#5C4A12', fontSize: 13, lineHeight: 19, marginTop: 4 }, noticeLink: { alignSelf: 'flex-start', minHeight: 36, justifyContent: 'center' }, noticeLinkText: { color: colors.forest, fontSize: 13, fontWeight: '800', textDecorationLine: 'underline' }, noticeButton: { alignItems: 'center', backgroundColor: colors.forest, borderRadius: 10, marginTop: 10, minHeight: 44, justifyContent: 'center' }, noticeButtonText: { color: '#FFFFFF', fontSize: 13, fontWeight: '800' },
   input: { borderColor: colors.border, borderRadius: 10, borderWidth: 1, color: colors.ink, fontSize: 15, marginTop: 10, minHeight: 46, paddingHorizontal: 12 },
   weekRow: { alignItems: 'center', flexDirection: 'row', marginBottom: 10 }, weekButton: { alignItems: 'center', height: 44, justifyContent: 'center', width: 44 }, weekArrow: { color: colors.forest, fontSize: 28, fontWeight: '900' },
   hero: { backgroundColor: colors.forest, borderRadius: 18, padding: 18 }, heroNumber: { color: '#FFFFFF', fontSize: 36, fontWeight: '900', letterSpacing: -1 }, heroLabel: { color: colors.lime, fontSize: 12, fontWeight: '800', marginTop: 2 }, heroNote: { color: '#D8E4DB', fontSize: 12, marginTop: 8 },

@@ -16,6 +16,7 @@ type Dashboard = {
     id: string; title: string; status: string; fundingStatus: string; startsOn: string; endsOn: string; targetSteps: number; windowMinutes: number | null;
     rewardPerUser: string; rewardSlots: number; requiredFundingShannons: string; reservedShannons: string; paidShannons: string; remainingShannons: string;
     participants: number; rewardsLeft: number; evidence: Record<string, number>;
+    allocation?: { policy: string; modelMilestones: string | null; placesTotal: number | null; placesReserved: number; placesAvailable: number | null; rewardedParticipants: number; claimedShannons: string; reservedShannons: string; releasedShannons: string; refundableShannons: string | null; claimDeadline: string | null; closedAt: string | null; milestoneCompletion: { index: number; title: string; targetSteps: number; claimedBy: number }[] };
     claims: { id: string; status: string; amountShannons: string; participant: string; handle: string; paidAt: string | null; receipt: string | null; failureReason: string | null }[];
   }[];
 };
@@ -48,8 +49,18 @@ export default function SponsorDashboard() {
             <Text style={styles.moneyLine}>Reserved for claims <Text style={styles.moneyValue}>{ckb(c.reservedShannons)}</Text></Text>
             <Text style={styles.moneyLine}>Paid out <Text style={styles.moneyValue}>{ckb(c.paidShannons)}</Text></Text>
             <Text style={styles.moneyLine}>Remaining <Text style={styles.moneyValue}>{ckb(c.remainingShannons)}</Text></Text>
-            <Text style={styles.small}>{ckb(c.rewardPerUser)} per finisher · {c.rewardsLeft} of {c.rewardSlots} rewards left</Text>
+            <Text style={styles.small}>{ckb(c.rewardPerUser)} per finisher{c.allocation?.policy === 'reserved-at-join' ? '' : ` · ${c.rewardsLeft} of ${c.rewardSlots} rewards unpaid (older first-valid-claim campaign)`}</Text>
           </View>
+          {c.allocation?.policy === 'reserved-at-join' ? <View style={styles.money}>
+            <Text style={styles.moneyLine}>Guaranteed places <Text style={styles.moneyValue}>{c.allocation.placesReserved} of {c.allocation.placesTotal} taken · {c.allocation.placesAvailable} open</Text></Text>
+            <Text style={styles.moneyLine}>People rewarded so far <Text style={styles.moneyValue}>{c.allocation.rewardedParticipants}</Text></Text>
+            <Text style={styles.moneyLine}>Claimed by participants <Text style={styles.moneyValue}>{ckb(c.allocation.claimedShannons)}</Text></Text>
+            <Text style={styles.moneyLine}>Still reserved for them <Text style={styles.moneyValue}>{ckb(c.allocation.reservedShannons)}</Text></Text>
+            <Text style={styles.moneyLine}>Released unused reservations <Text style={styles.moneyValue}>{ckb(c.allocation.releasedShannons)}</Text></Text>
+            <Text style={styles.moneyLine}>Unreserved, reclaimable after the end <Text style={styles.moneyValue}>{ckb(c.allocation.refundableShannons ?? '0')}</Text></Text>
+            {c.allocation.milestoneCompletion.map(m => <Text key={m.index} style={styles.small}>{m.title} ({m.targetSteps.toLocaleString()} steps): claimed by {m.claimedBy}</Text>)}
+            <Text style={styles.small}>{c.allocation.closedAt ? `Closed ${new Date(c.allocation.closedAt).toLocaleDateString()}` : `Claims open until ${c.allocation.claimDeadline ?? c.endsOn}, then you can close the campaign to release unclaimed reservations.`}</Text>
+          </View> : null}
           <Text style={styles.small}>{c.participants} joined · evidence: {Object.keys(c.evidence).length ? Object.entries(c.evidence).map(([k, v]) => `${v} ${k}`).join(', ') : 'none submitted'}</Text>
           {c.evidence.pending ? <ActionButton label={`Review ${c.evidence.pending} pending evidence`} onPress={() => router.push({ pathname: '/challenges/[id]', params: { id: c.id } })} /> : null}
           {c.claims.map(claim => <View key={claim.id} style={styles.claim}>

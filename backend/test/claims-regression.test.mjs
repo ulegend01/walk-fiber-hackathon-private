@@ -517,3 +517,24 @@ test('EVIDENCE ACCUMULATION: later evidence adds to earlier approved activity, e
   assert.throws(() => rig.service.submitTestnetDemoActivity(w1, rig.sprint.id, { nonce: n1, timezone: 'Africa/Lagos', deviceId: 'pool-' + rig.tag + '-1', records: [rec('acc-new-1', '2026-12-08T13:40:00+01:00', '2026-12-08T13:58:00+01:00', 190)] }), /another account|already submitted|cannot be used again/i);
   assert.equal(ledgerSum(rig), 0n);
 });
+
+test('BUILDER: capacity is derived from the budget when not chosen, for fixed and milestone campaigns, and liability matches the directive example', async () => {
+  const mk = async () => {
+    const database = openDatabase(':memory:');
+    const service = new WalkService({ walletEnabled: true, database, fiber: new Fiber(), attestation: { async verify() { throw new Error('unavailable'); } }, rewardNetwork: 'testnet', networkVerifier: async () => true, now: () => new Date('2026-12-08T12:00:00.000Z') });
+    const s = register(service, `bld${Math.random().toString(36).slice(2, 7)}`); grantTestnetSponsor(database, s.user.email, new Date('2026-12-08T12:00:00.000Z'));
+    return { service, sponsor: service.authenticate(s.token), database };
+  };
+  const { service, sponsor } = await mk();
+  const fixed = await service.createSponsoredChallenge(sponsor, { title: 'Derived fixed', startsOn: '2026-12-08', endsOn: '2026-12-09', targetSteps: 100, rewardPerUser: '30000000', budgetShannons: '100000000' });
+  assert.equal(fixed.max_rewarded, 3, 'floor(1 CKB / 0.3 CKB) guaranteed places');
+  assert.equal(fixed.allocation_mode, 'reserved-at-join');
+  const second = await mk();
+  const ms = [{ targetSteps: 100, rewardShannons: '10000000' }, { targetSteps: 200, rewardShannons: '20000000' }];
+  const cum = await second.service.createSponsoredChallenge(second.sponsor, { title: 'Derived ms', startsOn: '2026-12-08', endsOn: '2026-12-09', cumulative: true, milestones: ms, budgetShannons: '100000000' });
+  assert.deepEqual([cum.max_rewarded, cum.max_per_participant], [3, '30000000'], 'cumulative: 0.3 CKB each, floor(1 / 0.3) = 3 people');
+  const third = await mk();
+  const hi = await third.service.createSponsoredChallenge(third.sponsor, { title: 'Derived hi', startsOn: '2026-12-08', endsOn: '2026-12-09', cumulative: false, milestones: ms, budgetShannons: '100000000' });
+  assert.deepEqual([hi.max_rewarded, hi.max_per_participant], [5, '20000000'], 'highest-only: 0.2 CKB each, 5 people: switching mode changes the requirement');
+  await assert.rejects(() => third.service.createSponsoredChallenge(third.sponsor, { title: 'No fit', startsOn: '2026-12-08', endsOn: '2026-12-09', cumulative: true, milestones: [{ targetSteps: 10, rewardShannons: '200000000' }], budgetShannons: '100000000' }), /does not fund even one|could cost/);
+});

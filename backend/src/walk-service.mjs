@@ -649,6 +649,7 @@ export class WalkService {
       const link = this.activeSocialLink(this.socialDeviceHash(deviceId));
       result.device = !link ? 'unlinked' : link.user_id === user.id ? 'linked-to-you' : 'linked-elsewhere';
       result.firstDate = link && link.user_id === user.id ? link.first_date : undefined;
+      if (link && link.user_id !== user.id) result.linkedHandle = this.db.prepare('SELECT handle FROM users WHERE id=?').get(link.user_id)?.handle;
     }
     return result;
   }
@@ -1250,7 +1251,15 @@ export class WalkService {
     if (!grant || grant.network !== 'testnet') throw forbidden('A host-authorized testnet sponsor grant is required.');
     let milestonePlan = null;
     if (Array.isArray(input.milestones)) {
-      try { milestonePlan = planMilestones({ milestones: input.milestones, cumulative: input.cumulative === true, maxRewardedParticipants: input.maxRewardedParticipants, budget: input.budgetShannons }); } catch (error) { throw bad(error.message); }
+      try {
+        let people = input.maxRewardedParticipants;
+        if (people === undefined || people === null || people === '') { // not chosen: derive the effective capacity from what the budget funds
+          const one = planMilestones({ milestones: input.milestones, cumulative: input.cumulative === true, maxRewardedParticipants: 1 });
+          people = (BigInt(input.budgetShannons) / one.perParticipantMax).toString();
+          if (BigInt(people) < 1n) throw new RangeError('The budget does not fund even one person’s maximum reward.');
+        }
+        milestonePlan = planMilestones({ milestones: input.milestones, cumulative: input.cumulative === true, maxRewardedParticipants: people, budget: input.budgetShannons });
+      } catch (error) { throw bad(error.message); }
       if (!milestonePlan.consistent) throw bad(`These milestones could cost ${milestonePlan.maxLiability} shannons if ${milestonePlan.maxRewardedParticipants} people finish them, but the budget is only ${milestonePlan.budget}.`);
       const biggest = milestonePlan.milestones.reduce((m, r) => (r.reward > m ? r.reward : m), 0n);
       input = { ...input, rewardPerUser: biggest.toString(), targetSteps: milestonePlan.milestones[0].target };
@@ -1271,7 +1280,8 @@ export class WalkService {
     }
     // Every new campaign guarantees its reward places: capacity is explicit, or derived from what the budget funds, and shown before confirmation.
     const perParticipantMax = milestonePlan ? milestonePlan.perParticipantMax : reward;
-    if (maxRewarded === null && !milestonePlan) maxRewarded = Number(budget / reward);
+    if (milestonePlan) maxRewarded = Number(milestonePlan.maxRewardedParticipants);
+    else if (maxRewarded === null) maxRewarded = Number(budget / reward);
     if (maxRewarded < 1) throw bad('The budget must fund at least one reward.');
     let claimDeadline = null;
     if (input.claimDeadline) {

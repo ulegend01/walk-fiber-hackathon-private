@@ -3,7 +3,7 @@ import { addDays, dateKey } from '../domain';
 import type { DayTotal } from '../domain';
 import { getInstallId } from './install';
 
-export type SharingState = { enabled: boolean; device: 'unlinked' | 'linked-to-you' | 'linked-elsewhere'; firstDate?: string };
+export type SharingState = { enabled: boolean; device: 'unlinked' | 'linked-to-you' | 'linked-elsewhere'; firstDate?: string; linkedHandle?: string };
 
 /** Which account this phone's step history feeds is decided by the server, per app install. */
 export async function getSharing(): Promise<SharingState> {
