@@ -64,3 +64,9 @@ Sequence after approval: raise cap, create sprint, fund (you confirm the exact i
 | Wallet claim | `clm_7394dbde…` paid 17:58:46Z, internal credit (no Fiber hash, by design) | ledger: escrow 0, [ACCOUNT IDENTIFIER REDACTED] available 2 CKB, external:fiber -2 CKB |
 
 Internal credits are custodial ledger entries and are never presented as blockchain settlement.
+
+## Withdrawal execution record (2026-12-09)
+Owner confirmed in chat. Executed through `WalkWallet.requestWithdrawal` (not by hand): 1 CKB from [ACCOUNT IDENTIFIER REDACTED]'s Walk Wallet to a fresh Node A invoice
+(payment hash `0x1b1f3e17…3d37484a`, expiry 22:01 UTC, testnet). Node B payment `Success`, fee 0; Node A invoice `Paid`; withdrawal row `paid` at 20:10:08Z
+(first read `uncertain`, settled by the lookup-only worker within seconds); ledger: available 1 CKB, withdrawing 0, external:fiber -1 CKB, escrow 0, one `withdrawal_paid` txn.
+Channels: A 396/3, B 3/396 CKB. Node A is our own controlled demo node: this proves genuine external Fiber settlement, not an independent third-party receiver.
