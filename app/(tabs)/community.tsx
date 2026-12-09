@@ -27,7 +27,7 @@ const PERIODS: { key: Period; label: string }[] = [{ key: 'today', label: 'Today
 export default function SocialRoute() {
   const activity = useActivity();
   const [period, setPeriod] = useState<Period>('week');
-  const [account, setAccount] = useState<SharedUser | null>(null);
+  const [account, setAccount] = useState<SharedUser | null | undefined>(undefined);
   const [overview, setOverview] = useState<Overview | null>(null);
   const [discover, setDiscover] = useState<Discoverable[]>([]);
   const [local, setLocal] = useState<LocalCommunity[]>([]);
@@ -68,7 +68,7 @@ export default function SocialRoute() {
         </View>
       </View>
 
-      {!account ? <StatePanel title="Sign in to walk together" body="Communities, shared step totals and rankings need a Walk account. Your steps stay on this phone until you choose to share them." action={<Link href="/auth" style={styles.link}>Create account or sign in</Link>} /> : <>
+      {account === undefined ? <StatePanel title="Loading your communities" body="Checking your account…" /> : !account ? <StatePanel title="Sign in to walk together" body="Communities, shared step totals and rankings need a Walk account. Your steps stay on this phone until you choose to share them." action={<Link href="/auth" style={styles.link}>Create account or sign in</Link>} /> : <>
         <SharingPanel activity={activity} onChange={() => void load(period)} />
 
         <View accessibilityRole="tablist" style={styles.segment}>{PERIODS.map(item => <Pressable key={item.key} accessibilityRole="tab" accessibilityState={{ selected: period === item.key }} onPress={() => setPeriod(item.key)} style={[styles.segItem, period === item.key && styles.segActive]}><Text style={[styles.segText, period === item.key && styles.segTextActive]}>{item.label}</Text></Pressable>)}</View>
@@ -103,7 +103,7 @@ export default function SocialRoute() {
         <StatePanel title="Friends are not built yet" body="Adding friends and seeing their activity is planned. Until then, walk together through communities." />
       </>}
 
-      {!account && local.length ? <><SectionTitle>On this phone</SectionTitle>{local.map(item => <View key={item.id} style={styles.card}><Text style={styles.cardName}>{item.name}</Text><Text style={styles.cardSub}>{item.memberCount} member{item.memberCount === 1 ? '' : 's'} · local only</Text></View>)}</> : null}
+      {account === null && local.length ? <><SectionTitle>On this phone</SectionTitle>{local.map(item => <View key={item.id} style={styles.card}><Text style={styles.cardName}>{item.name}</Text><Text style={styles.cardSub}>{item.memberCount} member{item.memberCount === 1 ? '' : 's'} · local only</Text></View>)}</> : null}
     </ScrollView>
   </SafeAreaView>;
 }
