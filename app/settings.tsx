@@ -3,6 +3,7 @@ import { useEffect, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
+import { apiRequest, getApiToken, saveApiToken } from '../src/api/client';
 import { ActionButton, StatePanel } from '../src/components/ui';
 import { getProfile, saveProfile } from '../src/data/database';
 import { getOrCreateLocalSubjectId } from '../src/data/session';
@@ -11,6 +12,20 @@ import { colors } from '../src/theme';
 
 export default function SettingsRoute() {
   const [profile, setProfile] = useState<UserProfile | null>(null); const [goal, setGoal] = useState('8000'); const [busy, setBusy] = useState(false); const [error, setError] = useState(''); const [saved, setSaved] = useState(false);
+  const [currentPassword, setCurrentPassword] = useState(''); const [newPassword, setNewPassword] = useState(''); const [pwBusy, setPwBusy] = useState(false); const [pwMessage, setPwMessage] = useState(''); const [pwError, setPwError] = useState(''); const [signedIn, setSignedIn] = useState(false);
+  useEffect(() => { void getApiToken().then(token => setSignedIn(Boolean(token))); }, []);
+  async function changePassword() {
+    setPwError(''); setPwMessage('');
+    if (newPassword.length < 10 || newPassword.length > 128) { setPwError('Choose a new password of 10 to 128 characters.'); return; }
+    try {
+      setPwBusy(true);
+      const result = await apiRequest<{ token: string }>('/v1/account/password', { method: 'POST', body: JSON.stringify({ currentPassword, newPassword }) });
+      await saveApiToken(result.token);
+      setCurrentPassword(''); setNewPassword('');
+      setPwMessage('Password changed. Every other device and browser has been signed out.');
+    } catch (caught) { setPwError(caught instanceof Error ? caught.message : 'Could not change your password.'); }
+    finally { setPwBusy(false); }
+  }
   useEffect(() => { void getOrCreateLocalSubjectId().then(getProfile).then(value => { setProfile(value); if (value) setGoal(String(value.dailyStepGoal)); }); }, []);
   async function updateGoal() {
     if (!profile) return;
@@ -26,6 +41,7 @@ export default function SettingsRoute() {
     <View style={styles.panel}><Text style={styles.panelTitle}>Daily step goal</Text><Text style={styles.body}>A personal target for your Today screen. Changing it does not change reward requirements.</Text><View style={styles.goalRow}><TextInput accessibilityLabel="Daily step goal" keyboardType="number-pad" maxLength={6} onChangeText={value => { setGoal(value.replace(/\D/g, '')); setSaved(false); }} style={styles.input} value={goal}/><Text style={styles.steps}>steps</Text></View>{error ? <Text accessibilityRole="alert" style={styles.error}>{error}</Text> : saved ? <Text style={styles.success}>Goal saved.</Text> : null}<ActionButton busy={busy} disabled={!profile || goal === String(profile.dailyStepGoal)} label="Save goal" onPress={updateGoal}/></View>
     <View style={styles.panel}><Text style={styles.panelTitle}>Health Connect</Text><Text style={styles.body}>Walk reads step totals only, after you allow access. Your activity stays on this phone unless you choose to share verified progress with a challenge.</Text><Text style={styles.actionHint}>Connect from Today, or manage access in Android Settings → Health Connect → App permissions.</Text></View>
     <View style={styles.panel}><Text style={styles.panelTitle}>Your account</Text><Text style={styles.body}>A shared account is optional. Your local profile and free challenges continue to work without sign-in.</Text><Link href="/onboarding" style={styles.link}>Edit your name and handle</Link><Link href="/auth" style={styles.link}>Sign in or create an account</Link></View>
+    {signedIn ? <View style={styles.panel}><Text style={styles.panelTitle}>Change password</Text><Text style={styles.body}>Changing your password signs out every other device and browser. Never type your password into a link or share it with anyone.</Text><TextInput accessibilityLabel="Current password" autoCapitalize="none" autoComplete="current-password" onChangeText={setCurrentPassword} placeholder="Current password" secureTextEntry style={styles.input} value={currentPassword}/><TextInput accessibilityLabel="New password" autoCapitalize="none" autoComplete="new-password" onChangeText={setNewPassword} placeholder="New password (10+ characters)" secureTextEntry style={styles.input} value={newPassword}/>{pwError ? <Text accessibilityRole="alert" style={styles.error}>{pwError}</Text> : pwMessage ? <Text style={styles.success}>{pwMessage}</Text> : null}<ActionButton busy={pwBusy} disabled={!currentPassword || !newPassword} label="Change password" onPress={changePassword}/></View> : null}
     <StatePanel title="Wallets are optional" body="You never need a wallet for daily goals, activity history, communities, or free challenges. Walk asks for a payout invoice only when a funded reward is ready." />
   </ScrollView></SafeAreaView>;
 }

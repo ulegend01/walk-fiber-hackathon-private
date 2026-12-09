@@ -18,6 +18,7 @@ export class WalkService {
     this.networkVerifiedAt = 0;
     this.now = now;
     this.payoutWorkerRunning = false;
+    this.loginFailures = new Map();
   }
 
   register(input) {
@@ -40,10 +41,50 @@ export class WalkService {
 
   login(input) {
     const email = String(input.email ?? '').trim().toLowerCase();
+    this.assertLoginAllowed(email);
     const user = this.db.prepare('SELECT * FROM users WHERE email = ?').get(email);
     if (!user || !verifyPassword(String(input.password ?? ''), user.password_hash)) {
+      this.recordLoginFailure(email);
       throw unauthorized('Email or password is incorrect.');
     }
+    this.loginFailures.delete(email);
+    return this.createSession(user.id);
+  }
+
+  // In-memory throttle: 8 failures per email per 10 minutes. Responses never reveal whether the email exists.
+  assertLoginAllowed(email) {
+    const entry = this.loginFailures.get(email);
+    if (entry && entry.count >= 8 && entry.resetAt > this.now().getTime()) {
+      const error = new Error('Too many sign-in attempts. Try again in a few minutes.');
+      error.status = 429;
+      throw error;
+    }
+  }
+
+  recordLoginFailure(email) {
+    const now = this.now().getTime();
+    const entry = this.loginFailures.get(email);
+    if (!entry || entry.resetAt <= now) this.loginFailures.set(email, { count: 1, resetAt: now + 10 * 60_000 });
+    else entry.count += 1;
+    if (this.loginFailures.size > 5000) this.loginFailures.clear();
+  }
+
+  /** Verifies the current password, sets the new one, and revokes EVERY existing session (a fresh one is returned). */
+  changePassword(user, input) {
+    const row = this.db.prepare('SELECT * FROM users WHERE id = ?').get(user.id);
+    this.assertLoginAllowed(row.email);
+    if (!verifyPassword(String(input.currentPassword ?? ''), row.password_hash)) {
+      this.recordLoginFailure(row.email);
+      throw unauthorized('Current password is incorrect.');
+    }
+    const next = String(input.newPassword ?? '');
+    if (next === String(input.currentPassword)) throw bad('Choose a password you have not used before.');
+    const hash = hashPassword(next);
+    transaction(this.db, () => {
+      this.db.prepare('UPDATE users SET password_hash=? WHERE id=?').run(hash, user.id);
+      this.db.prepare('DELETE FROM sessions WHERE user_id=?').run(user.id);
+      this.audit(user.id, 'account.password_changed', 'user', user.id, { sessionsRevoked: true });
+    });
     return this.createSession(user.id);
   }
 

@@ -9,6 +9,8 @@ export function createHttpServer({ service, allowedOrigins = [], publicHtml = ''
       applyCors(request, response, allowedOrigins);
       if (requireHttps && request.headers['x-forwarded-proto'] !== 'https' && url.pathname !== '/health') return send(response, 426, { error: 'HTTPS is required.' });
       if (request.method === 'OPTIONS') return send(response, 204, null);
+      // Credentials and payment secrets must never travel in a URL (they end up in histories and logs).
+      if (SENSITIVE_QUERY_KEY.test(decodeQueryKeys(url))) return send(response, 400, { error: 'Sensitive values are never accepted in a URL.' });
       if (request.method === 'GET' && url.pathname === '/' && publicHtml) return sendHtml(response, publicHtml);
       if (request.method === 'GET' && ['/app.js', '/assets/walk-web.js'].includes(url.pathname) && publicScript) return sendScript(response, publicScript);
       if (['GET', 'HEAD'].includes(request.method) && url.pathname === '/download/android') {
@@ -28,6 +30,7 @@ export function createHttpServer({ service, allowedOrigins = [], publicHtml = ''
       const body = ['POST', 'PUT', 'PATCH'].includes(request.method) ? await readJson(request) : {};
       if (request.method === 'POST' && url.pathname === '/v1/auth/register') return send(response, 201, service.register(body));
       if (request.method === 'POST' && url.pathname === '/v1/auth/login') return send(response, 200, service.login(body));
+      if (request.method === 'POST' && url.pathname === '/v1/account/password') return send(response, 200, service.changePassword(service.authenticate(bearer(request)), body));
 
       const user = service.authenticate(bearer(request));
       if (request.method === 'GET' && url.pathname === '/v1/me') return send(response, 200, { user });
@@ -137,4 +140,9 @@ function sendScript(response, value) {
   response.setHeader('content-security-policy', "default-src 'none'; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'");
   response.setHeader('cache-control', 'no-cache');
   response.end(value);
+}
+
+const SENSITIVE_QUERY_KEY = /pass(word|wd)?|secret|token|api[_-]?key|authorization|preimage|invoice|seed|mnemonic|private/i;
+function decodeQueryKeys(url) {
+  return [...url.searchParams.keys()].join('\n');
 }

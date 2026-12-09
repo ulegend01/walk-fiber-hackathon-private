@@ -73,6 +73,19 @@ $('#auth-form').addEventListener('submit', async event => {
   } finally { setBusy(button, false, registerMode ? 'Create account' : 'Sign in'); }
 });
 
+$('#change-password-toggle').addEventListener('click', () => { const form = $('#password-form'); form.hidden = !form.hidden; setMessage($('#password-message'), ''); });
+$('#password-form').addEventListener('submit', async event => {
+  event.preventDefault();
+  const form = event.currentTarget;
+  const fields = Object.fromEntries(new FormData(form));
+  try {
+    const result = await api('/v1/account/password', { method: 'POST', body: JSON.stringify(fields) });
+    sessionStorage.setItem(TOKEN_KEY, result.token);
+    form.reset();
+    setMessage($('#password-message'), 'Password changed. Every other device and browser was signed out.', true);
+  } catch (error) { setMessage($('#password-message'), error.message); }
+});
+
 $('#sign-out').addEventListener('click', () => {
   sessionStorage.removeItem(TOKEN_KEY);
   state.user = null;

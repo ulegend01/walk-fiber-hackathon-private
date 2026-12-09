@@ -129,3 +129,16 @@ test('public page forbids native form submission so a failed script load cannot 
   assert.match(response.headers.get('content-security-policy'), /form-action 'none'/);
   assert.match(publicHtml.match(/<form[^>]*id="auth-form"[^>]*>/)[0], /method="post"/);
 });
+
+test('credentials and payment secrets are rejected when sent in a URL', async t => {
+  const server = createHttpServer({ service: { authenticate() { return { id: 'u' }; } }, publicHtml: '<html></html>', publicScript: '//' });
+  await new Promise(done => server.listen(0, '127.0.0.1', done));
+  t.after(() => server.close());
+  const base = `http://127.0.0.1:${server.address().port}`;
+  for (const query of ['?password=abc', '?email=a%40b.c&Password=abc', '?token=zzz', '?payoutInvoice=fibt1', '?x=1&api_key=k']) {
+    const response = await fetch(`${base}/${query}`);
+    assert.equal(response.status, 400, query);
+    assert.doesNotMatch(await response.text(), /abc|zzz|fibt1/);
+  }
+  assert.equal((await fetch(`${base}/health?v=2`)).status, 200);
+});

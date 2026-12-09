@@ -301,3 +301,35 @@ test('payout worker does not call the network verifier when no claim is pending'
   assert.equal(verifications, 0);
   database.close();
 });
+
+test('password change revokes every session, rejects the old password and is audited', () => {
+  const db = openDatabase(':memory:');
+  const service = new WalkService({ database: db, fiber: new MockFiber(), attestation: new MockAttestation() });
+  const first = register(service, 'pwuser');
+  const second = service.login({ email: 'pwuser@walk.test', password: 'a-secure-password' });
+  const user = service.authenticate(first.token);
+
+  assert.throws(() => service.changePassword(user, { currentPassword: 'wrong-password-1', newPassword: 'brand-new-password' }), /Current password is incorrect/);
+  assert.throws(() => service.changePassword(user, { currentPassword: 'a-secure-password', newPassword: 'a-secure-password' }), /not used before/);
+  assert.throws(() => service.changePassword(user, { currentPassword: 'a-secure-password', newPassword: 'short' }), /between 10 and 128/);
+
+  const fresh = service.changePassword(user, { currentPassword: 'a-secure-password', newPassword: 'brand-new-password' });
+  assert.throws(() => service.authenticate(first.token), /invalid or expired/);
+  assert.throws(() => service.authenticate(second.token), /invalid or expired/);
+  assert.equal(service.authenticate(fresh.token).handle, 'pwuser_walk');
+  assert.throws(() => service.login({ email: 'pwuser@walk.test', password: 'a-secure-password' }), /incorrect/);
+  assert.ok(service.login({ email: 'pwuser@walk.test', password: 'brand-new-password' }).token);
+  const audit = db.prepare("SELECT detail_json FROM audit_events WHERE action='account.password_changed'").all();
+  assert.equal(audit.length, 1);
+  assert.doesNotMatch(audit[0].detail_json, /brand-new|a-secure/);
+});
+
+test('repeated failed sign-ins are throttled per email without revealing whether it exists', () => {
+  const db = openDatabase(':memory:');
+  const service = new WalkService({ database: db, fiber: new MockFiber(), attestation: new MockAttestation() });
+  register(service, 'throttle');
+  for (let i = 0; i < 8; i += 1) assert.throws(() => service.login({ email: 'throttle@walk.test', password: 'wrong-password-1' }), /incorrect/);
+  assert.throws(() => service.login({ email: 'throttle@walk.test', password: 'a-secure-password' }), error => error.status === 429);
+  for (let i = 0; i < 8; i += 1) assert.throws(() => service.login({ email: 'nobody@walk.test', password: 'wrong-password-1' }), /incorrect/);
+  assert.throws(() => service.login({ email: 'nobody@walk.test', password: 'x' }), error => error.status === 429);
+});
