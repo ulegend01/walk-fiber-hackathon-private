@@ -1653,7 +1653,8 @@ function positiveAmount(value, name) {
 }
 function normalizeDemoPolicy(value) {
   if (!value || value.mode !== 'human-review-v1') return null;
-  const collect = (items, name, maximum) => {
+  const collect = (raw, name, maximum) => {
+    const items = raw instanceof Set ? [...raw] : raw;
     if (!Array.isArray(items) || items.length < 1 || items.length > maximum
       || items.some(item => typeof item !== 'string' || item.length > 100)) {
       throw new Error(`Testnet human-review policy ${name} allowlist is invalid.`);
@@ -1664,7 +1665,7 @@ function normalizeDemoPolicy(value) {
   };
   const policy = {
     mode: value.mode,
-    challengeIds: collect(value.challengeIds, 'challenge', 1),
+    challengeIds: collect(value.challengeIds, 'challenge', 5),
     participantIds: collect(value.participantIds, 'participant', 5),
     reviewerIds: collect(value.reviewerIds, 'reviewer', 2),
   };

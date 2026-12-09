@@ -1,5 +1,6 @@
 import { Link } from 'expo-router';
 import { emitDataChanged, useRefreshOn } from '../../src/data/refresh';
+import { useWalletEnabled } from '../../src/data/walletAccess';
 import { ChevronRight, Settings2, Trophy, WalletCards } from 'lucide-react-native';
 import { useCallback, useState } from 'react';
 import { Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
@@ -33,6 +34,7 @@ export default function ProfileRoute() {
     } catch (caught) { setSyncError(caught instanceof Error ? caught.message : 'Could not refresh your account.'); }
     finally { setLoading(false); }
   }, []);
+  const walletEnabled = useWalletEnabled();
   useRefreshOn(refresh, { topics: ['wallet', 'friends'] });
   async function signOut() { await clearApiToken(); setSharedUser(null); emitDataChanged('account'); }
   const fmtDate = (key: string) => new Date(`${key}T12:00:00`).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' });
@@ -62,7 +64,7 @@ export default function ProfileRoute() {
         {!item.earned ? <View style={styles.miniTrack}><View style={[styles.miniFill, { width: `${Math.round(item.progress * 100)}%` as `${number}%` }]} /></View> : null}</View>
       <Text style={styles.earnedMark}>{item.earned ? '✓' : Math.round(item.progress * 100) + '%'}</Text></View>)}</View>
 
-    <SectionTitle>Rewards</SectionTitle><Link href="/claims" asChild><Pressable accessibilityRole="button" style={styles.rowLink}><View style={styles.rowIcon}><WalletCards color={colors.forest} size={17}/></View><View style={styles.rowCopy}><Text style={styles.rowTitle}>Reward history</Text><Text style={styles.rowBody}>Claims and confirmed payment receipts</Text></View><ChevronRight color={colors.muted} size={18}/></Pressable></Link><Link href="/wallet" asChild><Pressable accessibilityRole="button" style={styles.rowLink}><View style={styles.rowIcon}><WalletCards color={colors.forest} size={17}/></View><View style={styles.rowCopy}><Text style={styles.rowTitle}>Walk Wallet (testnet)</Text><Text style={styles.rowBody}>Balance, deposits, withdrawals and history</Text></View><ChevronRight color={colors.muted} size={18}/></Pressable></Link>
+    <SectionTitle>Rewards</SectionTitle><Link href="/claims" asChild><Pressable accessibilityRole="button" style={styles.rowLink}><View style={styles.rowIcon}><WalletCards color={colors.forest} size={17}/></View><View style={styles.rowCopy}><Text style={styles.rowTitle}>Reward history</Text><Text style={styles.rowBody}>Claims and confirmed payment receipts</Text></View><ChevronRight color={colors.muted} size={18}/></Pressable></Link>{walletEnabled ? <Link href="/wallet" asChild><Pressable accessibilityRole="button" style={styles.rowLink}><View style={styles.rowIcon}><WalletCards color={colors.forest} size={17}/></View><View style={styles.rowCopy}><Text style={styles.rowTitle}>Walk Wallet (testnet)</Text><Text style={styles.rowBody}>Balance, deposits, withdrawals and history</Text></View><ChevronRight color={colors.muted} size={18}/></Pressable></Link> : null}
 
     <SectionTitle>Account</SectionTitle>
     {sharedUser ? <View style={styles.accountPanel}><Text style={styles.accountTitle}>Signed in as @{sharedUser.handle}</Text><Text style={styles.accountBody}>Your communities and shared challenge progress sync with your Walk account.</Text><Pressable accessibilityRole="button" onPress={signOut} style={styles.signOut}><Text style={styles.signOutText}>Sign out</Text></Pressable></View> : <View style={styles.accountPanel}><Text style={styles.accountTitle}>Private by default</Text><Text style={styles.accountBody}>Goals, activity history and free challenges work without an account. Sign in only when you want shared communities or reward claims.</Text><Link href="/auth" style={styles.signIn}>Create account or sign in</Link></View>}
