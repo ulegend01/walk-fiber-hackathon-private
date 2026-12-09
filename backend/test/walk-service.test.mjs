@@ -261,7 +261,7 @@ test('isolated testnet human review rejects weak evidence and cannot unlock prod
   assert.equal(service.rewardEligibility(participant, challenge.id).eligible, false);
   assert.throws(() => service.reviewTestnetDemoActivity(participant, first.id, { decision: 'approve', reviewedOnDevice: true }), /host-authorized sponsor/i);
   assert.throws(() => service.reviewTestnetDemoActivity(sponsor, first.id, { decision: 'approve', reviewedOnDevice: false }), /reviewed.*on their device/i);
-  service.reviewTestnetDemoActivity(sponsor, first.id, { decision: 'reject', reviewedOnDevice: true });
+  service.reviewTestnetDemoActivity(sponsor, first.id, { decision: 'reject', reviewedOnDevice: true, note: 'Does not match the phone history.' });
   assert.equal(service.listTestnetDemoActivityReviews(sponsor, challenge.id)[0].status, 'rejected');
   // Below-target evidence is refused before anything is stored.
   nonce = service.issueTestnetDemoActivityNonce(participant, challenge.id).nonce;
@@ -485,5 +485,41 @@ test('community overview: combined totals, contribution, rank, ties, corrections
   // outside communities never appear
   const outsider = service.authenticate(register(service, 'ov_out').token);
   assert.deepEqual(service.socialOverview(outsider, '2026-12-03', '2026-12-09').communities, []);
+  database.close();
+});
+
+test('evidence review: assessment shows rules, flags and limits; hard checks cannot be overridden; actions are audited', async () => {
+  const { service, sponsor, participants, submit, database, challenge } = await demoSetup(2);
+  const ev = submit(participants[0], [
+    walkRecord({ recordId: 'a1', startTime: '2026-12-08T08:00:00+01:00', endTime: '2026-12-08T08:50:00+01:00', count: 6000 }),   // 120/min: not flagged
+    walkRecord({ recordId: 'a2', startTime: '2026-12-08T09:00:00+01:00', endTime: '2026-12-08T09:25:00+01:00', count: 5000 }),  // 200/min: flagged
+  ], { deviceId: 'review-phone-1' });
+  const view = service.assessTestnetDemoEvidence(sponsor, ev.id);
+  assert.equal(view.totalSteps, 11000); assert.equal(view.participant.handle, 'adv_walker0_walk');
+  assert.equal(view.intervals.length, 2); assert.equal(view.sources[0].steps, 11000); assert.equal(view.daily[0].steps, 11000);
+  assert.ok(view.hardChecks.every(check => check.pass), JSON.stringify(view.hardChecks.filter(c => !c.pass)));
+  assert.equal(view.automated.result, 'policy-checks-passed'); assert.match(view.automated.productionVerification, /fails closed/);
+  assert.ok(view.flags.some(flag => flag.id === 'high-rate'), 'unusually fast interval is flagged for review');
+  assert.ok(view.limitations.some(text => /cannot prove/i.test(text)));
+  assert.throws(() => service.assessTestnetDemoEvidence(participants[0], ev.id), /host-authorized sponsor/i, 'participants cannot open the reviewer view');
+
+  // actions that do not decide, with notes and an audit trail
+  assert.throws(() => service.recordTestnetDemoReviewAction(sponsor, ev.id, { action: 'hold', note: '' }), /note/i);
+  service.recordTestnetDemoReviewAction(sponsor, ev.id, { action: 'request_evidence', note: 'Please share the watch export too.' });
+  assert.equal(service.assessTestnetDemoEvidence(sponsor, ev.id).human.status, 'more-evidence-requested');
+  assert.equal(service.assessTestnetDemoEvidence(sponsor, ev.id).human.events.length, 1);
+
+  // flagged items must be acknowledged; the reviewer's decision is separate from the automated result
+  assert.throws(() => service.reviewTestnetDemoActivity(sponsor, ev.id, { decision: 'approve', reviewedOnDevice: true }), /flagged items/i);
+  assert.throws(() => service.reviewTestnetDemoActivity(sponsor, ev.id, { decision: 'reject', reviewedOnDevice: true }), /why you are rejecting/i);
+
+  // a hard-rule failure cannot be overridden: break the device binding and the approval is refused
+  database.prepare('DELETE FROM testnet_demo_device_bindings WHERE challenge_id=? AND user_id=?').run(challenge.id, participants[0].id);
+  assert.equal(service.assessTestnetDemoEvidence(sponsor, ev.id).canApprove, false);
+  assert.throws(() => service.reviewTestnetDemoActivity(sponsor, ev.id, { decision: 'approve', reviewedOnDevice: true, acknowledgedFlags: true, note: 'ok' }), /cannot be approved/i);
+  database.prepare('INSERT INTO testnet_demo_device_bindings (challenge_id,device_hash,user_id,bound_at) SELECT challenge_id,\'restored\',user_id,created_at FROM testnet_demo_activity_evidence WHERE id=?').run(ev.id);
+  service.reviewTestnetDemoActivity(sponsor, ev.id, { decision: 'approve', reviewedOnDevice: true, acknowledgedFlags: true, note: 'Checked against the phone.' });
+  const done = service.assessTestnetDemoEvidence(sponsor, ev.id);
+  assert.equal(done.human.status, 'approved'); assert.deepEqual(done.human.events.map(e => e.action), ['request_evidence', 'approve']);
   database.close();
 });

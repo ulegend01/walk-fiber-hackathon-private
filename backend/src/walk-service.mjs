@@ -382,8 +382,13 @@ export class WalkService {
     const decision = input.decision;
     if (!['approve', 'reject'].includes(decision)) throw bad('Choose approve or reject.');
     if (input.reviewedOnDevice !== true) throw bad('Confirm that you reviewed the activity against the participant’s Health Connect history on their device.');
-    if (decision === 'approve' && Number(row.total_steps) < Number(challenge.target_steps)) {
-      throw bad('The reviewed activity does not meet the challenge requirement.');
+    const note = String(input.note ?? '').trim();
+    if (decision === 'reject' && note.length < 3) throw bad('Say why you are rejecting this evidence.');
+    if (decision === 'approve') {
+      // Hard rules cannot be overridden by a reviewer.
+      const assessment = this.assessTestnetDemoEvidence(user, evidenceId);
+      if (!assessment.canApprove) throw bad(`Policy checks failed (${assessment.automated.failed.join(', ')}), so this cannot be approved.`);
+      if (assessment.flags.some(flag => flag.severity === 'review') && input.acknowledgedFlags !== true) throw bad('Review the flagged items and confirm you have done so before approving.');
     }
     if (decision === 'approve' && this.db.prepare('SELECT 1 FROM reward_claims WHERE challenge_id=? AND user_id=?').get(row.challenge_id, row.user_id)) {
       throw conflict('This participant already has a reward claim for the challenge.');
@@ -397,9 +402,104 @@ export class WalkService {
         this.db.prepare('DELETE FROM testnet_demo_activity_record_hashes WHERE evidence_id=?').run(evidenceId);
         this.db.prepare('DELETE FROM testnet_demo_record_registry WHERE evidence_id=?').run(evidenceId);
       }
+      this.db.prepare('INSERT INTO testnet_demo_review_events (id,evidence_id,reviewer_id,action,note,created_at) VALUES (?,?,?,?,?,?)').run(id('rev'), evidenceId, user.id, decision, note, this.iso());
       this.audit(user.id, `testnet_demo.activity_${decision === 'approve' ? 'approved' : 'rejected'}`, 'challenge', row.challenge_id, { evidenceHash: row.evidence_hash, participantId: row.user_id });
     });
     return this.demoEvidence(evidenceId);
+  }
+
+  /**
+   * Everything a reviewer needs to judge testnet evidence, computed from what was stored at submission.
+   * "hardChecks" are rules the reviewer cannot override; "flags" are unusual patterns to look at, never accusations.
+   * Passing every check means the policy was satisfied, not that someone physically walked.
+   */
+  assessTestnetDemoEvidence(user, evidenceId) {
+    const row = this.db.prepare('SELECT * FROM testnet_demo_activity_evidence WHERE id=?').get(evidenceId);
+    if (!row) throw notFound('Activity review not found.');
+    const challenge = this.assertDemoReviewer(user, row.challenge_id, row.user_id);
+    const participant = this.db.prepare('SELECT display_name,handle FROM users WHERE id=?').get(row.user_id);
+    const joinedAt = this.db.prepare('SELECT joined_at FROM challenge_participations WHERE challenge_id=? AND user_id=?').get(row.challenge_id, row.user_id)?.joined_at ?? null;
+    const summary = JSON.parse(row.summary_json);
+    const intervals = this.db.prepare('SELECT id_hash,start_ms,end_ms,steps FROM testnet_demo_record_registry WHERE evidence_id=? ORDER BY start_ms').all(evidenceId)
+      .map(r => {
+        const minutes = (Number(r.end_ms) - Number(r.start_ms)) / 60000;
+        return { recordRef: String(r.id_hash).slice(0, 10), startMs: Number(r.start_ms), endMs: Number(r.end_ms), minutes: Math.round(minutes * 10) / 10, steps: Number(r.steps), stepsPerMinute: Math.round((Number(r.steps) / Math.max(minutes, 1 / 60)) * 10) / 10 };
+      });
+    const joinedMs = joinedAt ? Date.parse(joinedAt) : null;
+    const others = this.db.prepare('SELECT start_ms,end_ms,steps FROM testnet_demo_record_registry WHERE challenge_id=? AND user_id<>?').all(row.challenge_id, row.user_id);
+    const nearDuplicateSteps = intervals.reduce((sum, r) => sum + (others.some(o => nearDuplicate({ startMs: r.startMs, endMs: r.endMs, count: r.steps }, o)) ? r.steps : 0), 0);
+    const reusedRecords = this.db.prepare('SELECT COUNT(*) c FROM testnet_demo_activity_record_hashes h WHERE h.evidence_id<>? AND h.record_hash IN (SELECT id_hash FROM testnet_demo_record_registry WHERE evidence_id=?)').get(evidenceId, evidenceId).c;
+    const binding = this.db.prepare('SELECT user_id,bound_at FROM testnet_demo_device_bindings WHERE challenge_id=? AND user_id=?').get(row.challenge_id, row.user_id);
+    const bindingElsewhere = binding ? this.db.prepare('SELECT COUNT(*) c FROM testnet_demo_device_bindings b WHERE b.challenge_id=? AND b.user_id<>? AND b.device_hash=(SELECT device_hash FROM testnet_demo_device_bindings WHERE challenge_id=? AND user_id=?)').get(row.challenge_id, row.user_id, row.challenge_id, row.user_id).c : 0;
+    const origins = [...new Set(summary.map(day => day.dataOrigin))];
+    const claim = this.db.prepare('SELECT status FROM reward_claims WHERE challenge_id=? AND user_id=?').get(row.challenge_id, row.user_id);
+    const hasIntervals = intervals.length > 0;
+    const hardChecks = [
+      { id: 'target', label: 'Meets the step target', pass: Number(row.total_steps) >= Number(challenge.target_steps), detail: `${row.total_steps} reviewable steps against a target of ${challenge.target_steps}.` },
+      { id: 'after-join', label: 'All activity started after joining', pass: hasIntervals && joinedMs !== null ? intervals.every(r => r.startMs >= joinedMs) : joinedMs !== null, detail: joinedAt ? `Joined ${joinedAt}.` : 'Join time unavailable.' },
+      { id: 'window', label: 'Inside the challenge dates', pass: summary.every(day => day.localDate >= challenge.starts_on && day.localDate <= challenge.ends_on), detail: `Challenge runs ${challenge.starts_on} to ${challenge.ends_on}.` },
+      { id: 'source', label: 'Allowed recording sources only', pass: summary.every(day => ['actively-recorded', 'automatically-recorded'].includes(day.recordingMethod) && day.dataOrigin !== 'com.walklab.healthconnect'), detail: 'Manual, unknown and Walk-generated records are refused at submission.' },
+      { id: 'not-reused', label: 'No record reused from another submission', pass: Number(reusedRecords) === 0, detail: `${reusedRecords} reused record identifiers.` },
+      { id: 'no-near-duplicate', label: 'Not a copy of another account’s activity', pass: Number(row.total_steps) === 0 || nearDuplicateSteps / Number(row.total_steps) < 0.3, detail: `${nearDuplicateSteps} steps match other accounts’ intervals (limit 30%).` },
+      { id: 'device', label: 'App install bound to this account only', pass: Boolean(binding) && Number(bindingElsewhere) === 0, detail: binding ? `Bound ${binding.bound_at}; other accounts on the same install: ${bindingElsewhere}.` : 'No binding recorded.' },
+      { id: 'no-claim', label: 'No reward claim already made', pass: !claim, detail: claim ? `Existing claim: ${claim.status}.` : 'No claim yet.' },
+    ];
+    const flags = [];
+    for (const r of intervals) {
+      if (r.stepsPerMinute > 160) flags.push({ id: 'high-rate', severity: 'review', detail: `${r.steps} steps in ${r.minutes} min (${r.stepsPerMinute}/min) starting ${new Date(r.startMs).toISOString()} is faster than a sustained brisk run (submissions above 240/min are refused outright).` });
+      if (r.minutes > 360) flags.push({ id: 'long-interval', severity: 'note', detail: `One record spans ${Math.round(r.minutes / 60 * 10) / 10} hours.` });
+    }
+    const overlaps = [];
+    for (let i = 0; i < intervals.length; i++) for (let j = i + 1; j < intervals.length; j++) {
+      const a = intervals[i], b = intervals[j];
+      const overlap = Math.min(a.endMs, b.endMs) - Math.max(a.startMs, b.startMs);
+      if (overlap > 0 && overlap / Math.min(a.endMs - a.startMs, b.endMs - b.startMs) > 0.5) overlaps.push([a.recordRef, b.recordRef]);
+    }
+    if (overlaps.length) flags.push({ id: 'overlap', severity: 'review', detail: `${overlaps.length} pairs of records overlap by more than half. Overlapping sources can be counted twice in this total.` });
+    if (intervals.length >= 5 && new Set(intervals.map(r => r.steps)).size === 1) flags.push({ id: 'uniform', severity: 'review', detail: 'Every record has exactly the same step count.' });
+    if (intervals.length >= 5 && intervals.every(r => r.steps % 100 === 0)) flags.push({ id: 'round-numbers', severity: 'note', detail: 'Every record is a round multiple of 100 steps.' });
+    if (joinedMs !== null) {
+      const hoursSinceJoin = Math.max((Date.parse(row.created_at) - joinedMs) / 3600_000, 0.01);
+      if (Number(row.total_steps) / hoursSinceJoin > 3000) flags.push({ id: 'fast-after-join', severity: 'review', detail: `${row.total_steps} steps within ${Math.round(hoursSinceJoin * 10) / 10} h of joining (${Math.round(Number(row.total_steps) / hoursSinceJoin)}/h on average).` });
+    }
+    if (origins.length > 1) flags.push({ id: 'multiple-sources', severity: 'note', detail: `${origins.length} different recording sources.` });
+    const events = this.db.prepare('SELECT e.action,e.note,e.created_at,u.handle reviewer FROM testnet_demo_review_events e JOIN users u ON u.id=e.reviewer_id WHERE e.evidence_id=? ORDER BY e.created_at').all(evidenceId);
+    const failed = hardChecks.filter(check => !check.pass);
+    return {
+      id: row.id, status: row.status, submittedAt: row.created_at, reviewedAt: row.reviewed_at,
+      participant: { displayName: participant.display_name, handle: participant.handle },
+      challenge: { id: challenge.id, title: challenge.title, targetSteps: Number(challenge.target_steps), startsOn: challenge.starts_on, endsOn: challenge.ends_on, joinedAt },
+      totalSteps: Number(row.total_steps), evidenceHash: row.evidence_hash,
+      sources: origins.map(origin => ({ dataOrigin: origin, steps: summary.filter(day => day.dataOrigin === origin).reduce((t, d) => t + d.steps, 0), records: summary.filter(day => day.dataOrigin === origin).reduce((t, d) => t + d.recordCount, 0) })),
+      daily: summary, intervals: hasIntervals ? intervals : null,
+      excluded: 'Records that are manual, Walk-generated, before joining, outside the dates or in the future cause the whole submission to be refused, so no partially excluded activity is stored. Anything the phone filtered out before sending is not visible here.',
+      hardChecks, flags,
+      automated: { result: failed.length ? 'policy-checks-failed' : 'policy-checks-passed', failed: failed.map(check => check.id), productionVerification: 'not-available (production attestation is disabled and fails closed)' },
+      human: { status: row.status === 'pending' ? (events.at(-1)?.action === 'hold' ? 'on-hold' : events.at(-1)?.action === 'request_evidence' ? 'more-evidence-requested' : 'not-yet-reviewed') : row.status, events },
+      canApprove: row.status === 'pending' && failed.length === 0,
+      limitations: [
+        'Health Connect records are written by apps on the participant’s phone; Walk cannot prove the steps came from walking.',
+        'A modified or emulated phone could produce records that look genuine. Device binding limits one install to one account per challenge; it does not detect a fake device.',
+        'Reinstalling Walk or clearing its data creates a new install identity.',
+        'Duplicate checks only compare against evidence already submitted to Walk.',
+        'This is testnet human review with test funds. It is not production verification and not proof of physical movement.',
+      ],
+    };
+  }
+
+  /** Reviewer actions that do not decide the outcome: hold, ask for more evidence, or add a note. Recorded in an audit trail. */
+  recordTestnetDemoReviewAction(user, evidenceId, input) {
+    const row = this.db.prepare('SELECT * FROM testnet_demo_activity_evidence WHERE id=?').get(evidenceId);
+    if (!row) throw notFound('Activity review not found.');
+    this.assertDemoReviewer(user, row.challenge_id, row.user_id);
+    if (row.status !== 'pending') throw conflict('This activity evidence has already been decided.');
+    const action = input.action;
+    if (!['hold', 'request_evidence', 'note'].includes(action)) throw bad('Choose hold, request evidence or note.');
+    const note = String(input.note ?? '').trim();
+    if (note.length < 3 || note.length > 500) throw bad('Add a note of 3–500 characters.');
+    this.db.prepare('INSERT INTO testnet_demo_review_events (id,evidence_id,reviewer_id,action,note,created_at) VALUES (?,?,?,?,?,?)').run(id('rev'), evidenceId, user.id, action, note, this.iso());
+    this.audit(user.id, `testnet_demo.review_${action}`, 'challenge', row.challenge_id, { evidenceHash: row.evidence_hash });
+    return { recorded: true };
   }
 
   assertDemoChallenge(challengeId) {

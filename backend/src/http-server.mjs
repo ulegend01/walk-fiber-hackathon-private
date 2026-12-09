@@ -48,6 +48,10 @@ export function createHttpServer({ service, allowedOrigins = [], publicHtml = ''
       if (request.method === 'POST' && demoMatch) return send(response, 201, service.submitTestnetDemoActivity(user, demoMatch[1], body));
       demoMatch = url.pathname.match(/^\/v1\/testnet-demo\/challenges\/([^/]+)\/reviews$/);
       if (request.method === 'GET' && demoMatch) return send(response, 200, { reviews: service.listTestnetDemoActivityReviews(user, demoMatch[1]) });
+      demoMatch = url.pathname.match(/^\/v1\/testnet-demo\/reviews\/([^/]+)\/assessment$/);
+      if (request.method === 'GET' && demoMatch) return send(response, 200, service.assessTestnetDemoEvidence(user, demoMatch[1]));
+      demoMatch = url.pathname.match(/^\/v1\/testnet-demo\/reviews\/([^/]+)\/action$/);
+      if (request.method === 'POST' && demoMatch) return send(response, 200, service.recordTestnetDemoReviewAction(user, demoMatch[1], body));
       demoMatch = url.pathname.match(/^\/v1\/testnet-demo\/reviews\/([^/]+)$/);
       if (request.method === 'POST' && demoMatch) return send(response, 200, service.reviewTestnetDemoActivity(user, demoMatch[1], body));
       if (request.method === 'GET' && url.pathname === '/v1/challenges') return send(response, 200, { challenges: service.listChallenges(user) });

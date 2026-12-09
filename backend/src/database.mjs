@@ -252,6 +252,16 @@ export function openDatabase(path) {
       FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
     );
     CREATE INDEX IF NOT EXISTS idx_social_steps_date ON social_daily_steps(local_date);
+    CREATE TABLE IF NOT EXISTS testnet_demo_review_events (
+      id TEXT PRIMARY KEY,
+      evidence_id TEXT NOT NULL,
+      reviewer_id TEXT NOT NULL,
+      action TEXT NOT NULL CHECK (action IN ('hold','request_evidence','note','approve','reject')),
+      note TEXT NOT NULL DEFAULT '',
+      created_at TEXT NOT NULL,
+      FOREIGN KEY (evidence_id) REFERENCES testnet_demo_activity_evidence(id) ON DELETE CASCADE,
+      FOREIGN KEY (reviewer_id) REFERENCES users(id) ON DELETE RESTRICT
+    );
     CREATE TABLE IF NOT EXISTS community_goals (
       community_id TEXT PRIMARY KEY,
       weekly_steps INTEGER NOT NULL CHECK (weekly_steps BETWEEN 1000 AND 10000000),
