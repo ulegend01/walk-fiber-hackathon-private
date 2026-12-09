@@ -270,3 +270,8 @@ This log records verified engineering work and decisions for the CKB Fiber Produ
 ## 2026-12-09 (night): wallet hardening and dev10
 - Allowlist (`wallet_access`, operator-only), ledger invariants, solvency gate, crash-recovery tests, QR display/scan (round-trip tested), campaign funding view, wallet screens, scoped Reward Sprint cap raise function (not yet run), return-of-original-reward proposal (not executed), HC record-id to dates map.
 - Backend deployed with WALK_WALLET on; [ACCOUNT IDENTIFIER REDACTED] and [ACCOUNT IDENTIFIER REDACTED] allowlisted; dev10 APK installed on the phone (sha256 aa591a4c…bc5). 43 backend tests pass.
+
+## 2026-12-09 evening: dev12 built (not yet installed)
+- `artifacts/Walk-1.4.0-dev12-arm64-claims-refresh.apk`, 53,844,171 bytes, SHA-256 `92dfb0db0ced3e19200c506fca725ee63e20487435b2d9a733e9b01211225abf` (git-ignored).
+- Includes: direct Claim to Walk Wallet, shared refresh strategy, deposit dismissal, evidence exclusion reporting, funding screen redesign, wallet entry points shown only to authorised accounts.
+- Install pending: phone was not connected over USB (`adb devices` empty).
