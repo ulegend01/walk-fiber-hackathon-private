@@ -15,7 +15,7 @@ class MockFiber {
   async createFundingInvoice({ amountShannons }) {
     return { invoice_address: 'funding-invoice', invoice: { currency: 'Fibt', amount: `0x${BigInt(amountShannons).toString(16)}`, data: { payment_hash: fundingHash } } };
   }
-  async getInvoice() { return { status: 'Paid' }; }
+  async getInvoice(hash) { if (hash === payoutHash) { const error = new Error('Fiber RPC get_invoice: invoice not found'); error.rpc = true; throw error; } return { status: 'Paid' }; }
   async parseInvoice(invoice) {
     if (invoice !== 'reward-invoice') throw new Error('unknown invoice');
     return { invoice: { currency: 'Fibt', amount: '0x5f5e100', data: { payment_hash: payoutHash } } };

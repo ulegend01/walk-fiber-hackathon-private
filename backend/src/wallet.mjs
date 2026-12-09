@@ -245,6 +245,7 @@ export class WalkWallet {
     if (amount > MAX_WITHDRAWAL) problems.push('Withdrawals are limited to 100 CKB while the wallet is a testnet service.');
     if (expiresAt && expiresAt <= this.iso()) problems.push('This invoice has expired. Ask for a new one.');
     if (used) problems.push('This invoice was already used for a withdrawal.');
+    if (await this.service.isOwnNodeInvoice(hash)) problems.push('This invoice was created by Walk itself (for example a deposit request), so it cannot receive a withdrawal. Create an invoice in your own wallet.');
     if (amount > available) problems.push('Your available balance is lower than this invoice.');
     return { amountShannons: amount.toString(), network: 'CKB testnet (Fiber, currency Fibt)', destination: invoice.data?.attrs?.find(a => a.payee_public_key)?.payee_public_key ?? null, expiresAt, description: invoice.data?.attrs?.find(a => a.description)?.description ?? null,
       feeShannons: '0', feeNote: 'Walk pays the routing fee. It is not taken from your balance.', availableShannons: available.toString(), balanceAfterShannons: (available - amount).toString(), canWithdraw: problems.length === 0, problems };
@@ -261,6 +262,7 @@ export class WalkWallet {
     if (amount > MAX_WITHDRAWAL) throw bad('Withdrawals are limited to 100 CKB while the wallet is a custodial testnet service.');
     const hash = invoice.data?.payment_hash;
     if (!/^0x[0-9a-fA-F]{64}$/.test(String(hash))) throw bad('The invoice has no valid payment hash.');
+    if (await this.service.isOwnNodeInvoice(hash)) throw bad('That invoice was created by Walk itself, so Walk cannot pay it. Create an invoice in your own wallet.');
     const timestamp = invoice.data?.timestamp ? Number(fromHex(invoice.data.timestamp)) : 0;
     const expiryAttr = (invoice.data?.attrs ?? []).find(a => a.expiry_time);
     const expiry = expiryAttr ? Number(fromHex(expiryAttr.expiry_time)) : 3600;

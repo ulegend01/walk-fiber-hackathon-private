@@ -1440,6 +1440,14 @@ export class WalkService {
     return challenge;
   }
 
+  /** True when this payment hash belongs to an invoice minted by Walk itself (a wallet deposit request, a campaign funding invoice)
+   *  or to Walk's own Fiber node. Walk's node cannot pay itself, and such an invoice is never a destination the user controls. */
+  async isOwnNodeInvoice(paymentHash) {
+    const known = this.db.prepare('SELECT 1 FROM wallet_deposits WHERE payment_hash=? UNION SELECT 1 FROM sponsored_challenges WHERE funding_payment_hash=?').get(paymentHash, paymentHash);
+    if (known) return true;
+    try { await this.fiber.getInvoice(paymentHash); return true; } catch { return false; }
+  }
+
   /** A claim whose Fiber payment definitively failed has moved no money; it is archived in the audit log so the reward can be claimed again.
    *  Must run inside the caller's transaction. */
   supersedeFailedClaim(userId, challengeId) {
@@ -1457,6 +1465,7 @@ export class WalkService {
     if (parsed.invoice?.currency !== 'Fibt') throw bad('Payout invoice must use CKB testnet.');
     if (invoiceAmount !== challenge.reward_per_user) throw bad('Payout invoice amount does not match the reward.');
     if (!/^0x[0-9a-fA-F]{64}$/.test(String(payoutHash))) throw bad('Payout invoice has no valid payment hash.');
+    if (await this.isOwnNodeInvoice(payoutHash)) throw bad('That invoice was created by Walk itself (for example a Walk Wallet deposit request), so Walk cannot pay it. Use Claim to Walk Wallet, or paste an invoice from your own external wallet.');
     const claimId = id('clm');
     transaction(this.db, () => {
       this.supersedeFailedClaim(user.id, challengeId);

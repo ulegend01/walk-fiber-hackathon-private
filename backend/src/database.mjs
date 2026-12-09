@@ -459,14 +459,23 @@ export function openDatabase(path) {
   return database;
 }
 
+const transactionDepth = new WeakMap();
+
+/** Runs work atomically. Re-entrant: a nested call becomes a savepoint, so a failure inside it rolls back only its own writes
+ *  and an outer transaction can safely call code that also uses transaction(). Work must be synchronous. */
 export function transaction(database, work) {
-  database.exec('BEGIN IMMEDIATE');
+  const depth = transactionDepth.get(database) ?? 0;
+  const savepoint = `walk_sp_${depth}`;
+  database.exec(depth === 0 ? 'BEGIN IMMEDIATE' : `SAVEPOINT ${savepoint}`);
+  transactionDepth.set(database, depth + 1);
   try {
     const result = work();
-    database.exec('COMMIT');
+    transactionDepth.set(database, depth);
+    database.exec(depth === 0 ? 'COMMIT' : `RELEASE ${savepoint}`);
     return result;
   } catch (error) {
-    database.exec('ROLLBACK');
+    transactionDepth.set(database, depth);
+    database.exec(depth === 0 ? 'ROLLBACK' : `ROLLBACK TO ${savepoint}; RELEASE ${savepoint}`);
     throw error;
   }
 }
