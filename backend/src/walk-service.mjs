@@ -541,6 +541,45 @@ export class WalkService {
   }
 
   /** Ranks community members who chose to share. Members who did not are only counted, never named. */
+  /** One card per community the caller belongs to. Only opted-in members' self-reported totals are summed; nothing is invented. */
+  socialOverview(user, from, to) {
+    const end = isValidDay(to ?? '') ? to : this.now().toISOString().slice(0, 10);
+    const start = isValidDay(from ?? '') ? from : new Date(new Date(`${end}T12:00:00Z`).getTime() - 6 * 86400_000).toISOString().slice(0, 10);
+    if (start > end || (new Date(`${end}T12:00:00Z`) - new Date(`${start}T12:00:00Z`)) / 86400_000 > 31) throw bad('Choose a range of at most 31 days.');
+    const mine = this.db.prepare('SELECT enabled FROM social_sharing WHERE user_id=?').get(user.id);
+    const communities = this.listCommunities(user).map(community => {
+      const rows = this.db.prepare(`SELECT m.user_id,COALESCE(SUM(s.steps),0) steps,
+          COALESCE(SUM(CASE WHEN s.local_date=? THEN s.steps ELSE 0 END),0) today
+        FROM community_memberships m JOIN social_sharing g ON g.user_id=m.user_id AND g.enabled=1
+        LEFT JOIN social_daily_steps s ON s.user_id=m.user_id AND s.local_date BETWEEN ? AND ?
+        WHERE m.community_id=? GROUP BY m.user_id ORDER BY steps DESC`).all(end, start, end, community.id);
+      const me = rows.find(row => row.user_id === user.id);
+      const rank = me ? 1 + rows.filter(row => Number(row.steps) > Number(me.steps)).length : null;
+      const goal = this.db.prepare('SELECT weekly_steps FROM community_goals WHERE community_id=?').get(community.id);
+      const challenges = this.db.prepare(`SELECT id,title,target_steps,starts_on,ends_on,
+          (SELECT COUNT(*) FROM challenge_participations p WHERE p.challenge_id=c.id) participant_count
+        FROM sponsored_challenges c WHERE c.community_id=? AND c.status='active' AND c.starts_on<=? AND c.ends_on>=? ORDER BY c.ends_on`).all(community.id, end, end);
+      return {
+        id: community.id, name: community.name, role: community.role, member_count: Number(community.member_count),
+        sharing_count: rows.length, total_steps: rows.reduce((sum, row) => sum + Number(row.steps), 0), today_steps: rows.reduce((sum, row) => sum + Number(row.today), 0),
+        my_steps: me ? Number(me.steps) : null, my_rank: rank, goal_steps: goal ? Number(goal.weekly_steps) : null,
+        active_challenges: challenges.map(c => ({ ...c, target_steps: Number(c.target_steps), participant_count: Number(c.participant_count) })),
+      };
+    });
+    return { from: start, to: end, sharing: Boolean(mine?.enabled), communities };
+  }
+
+  setCommunityGoal(user, communityId, input) {
+    const member = this.membership(communityId, user.id);
+    if (!member || !['owner', 'moderator'].includes(member.role)) throw forbidden('Only a community owner or moderator can set its goal.');
+    if (input.weeklySteps === null) { this.db.prepare('DELETE FROM community_goals WHERE community_id=?').run(communityId); return { goal: null }; }
+    const steps = Number(input.weeklySteps);
+    if (!Number.isInteger(steps) || steps < 1000 || steps > 10_000_000) throw bad('A weekly goal must be a whole number from 1,000 to 10,000,000 steps.');
+    this.db.prepare(`INSERT INTO community_goals (community_id,weekly_steps,set_by,updated_at) VALUES (?,?,?,?)
+      ON CONFLICT(community_id) DO UPDATE SET weekly_steps=excluded.weekly_steps,set_by=excluded.set_by,updated_at=excluded.updated_at`).run(communityId, steps, user.id, this.iso());
+    return { goal: { weeklySteps: steps } };
+  }
+
   socialLeaderboard(user, communityId, from, to) {
     if (!this.membership(communityId, user.id)) throw forbidden('Community membership is required.');
     const end = isValidDay(to ?? '') ? to : this.now().toISOString().slice(0, 10);

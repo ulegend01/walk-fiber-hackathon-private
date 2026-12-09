@@ -264,3 +264,17 @@ export function testAttemptStatus(template: TestChallengeTemplate, startedAtMs: 
   const state: TestAttemptState = done ? 'completed' : nowMs >= endsAtMs ? 'expired' : 'active';
   return { state, endsAtMs, fraction: Math.min(steps / template.target, 1), remainingMs: Math.max(0, endsAtMs - nowMs) };
 }
+
+// ---------- which account may receive this phone's shared step history ----------
+
+export type SharingAccess = 'bind' | 'ok' | 'blocked';
+
+/**
+ * This phone's Health Connect history belongs to ONE Walk account for social sharing: the first account
+ * that explicitly turns sharing on. Another account signed in on the same phone is blocked until the owner
+ * of the phone deliberately re-links it, so one person's steps are never uploaded to several accounts by accident.
+ */
+export function sharingAccess(boundUserId: string | null, currentUserId: string): SharingAccess {
+  if (!boundUserId) return 'bind';
+  return boundUserId === currentUserId ? 'ok' : 'blocked';
+}

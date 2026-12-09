@@ -252,6 +252,13 @@ export function openDatabase(path) {
       FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
     );
     CREATE INDEX IF NOT EXISTS idx_social_steps_date ON social_daily_steps(local_date);
+    CREATE TABLE IF NOT EXISTS community_goals (
+      community_id TEXT PRIMARY KEY,
+      weekly_steps INTEGER NOT NULL CHECK (weekly_steps BETWEEN 1000 AND 10000000),
+      set_by TEXT NOT NULL,
+      updated_at TEXT NOT NULL,
+      FOREIGN KEY (community_id) REFERENCES communities(id) ON DELETE CASCADE
+    );
   `);
   const communityColumns = database.prepare('PRAGMA table_info(communities)').all().map(column => column.name);
   if (!communityColumns.includes('visibility')) {

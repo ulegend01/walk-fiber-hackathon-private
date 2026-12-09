@@ -266,3 +266,12 @@ console.log('Walk domain tests: 25 assertions passed');
   assert.ok(d.TEST_CHALLENGES.every(x => x.id.startsWith('test-')));
   console.log('Test-challenge assertions passed');
 }
+
+// Sharing account binding
+{
+  const d = domain;
+  assert.equal(d.sharingAccess(null, 'u1'), 'bind', 'first account to opt in claims the phone history');
+  assert.equal(d.sharingAccess('u1', 'u1'), 'ok');
+  assert.equal(d.sharingAccess('u1', 'u2'), 'blocked', 'a different account on the same phone cannot upload it');
+  console.log('Sharing-binding assertions passed');
+}

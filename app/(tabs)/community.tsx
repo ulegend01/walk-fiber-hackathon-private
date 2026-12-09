@@ -1,71 +1,124 @@
 import { Link, useFocusEffect } from 'expo-router';
-import { Compass, Plus, UsersRound } from 'lucide-react-native';
+import { Compass, Plus, Ticket } from 'lucide-react-native';
 import { useCallback, useState } from 'react';
 import { Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { apiRequest, getSharedUser, type SharedUser } from '../../src/api/client';
-import { Avatar, PageHeader, SectionTitle, StatePanel } from '../../src/components/ui';
+import { formatSteps } from '../../src/components/charts';
+import { SharingPanel } from '../../src/components/social';
+import { Avatar, SectionTitle, StatePanel, StatusPill } from '../../src/components/ui';
 import { getProfile, listUserCommunities, type LocalCommunity } from '../../src/data/database';
 import { getOrCreateLocalSubjectId } from '../../src/data/session';
-import { SharingPanel } from '../../src/components/social';
 import { useActivity } from '../../src/data/useActivity';
+import { dateKey, monthStart, weekStart } from '../../src/domain';
 import { colors } from '../../src/theme';
 
-type Community = { id: string; name: string; description: string; visibility?: string; role?: string; member_count: number; joined?: number };
-export default function CommunityRoute() {
+type Card = {
+  id: string; name: string; role: string; member_count: number; sharing_count: number; total_steps: number; today_steps: number;
+  my_steps: number | null; my_rank: number | null; goal_steps: number | null;
+  active_challenges: { id: string; title: string; target_steps: number; ends_on: string; participant_count: number }[];
+};
+type Overview = { from: string; to: string; sharing: boolean; communities: Card[] };
+type Discoverable = { id: string; name: string; description: string; member_count: number; joined?: number };
+type Period = 'today' | 'week' | 'month';
+const PERIODS: { key: Period; label: string }[] = [{ key: 'today', label: 'Today' }, { key: 'week', label: 'This week' }, { key: 'month', label: 'This month' }];
+
+export default function SocialRoute() {
   const activity = useActivity();
-  const [local, setLocal] = useState<LocalCommunity[]>([]);
-  const [memberships, setMemberships] = useState<Community[]>([]);
-  const [discover, setDiscover] = useState<Community[]>([]);
+  const [period, setPeriod] = useState<Period>('week');
   const [account, setAccount] = useState<SharedUser | null>(null);
+  const [overview, setOverview] = useState<Overview | null>(null);
+  const [discover, setDiscover] = useState<Discoverable[]>([]);
+  const [local, setLocal] = useState<LocalCommunity[]>([]);
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(true);
 
-  const refresh = useCallback(async () => {
+  const load = useCallback(async (which: Period) => {
     setLoading(true); setError('');
     try {
-      const subject = await getOrCreateLocalSubjectId(); const profile = await getProfile(subject);
+      const profile = await getProfile(await getOrCreateLocalSubjectId());
       setLocal(profile ? await listUserCommunities(profile.id) : []);
       const user = await getSharedUser(); setAccount(user);
       if (user) {
-        const [joined, publicGroups] = await Promise.all([
-          apiRequest<{ communities: Community[] }>('/v1/communities'),
-          apiRequest<{ communities: Community[] }>('/v1/community-discovery'),
+        const today = dateKey(new Date());
+        const from = which === 'today' ? today : which === 'week' ? weekStart(today) : monthStart(today);
+        const [mine, open] = await Promise.all([
+          apiRequest<Overview>(`/v1/social/overview?from=${from}&to=${today}`),
+          apiRequest<{ communities: Discoverable[] }>('/v1/community-discovery'),
         ]);
-        setMemberships(joined.communities); setDiscover(publicGroups.communities.filter(group => !group.joined));
-      } else { setMemberships([]); setDiscover([]); }
+        setOverview(mine); setDiscover(open.communities.filter(group => !group.joined));
+      } else { setOverview(null); setDiscover([]); }
     } catch (caught) { setError(caught instanceof Error ? caught.message : 'Communities could not be refreshed.'); }
     finally { setLoading(false); }
   }, []);
-  useFocusEffect(useCallback(() => { void refresh(); }, [refresh]));
+  useFocusEffect(useCallback(() => { void load(period); }, [load, period]));
 
-  const cards = account ? memberships : local;
+  const cards = overview?.communities ?? [];
+  const combined = cards.reduce((sum, card) => sum + card.total_steps, 0);
+  const periodLabel = PERIODS.find(item => item.key === period)!.label.toLowerCase();
+
   return <SafeAreaView edges={['top']} style={styles.screen}>
-    <ScrollView contentContainerStyle={styles.content} refreshControl={<RefreshControl refreshing={loading} onRefresh={() => void refresh()} tintColor={colors.forest} colors={[colors.forest]} />}>
-      <PageHeader eyebrow="WALK WITH YOUR PEOPLE" title="Community" intro="Find a steady walking rhythm with people who keep you moving." />
-      <View style={styles.actions}>
-        <Link href="/community/create" asChild><Pressable accessibilityRole="button" style={styles.primaryAction}><View style={styles.actionIcon}><Plus color={colors.forest} size={17}/></View><View style={styles.actionCopy}><Text style={styles.actionTitle}>Create a community</Text><Text style={styles.actionBody}>Start a private circle or open group</Text></View></Pressable></Link>
-        <Link href="/community/join" asChild><Pressable accessibilityRole="button" style={styles.secondaryAction}><Text style={styles.secondaryText}>Join with an invitation</Text></Pressable></Link>
+    <ScrollView contentContainerStyle={styles.content} refreshControl={<RefreshControl refreshing={loading} onRefresh={() => void load(period)} tintColor={colors.forest} colors={[colors.forest]} />}>
+      <View style={styles.head}>
+        <Text style={styles.title}>Social</Text>
+        <View style={styles.headActions}>
+          <Link href="/community/join" asChild><Pressable accessibilityRole="button" accessibilityLabel="Join with an invitation" style={styles.iconButton}><Ticket color={colors.forest} size={19} /></Pressable></Link>
+          <Link href="/community/create" asChild><Pressable accessibilityRole="button" accessibilityLabel="Create a community" style={[styles.iconButton, styles.iconPrimary]}><Plus color="#FFFFFF" size={19} /></Pressable></Link>
+        </View>
       </View>
 
-      {account ? <SharingPanel activity={activity} /> : null}
+      {!account ? <StatePanel title="Sign in to walk together" body="Communities, shared step totals and rankings need a Walk account. Your steps stay on this phone until you choose to share them." action={<Link href="/auth" style={styles.link}>Create account or sign in</Link>} /> : <>
+        <SharingPanel activity={activity} onChange={() => void load(period)} />
 
-      {error ? <StatePanel title="Couldn’t update communities" body={error} /> : null}
-      <SectionTitle>My communities</SectionTitle>
-      {loading && cards.length === 0 ? <StatePanel title="Loading your communities" body="Your memberships will appear here." /> : cards.length === 0 ? <StatePanel title="Your people are one step away" body={account ? 'Join a public group below, or use an invitation from someone you know.' : 'Create a private circle on this phone, or sign in to discover and invite other Walkers.'} /> : cards.map(item => {
-        const community = account ? item as Community : item as unknown as LocalCommunity;
-        const count = 'member_count' in community ? community.member_count : community.memberCount;
-        return <Link key={community.id} href={{ pathname: '/community/[id]', params: { id: community.id } }} asChild><Pressable accessibilityRole="button" style={styles.communityRow}><Avatar name={community.name} size={43}/><View style={styles.communityCopy}><Text style={styles.communityName}>{community.name}</Text><Text style={styles.communityMeta}>{count} {count === 1 ? 'member' : 'members'} · {account ? 'shared' : 'on this phone'}</Text></View><Text style={styles.chevron}>›</Text></Pressable></Link>;
-      })}
+        <View accessibilityRole="tablist" style={styles.segment}>{PERIODS.map(item => <Pressable key={item.key} accessibilityRole="tab" accessibilityState={{ selected: period === item.key }} onPress={() => setPeriod(item.key)} style={[styles.segItem, period === item.key && styles.segActive]}><Text style={[styles.segText, period === item.key && styles.segTextActive]}>{item.label}</Text></Pressable>)}</View>
 
-      {account ? <><SectionTitle aside={<Compass color={colors.moss} size={17}/>}>Discover</SectionTitle>{discover.length ? discover.map(item => <Link key={item.id} href={{ pathname: '/community/[id]', params: { id: item.id } }} asChild><Pressable accessibilityRole="button" style={styles.discoverCard}><View style={styles.discoverTop}><Text style={styles.communityName}>{item.name}</Text><Text style={styles.publicTag}>PUBLIC</Text></View><Text style={styles.description}>{item.description || 'A community for Walk members.'}</Text><Text style={styles.communityMeta}>{item.member_count} {item.member_count === 1 ? 'member' : 'members'}</Text></Pressable></Link>) : <StatePanel title="No open groups nearby yet" body="Public communities will appear here when they are available." />}</> : <View style={styles.privateNote}><UsersRound color={colors.forest} size={20}/><Text style={styles.privateTitle}>Private by default</Text><Text style={styles.privateBody}>Your activity and profile stay on this phone unless you choose a shared account. Wallets are optional.</Text><Link href="/auth" style={styles.signIn}>Sign in for shared communities</Link></View>}
-      <Text style={styles.note}>Community rankings show activity accepted by Walk’s device verification. We never fill the board with sample people.</Text>
+        {cards.length ? <View style={styles.summary}>
+          <Text style={styles.summaryNumber}>{formatSteps(combined)}</Text>
+          <Text style={styles.summaryLabel}>steps from sharing members across your communities {periodLabel}</Text>
+        </View> : null}
+        {error ? <StatePanel title="Couldn’t update" body={error} /> : null}
+
+        <SectionTitle>My communities</SectionTitle>
+        {cards.length === 0 && !loading ? <StatePanel title="No communities yet" body="Create one, join with an invitation, or find an open group below." /> : null}
+        {cards.map(card => {
+          const goalFraction = card.goal_steps ? Math.min(card.total_steps / card.goal_steps, 1) : null;
+          return <Link key={card.id} href={{ pathname: '/community/[id]', params: { id: card.id } }} asChild>
+            <Pressable accessibilityRole="button" style={styles.card}>
+              <View style={styles.cardTop}><Avatar name={card.name} size={42} /><View style={styles.cardCopy}><Text style={styles.cardName}>{card.name}</Text><Text style={styles.cardSub}>{card.member_count} member{card.member_count === 1 ? '' : 's'} · {card.sharing_count} sharing</Text></View>{card.my_rank ? <StatusPill label={`YOU’RE #${card.my_rank}`} tone="success" /> : null}</View>
+              {card.sharing_count === 0 ? <Text style={styles.empty}>Nobody is sharing steps here yet, so there are no totals to show.</Text> : <View style={styles.numbers}>
+                <View><Text style={styles.big}>{formatSteps(card.total_steps)}</Text><Text style={styles.label}>combined steps</Text></View>
+                <View><Text style={styles.big}>{card.my_steps === null ? '—' : formatSteps(card.my_steps)}</Text><Text style={styles.label}>{card.my_steps === null ? 'you’re not sharing' : 'your contribution'}</Text></View>
+              </View>}
+              {goalFraction !== null && period === 'week' ? <><View style={styles.track}><View style={[styles.fill, { width: `${Math.round(goalFraction * 100)}%` }]} /></View><Text style={styles.label}>Community goal: {formatSteps(card.total_steps)} of {formatSteps(card.goal_steps!)} steps this week</Text></> : null}
+              {card.active_challenges.map(challenge => <Text key={challenge.id} style={styles.challengeLine}>Challenge · {challenge.title} · {challenge.participant_count} joined · ends {challenge.ends_on}</Text>)}
+            </Pressable>
+          </Link>;
+        })}
+
+        <SectionTitle aside={<Compass color={colors.moss} size={17} />}>Discover</SectionTitle>
+        {discover.length ? discover.map(item => <Link key={item.id} href={{ pathname: '/community/[id]', params: { id: item.id } }} asChild><Pressable accessibilityRole="button" style={styles.card}><View style={styles.cardTop}><Avatar name={item.name} size={38} /><View style={styles.cardCopy}><Text style={styles.cardName}>{item.name}</Text><Text style={styles.cardSub}>{item.member_count} members · open to join</Text></View></View>{item.description ? <Text style={styles.empty}>{item.description}</Text> : null}</Pressable></Link>) : <StatePanel title="No open groups yet" body="Public communities appear here when they exist." />}
+
+        <SectionTitle>Friends</SectionTitle>
+        <StatePanel title="Friends are not built yet" body="Adding friends and seeing their activity is planned. Until then, walk together through communities." />
+      </>}
+
+      {!account && local.length ? <><SectionTitle>On this phone</SectionTitle>{local.map(item => <View key={item.id} style={styles.card}><Text style={styles.cardName}>{item.name}</Text><Text style={styles.cardSub}>{item.memberCount} member{item.memberCount === 1 ? '' : 's'} · local only</Text></View>)}</> : null}
     </ScrollView>
   </SafeAreaView>;
 }
 
 const styles = StyleSheet.create({
-  screen: { flex: 1, backgroundColor: colors.background }, content: { paddingHorizontal: 22, paddingTop: 14, paddingBottom: 36 }, actions: { gap: 8 }, primaryAction: { alignItems: 'center', backgroundColor: colors.forest, borderRadius: 17, flexDirection: 'row', gap: 12, padding: 15 }, actionIcon: { alignItems: 'center', backgroundColor: colors.lime, borderRadius: 12, height: 35, justifyContent: 'center', width: 35 }, actionCopy: { flex: 1 }, actionTitle: { color: '#FFFFFF', fontSize: 14, fontWeight: '900' }, actionBody: { color: '#D6E0DA', fontSize: 11, marginTop: 3 }, secondaryAction: { alignItems: 'center', backgroundColor: '#FFFEFA', borderColor: colors.border, borderRadius: 15, borderWidth: 1, justifyContent: 'center', minHeight: 47 }, secondaryText: { color: colors.forest, fontSize: 13, fontWeight: '800' },
-  communityRow: { alignItems: 'center', backgroundColor: '#FFFEFA', borderColor: colors.border, borderRadius: 16, borderWidth: 1, flexDirection: 'row', marginBottom: 8, padding: 13 }, communityCopy: { flex: 1, marginLeft: 12 }, communityName: { color: colors.ink, fontSize: 15, fontWeight: '900' }, communityMeta: { color: colors.muted, fontSize: 11, marginTop: 4 }, chevron: { color: colors.moss, fontSize: 27, paddingHorizontal: 4 }, discoverCard: { backgroundColor: '#FFFEFA', borderColor: colors.border, borderRadius: 16, borderWidth: 1, marginBottom: 8, padding: 15 }, discoverTop: { alignItems: 'center', flexDirection: 'row', justifyContent: 'space-between' }, publicTag: { color: colors.moss, fontSize: 9, fontWeight: '900', letterSpacing: 1 }, description: { color: colors.muted, fontSize: 12, lineHeight: 18, marginTop: 6 }, privateNote: { alignItems: 'flex-start', backgroundColor: '#E8F0D6', borderRadius: 17, marginTop: 20, padding: 17 }, privateTitle: { color: colors.forest, fontSize: 15, fontWeight: '900', marginTop: 10 }, privateBody: { color: colors.forestSoft, fontSize: 12, lineHeight: 18, marginTop: 5 }, signIn: { color: colors.forest, fontSize: 12, fontWeight: '900', marginTop: 12 }, note: { color: colors.muted, fontSize: 11, lineHeight: 17, marginTop: 22 },
+  screen: { backgroundColor: colors.background, flex: 1 }, content: { paddingBottom: 36, paddingHorizontal: 20, paddingTop: 12 },
+  head: { alignItems: 'center', flexDirection: 'row', justifyContent: 'space-between' }, title: { color: colors.ink, fontSize: 28, fontWeight: '900', letterSpacing: -1 }, headActions: { flexDirection: 'row', gap: 8 },
+  iconButton: { alignItems: 'center', backgroundColor: '#E8EBE3', borderRadius: 22, height: 44, justifyContent: 'center', width: 44 }, iconPrimary: { backgroundColor: colors.forest },
+  link: { color: colors.forest, fontSize: 13, fontWeight: '900', textDecorationLine: 'underline' },
+  segment: { backgroundColor: '#E8EBE3', borderRadius: 12, flexDirection: 'row', marginTop: 14, padding: 3 }, segItem: { alignItems: 'center', borderRadius: 9, flex: 1, justifyContent: 'center', minHeight: 40 }, segActive: { backgroundColor: '#FFFEFA' },
+  segText: { color: colors.muted, fontSize: 12, fontWeight: '800' }, segTextActive: { color: colors.forest },
+  summary: { backgroundColor: colors.forest, borderRadius: 18, marginTop: 14, padding: 18 }, summaryNumber: { color: '#FFFFFF', fontSize: 34, fontWeight: '900', letterSpacing: -1 }, summaryLabel: { color: colors.lime, fontSize: 12, fontWeight: '700', marginTop: 2 },
+  card: { backgroundColor: '#FFFEFA', borderColor: colors.border, borderRadius: 16, borderWidth: 1, marginBottom: 10, padding: 14 }, cardTop: { alignItems: 'center', flexDirection: 'row', gap: 10 }, cardCopy: { flex: 1 },
+  cardName: { color: colors.ink, fontSize: 16, fontWeight: '900' }, cardSub: { color: colors.muted, fontSize: 12, marginTop: 2 }, empty: { color: colors.muted, fontSize: 12, lineHeight: 17, marginTop: 10 },
+  numbers: { flexDirection: 'row', gap: 28, marginTop: 14 }, big: { color: colors.ink, fontSize: 22, fontWeight: '900' }, label: { color: colors.muted, fontSize: 11, marginTop: 2 },
+  track: { backgroundColor: '#E3E8DD', borderRadius: 4, height: 7, marginTop: 12, overflow: 'hidden' }, fill: { backgroundColor: colors.moss, height: '100%' },
+  challengeLine: { color: colors.forest, fontSize: 12, fontWeight: '800', marginTop: 8 },
 });

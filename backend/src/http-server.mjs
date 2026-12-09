@@ -65,6 +65,9 @@ export function createHttpServer({ service, allowedOrigins = [], publicHtml = ''
       if (request.method === 'GET' && url.pathname === '/v1/social/sharing') return send(response, 200, service.socialSharing(user));
       if (request.method === 'PUT' && url.pathname === '/v1/social/sharing') return send(response, 200, service.setSocialSharing(user, body));
       if (request.method === 'PUT' && url.pathname === '/v1/social/steps') return send(response, 200, service.submitSocialSteps(user, body));
+      if (request.method === 'GET' && url.pathname === '/v1/social/overview') return send(response, 200, service.socialOverview(user, url.searchParams.get('from'), url.searchParams.get('to')));
+      match = url.pathname.match(/^\/v1\/communities\/([^/]+)\/goal$/);
+      if (request.method === 'PUT' && match) return send(response, 200, service.setCommunityGoal(user, match[1], body));
       match = url.pathname.match(/^\/v1\/communities\/([^/]+)\/social-leaderboard$/);
       if (request.method === 'GET' && match) return send(response, 200, service.socialLeaderboard(user, match[1], url.searchParams.get('from'), url.searchParams.get('to')));
       match = url.pathname.match(/^\/v1\/communities\/([^/]+)\/leaderboard$/);

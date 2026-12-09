@@ -442,3 +442,45 @@ test('social step sharing is opt-in, private by default, removable, and never to
   assert.equal(database.prepare('SELECT COUNT(*) c FROM verified_activity').get().c, 0, 'social totals never enter the reward ledger');
   database.close();
 });
+
+test('community overview: combined totals, contribution, rank, ties, corrections, goals, no invented activity', () => {
+  const database = openDatabase(':memory:');
+  const service = new WalkService({ database, fiber: new MockFiber(), attestation: new MockAttestation(), now: () => new Date('2026-12-09T12:00:00.000Z') });
+  const [a, b, c] = ['ov_a', 'ov_b', 'ov_c'].map(name => service.authenticate(register(service, name).token));
+  const community = service.createCommunity(a, { name: 'Overview crew', visibility: 'public' });
+  service.joinPublicCommunity(b, community.id); service.joinPublicCommunity(c, community.id);
+
+  // nobody sharing: real zeros, null rank, nothing invented
+  let card = service.socialOverview(a, '2026-12-03', '2026-12-09').communities[0];
+  assert.deepEqual([card.member_count, card.sharing_count, card.total_steps, card.my_steps, card.my_rank, card.goal_steps], [3, 0, 0, null, null, null]);
+
+  service.setSocialSharing(a, { enabled: true }); service.setSocialSharing(b, { enabled: true });
+  service.submitSocialSteps(a, { days: [{ localDate: '2026-12-08', steps: 6000 }, { localDate: '2026-12-09', steps: 4000 }] });
+  service.submitSocialSteps(b, { days: [{ localDate: '2026-12-09', steps: 10000 }] });
+  card = service.socialOverview(a, '2026-12-03', '2026-12-09').communities[0];
+  assert.deepEqual([card.sharing_count, card.total_steps, card.today_steps, card.my_steps, card.my_rank], [2, 20000, 14000, 10000, 1], 'tie for first place');
+  assert.equal(service.socialOverview(c, '2026-12-03', '2026-12-09').communities[0].my_rank, null, 'a non-sharing member sees no rank and contributes nothing');
+
+  // Health Connect data changed: the corrected value replaces the old one
+  service.submitSocialSteps(a, { days: [{ localDate: '2026-12-09', steps: 1000 }] });
+  card = service.socialOverview(a, '2026-12-03', '2026-12-09').communities[0];
+  assert.deepEqual([card.total_steps, card.my_steps, card.my_rank], [17000, 7000, 2]);
+
+  // account isolation: uploading as another account never changes this one
+  const before = database.prepare('SELECT steps FROM social_daily_steps WHERE user_id=? ORDER BY local_date').all(a.id).map(r => r.steps);
+  service.submitSocialSteps(b, { days: [{ localDate: '2026-12-08', steps: 2 }] });
+  assert.deepEqual(database.prepare('SELECT steps FROM social_daily_steps WHERE user_id=? ORDER BY local_date').all(a.id).map(r => r.steps), before);
+
+  // goals: owner only, validated, clearable
+  assert.throws(() => service.setCommunityGoal(b, community.id, { weeklySteps: 50000 }), /owner or moderator/);
+  assert.throws(() => service.setCommunityGoal(a, community.id, { weeklySteps: 5 }), /1,000 to 10,000,000/);
+  service.setCommunityGoal(a, community.id, { weeklySteps: 50000 });
+  assert.equal(service.socialOverview(b, '2026-12-03', '2026-12-09').communities[0].goal_steps, 50000);
+  service.setCommunityGoal(a, community.id, { weeklySteps: null });
+  assert.equal(service.socialOverview(a, '2026-12-03', '2026-12-09').communities[0].goal_steps, null);
+
+  // outside communities never appear
+  const outsider = service.authenticate(register(service, 'ov_out').token);
+  assert.deepEqual(service.socialOverview(outsider, '2026-12-03', '2026-12-09').communities, []);
+  database.close();
+});
