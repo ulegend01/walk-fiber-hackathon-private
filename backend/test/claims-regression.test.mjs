@@ -278,3 +278,44 @@ test('DEPOSITS: an unused request can be dismissed, stays monitored, and a late 
   assert.equal(rig.database.prepare("SELECT COUNT(*) c FROM wallet_txns WHERE kind='deposit'").get().c, 1);
   assert.throws(() => rig.wallet.dismissDeposit(rig.walker, deposit.id), /Only an unpaid/);
 });
+
+test('RECOVERY: Fiber settles a withdrawal but the database write fails: nothing is re-sent, nothing is lost, the next pass settles it once', async () => {
+  const rig = await claimableSprint('c12');
+  await rig.wallet.claimToWallet(rig.walker, rig.sprint.id);
+  const original = rig.wallet.finishWithdrawal.bind(rig.wallet);
+  let failures = 1;
+  rig.wallet.finishWithdrawal = (...args) => { if (failures-- > 0) throw new Error('SQLITE_BUSY: database is locked'); return original(...args); };
+  rig.fiber.paymentStatus = { payment_hash: payoutHash, status: 'Success', payment_preimage: payoutPreimage, fee: '0x0' };
+  const view = await rig.wallet.requestWithdrawal(rig.walker, { invoice: 'reward-invoice', confirm: true });
+  assert.notEqual(view.status, 'paid', 'not yet recorded');
+  assert.equal(rig.fiber.calls.length, 1, 'exactly one send');
+  assert.equal(rig.wallet.balance(`user:${rig.walker.id}:withdrawing`), 100000000n, 'still reserved, not released');
+  assert.equal(rig.wallet.available(rig.walker.id), 0n);
+  await rig.wallet.processWithdrawals();
+  await rig.wallet.processWithdrawals();
+  const row = rig.database.prepare('SELECT status FROM wallet_withdrawals').get();
+  assert.equal(row.status, 'paid');
+  assert.equal(rig.fiber.calls.length, 1, 'recovery is lookup only, never a second payment');
+  assert.equal(rig.wallet.balance(`user:${rig.walker.id}:withdrawing`), 0n);
+  assert.equal(rig.database.prepare("SELECT COUNT(*) c FROM wallet_txns WHERE kind='withdrawal_paid'").get().c, 1);
+  assert.equal(ledgerSum(rig), 0n);
+});
+
+test('RECOVERY: Fiber settles an external reward payout but recording it fails: the claim stays paying, then settles once with no second send', async () => {
+  const rig = await claimableSprint('c13');
+  const original = rig.wallet.mirrorExternalPayout.bind(rig.wallet);
+  let failures = 1;
+  rig.wallet.mirrorExternalPayout = (...args) => { if (failures-- > 0) throw new Error('SQLITE_FULL: database or disk is full'); return original(...args); };
+  await rig.service.createRewardClaim(rig.walker, rig.sprint.id, { payoutInvoice: 'reward-invoice' });
+  await rig.service.processQueuedClaims().catch(() => {});
+  assert.equal(claimRow(rig).status, 'paying', 'rolled back, still awaiting confirmation');
+  assert.deepEqual([challengeRow(rig).r, challengeRow(rig).p], [REWARD, '0'], 'reservation neither released nor double-charged');
+  rig.fiber.paymentStatus = { payment_hash: payoutHash, status: 'Success', payment_preimage: payoutPreimage, fee: '0x0' };
+  await rig.service.processQueuedClaims();
+  await rig.service.processQueuedClaims();
+  assert.equal(claimRow(rig).status, 'paid');
+  assert.deepEqual([challengeRow(rig).r, challengeRow(rig).p], ['0', REWARD]);
+  assert.equal(rig.fiber.calls.length, 1);
+  assert.equal(escrow(rig), 0n);
+  assert.equal(ledgerSum(rig), 0n);
+});

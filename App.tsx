@@ -6,6 +6,8 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { BarChart, formatSteps } from './src/components/charts';
 import { ActionButton, SectionTitle, StatePanel } from './src/components/ui';
+import { getSharedUser } from './src/api/client';
+import { useRefreshOn } from './src/data/refresh';
 import { listLocalChallenges, type LocalChallenge } from './src/data/database';
 import { useAchievements } from './src/data/useAchievements';
 import { useActivity } from './src/data/useActivity';
@@ -25,6 +27,8 @@ export default function Home() {
   const { items } = useAchievements(activity);
   const [challenges, setChallenges] = useState<LocalChallenge[]>([]);
   const { profile, totals, today, goal, access, syncing, error, refresh } = activity;
+  const [accountName, setAccountName] = useState<string | null>(null);
+  useRefreshOn(async () => { const u = await getSharedUser(); setAccountName(u?.displayName ?? null); }, { topics: ['account'] });
   useEffect(() => { void listLocalChallenges().then(setChallenges); }, [totals.length]);
 
   const todayRow = totals.find(row => row.localDate === today);
@@ -43,7 +47,7 @@ export default function Home() {
 
   return <SafeAreaView edges={['top']} style={styles.screen}>
     <ScrollView contentContainerStyle={styles.content} refreshControl={<RefreshControl refreshing={syncing} onRefresh={() => void refresh()} tintColor={colors.forest} colors={[colors.forest]} />}>
-      <Text style={styles.hello}>{profile ? `Hi, ${profile.displayName.split(' ')[0]}` : 'Walk'}</Text>
+      <Text style={styles.hello}>{(accountName ?? profile?.displayName) ? `Hi, ${(accountName ?? profile?.displayName ?? '').split(' ')[0]}` : 'Walk'}</Text>
       <Text style={styles.date}>{new Date().toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long' })}</Text>
 
       {noAccess ? <View style={{ marginTop: 16 }}><StatePanel title={access === 'unavailable' ? 'Health Connect is not available' : 'Allow step access'} body="Walk reads your steps from Health Connect and keeps them on this phone." action={<ActionButton label="Allow step access" onPress={() => refresh(true)} />} /></View> : null}

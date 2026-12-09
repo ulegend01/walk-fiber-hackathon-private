@@ -42,7 +42,7 @@ export default function ProfileRoute() {
 
   return <SafeAreaView edges={['top']} style={styles.screen}><ScrollView contentContainerStyle={styles.content} refreshControl={<RefreshControl refreshing={loading} onRefresh={() => void refresh()} tintColor={colors.forest} colors={[colors.forest]} />}>
     <Text style={styles.eyebrow}>YOUR WALK</Text>
-    <View style={styles.profileRow}><Avatar name={profile?.displayName ?? 'Walker'} uri={profile?.avatarUri} size={64}/><View style={styles.profileCopy}><Text style={styles.title}>{profile?.displayName ?? 'Your profile'}</Text><Text style={styles.handle}>{profile ? `@${profile.handle}` : 'Set up your profile to get started'}</Text>{profile?.bio ? <Text style={styles.handle}>{profile.bio}</Text> : null}</View></View>
+    <View style={styles.profileRow}><Avatar name={sharedUser?.displayName ?? profile?.displayName ?? 'Walker'} uri={profile?.avatarUri} size={64}/><View style={styles.profileCopy}><Text style={styles.title}>{sharedUser?.displayName ?? profile?.displayName ?? 'Your profile'}</Text><Text style={styles.handle}>{(sharedUser ?? profile) ? `@${sharedUser?.handle ?? profile?.handle}` : 'Set up your profile to get started'}</Text>{profile?.bio ? <Text style={styles.handle}>{profile.bio}</Text> : null}</View></View>
     {syncError ? <Text style={styles.syncError}>{syncError}</Text> : null}
     <View style={styles.goalCard}><View><Text style={styles.goalLabel}>DAILY GOAL</Text><Text style={styles.goalValue}>{profile?.dailyStepGoal.toLocaleString() ?? '—'} steps</Text></View><Link href="/settings" asChild><Pressable accessibilityRole="button" style={styles.editGoal}><Settings2 color={colors.lime} size={17}/><Text style={styles.editText}>Settings</Text></Pressable></Link></View>
 

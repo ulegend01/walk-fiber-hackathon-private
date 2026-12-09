@@ -312,7 +312,12 @@ export class WalkWallet {
     this.sending = true;
     try {
       const rows = this.db.prepare("SELECT * FROM wallet_withdrawals WHERE status IN ('requested','sending','uncertain') ORDER BY created_at LIMIT 10").all();
-      for (const row of rows) await this.processWithdrawal(row);
+      for (const row of rows) {
+        // One failing row (for example a database error right after Fiber settled) must not stall the others. The row keeps its
+        // 'sending'/'uncertain' status and is re-examined, by lookup only, on the next pass.
+        try { await this.processWithdrawal(row); }
+        catch (error) { this.lastProcessingError = { id: row.id, message: String(error?.message ?? error), at: this.iso() }; }
+      }
     } finally { this.sending = false; }
   }
 
