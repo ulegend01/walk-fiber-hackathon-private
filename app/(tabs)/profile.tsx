@@ -6,16 +6,19 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { clearApiToken, getSharedUser, type SharedUser } from '../../src/api/client';
 import { Avatar, SectionTitle, StatePanel } from '../../src/components/ui';
-import { getProfile, getVerifiedActivity } from '../../src/data/database';
+import { getProfile } from '../../src/data/database';
+import { useAchievements } from '../../src/data/useAchievements';
+import { useActivity } from '../../src/data/useActivity';
 import { getOrCreateLocalSubjectId } from '../../src/data/session';
-import type { UserProfile } from '../../src/domain';
+import { personalRecords, type UserProfile } from '../../src/domain';
 import { colors } from '../../src/theme';
 
-type Stats = { total: number; best: number; goalDays: number; days: number };
 export default function ProfileRoute() {
   const [profile, setProfile] = useState<UserProfile | null>(null);
   const [sharedUser, setSharedUser] = useState<SharedUser | null>(null);
-  const [stats, setStats] = useState<Stats>({ total: 0, best: 0, goalDays: 0, days: 0 });
+  const activity = useActivity();
+  const { items: achievementItems } = useAchievements(activity);
+  const records = personalRecords(activity.totals, activity.goal);
   const [loading, setLoading] = useState(false);
   const [syncError, setSyncError] = useState('');
   const refresh = useCallback(async () => {
@@ -25,24 +28,14 @@ export default function ProfileRoute() {
       const subject = await getOrCreateLocalSubjectId();
       const localProfile = await getProfile(subject);
       setProfile(localProfile);
-      if (localProfile) {
-        const now = new Date(); const from = new Date(now); from.setDate(from.getDate() - 364);
-        const key = (date: Date) => `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
-        const rows = await getVerifiedActivity(localProfile.id, key(from), key(now));
-        const total = rows.reduce((sum, row) => sum + row.steps, 0);
-        setStats({ total, best: rows.reduce((max, row) => Math.max(max, row.steps), 0), goalDays: rows.filter(row => row.steps >= localProfile.dailyStepGoal).length, days: rows.filter(row => row.steps > 0).length });
-      }
       const user = await getSharedUser(); setSharedUser(user);
     } catch (caught) { setSyncError(caught instanceof Error ? caught.message : 'Could not refresh your account.'); }
     finally { setLoading(false); }
   }, []);
   useFocusEffect(useCallback(() => { void refresh(); }, [refresh]));
   async function signOut() { await clearApiToken(); setSharedUser(null); }
-  const achievements = [
-    { title: 'First goal', body: 'Reach your daily target once', earned: stats.goalDays >= 1 },
-    { title: 'A week in motion', body: 'Reach your goal on seven days', earned: stats.goalDays >= 7 },
-    { title: '100K club', body: 'Walk 100,000 recorded steps', earned: stats.total >= 100000 },
-  ];
+  const fmtDate = (key: string) => new Date(`${key}T12:00:00`).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' });
+  const earnedCount = achievementItems.filter(item => item.earned).length;
 
   return <SafeAreaView edges={['top']} style={styles.screen}><ScrollView contentContainerStyle={styles.content} refreshControl={<RefreshControl refreshing={loading} onRefresh={() => void refresh()} tintColor={colors.forest} colors={[colors.forest]} />}>
     <Text style={styles.eyebrow}>YOUR WALK</Text>
@@ -50,11 +43,23 @@ export default function ProfileRoute() {
     {syncError ? <Text style={styles.syncError}>{syncError}</Text> : null}
     <View style={styles.goalCard}><View><Text style={styles.goalLabel}>DAILY GOAL</Text><Text style={styles.goalValue}>{profile?.dailyStepGoal.toLocaleString() ?? '—'} steps</Text></View><Link href="/settings" asChild><Pressable accessibilityRole="button" style={styles.editGoal}><Settings2 color={colors.lime} size={17}/><Text style={styles.editText}>Settings</Text></Pressable></Link></View>
 
-    <SectionTitle aside={<Text style={{ color: colors.muted, fontSize: 10, fontWeight: '700' }}>Last 365 days</Text>}>Personal records</SectionTitle>
-    {stats.days === 0 ? <StatePanel title="Your records will grow with you" body="Your best day and totals will come from steps read on this phone. No sample activity is shown." /> : <View style={styles.recordRow}><Record label="BEST DAY" value={`${stats.best.toLocaleString()}`}/><Record label="365-DAY TOTAL" value={stats.total.toLocaleString()}/><Record label="GOAL DAYS" value={`${stats.goalDays}`}/></View>}
+    <SectionTitle aside={records.coverage ? <Text style={{ color: colors.muted, fontSize: 10, fontWeight: '700' }}>{records.coverage.days} days · from {fmtDate(records.coverage.from)}</Text> : undefined}>Personal records</SectionTitle>
+    {!records.coverage ? <StatePanel title="Your records will grow with you" body="Your best day and totals come from steps Walk has read on this phone. No sample activity is shown." /> : <View style={styles.recordGrid}>
+      <Record label="BEST DAY" value={records.bestDay ? records.bestDay.steps.toLocaleString() : '—'} sub={records.bestDay ? fmtDate(records.bestDay.localDate) : undefined} />
+      <Record label="BEST WEEK" value={records.bestWeek ? records.bestWeek.steps.toLocaleString() : '—'} sub={records.bestWeek ? 'week of ' + fmtDate(records.bestWeek.start) : 'needs a full week'} />
+      <Record label="BEST MONTH" value={records.bestMonth ? records.bestMonth.steps.toLocaleString() : '—'} sub={records.bestMonth ? records.bestMonth.month : 'needs a full month'} />
+      <Record label="LONGEST STREAK" value={String(records.longestStreak)} sub="days at goal" />
+      <Record label="TOTAL STEPS" value={records.totalSteps.toLocaleString()} sub="recorded in Walk" />
+      <Record label="GOAL DAYS" value={String(records.goalDays)} sub="days at goal" />
+    </View>}
+    {records.coverage ? <Text style={styles.coverage}>Records only cover the days Walk has stored, not your whole life. Weeks and months count only when every day is stored.</Text> : null}
 
-    <SectionTitle>Achievements</SectionTitle>
-    <View style={styles.achievements}>{achievements.map(item => <View key={item.title} style={[styles.achievement, !item.earned && styles.notEarned]}><View style={[styles.badge, item.earned && styles.badgeEarned]}><Trophy color={item.earned ? colors.forest : colors.muted} size={17}/></View><View style={styles.achievementCopy}><Text style={styles.achievementTitle}>{item.title}</Text><Text style={styles.achievementBody}>{item.earned ? 'Earned from your recorded activity' : item.body}</Text></View><Text style={styles.earnedMark}>{item.earned ? '✓' : '·'}</Text></View>)}</View>
+    <SectionTitle aside={<Text style={{ color: colors.muted, fontSize: 10, fontWeight: '700' }}>{earnedCount} of {achievementItems.length} earned</Text>}>Achievements</SectionTitle>
+    <View style={styles.achievements}>{achievementItems.map(item => <View key={item.id} style={[styles.achievement, !item.earned && styles.notEarned]}>
+      <View style={[styles.badge, item.earned && styles.badgeEarned]}><Trophy color={item.earned ? colors.forest : colors.muted} size={17}/></View>
+      <View style={styles.achievementCopy}><Text style={styles.achievementTitle}>{item.title}</Text><Text style={styles.achievementBody}>{item.earned ? (item.unlockedOn ? 'Earned ' + fmtDate(item.unlockedOn) : 'Earned') : item.body + ' · ' + item.hint}</Text>
+        {!item.earned ? <View style={styles.miniTrack}><View style={[styles.miniFill, { width: `${Math.round(item.progress * 100)}%` as `${number}%` }]} /></View> : null}</View>
+      <Text style={styles.earnedMark}>{item.earned ? '✓' : Math.round(item.progress * 100) + '%'}</Text></View>)}</View>
 
     <SectionTitle>Rewards</SectionTitle><Link href="/claims" asChild><Pressable accessibilityRole="button" style={styles.rowLink}><View style={styles.rowIcon}><WalletCards color={colors.forest} size={17}/></View><View style={styles.rowCopy}><Text style={styles.rowTitle}>Reward history</Text><Text style={styles.rowBody}>Claims and confirmed payment receipts</Text></View><ChevronRight color={colors.muted} size={18}/></Pressable></Link>
 
@@ -64,5 +69,5 @@ export default function ProfileRoute() {
   </ScrollView></SafeAreaView>;
 }
 
-function Record({ label, value }: { label: string; value: string }) { return <View style={styles.record}><Text style={styles.recordValue}>{value}</Text><Text style={styles.recordLabel}>{label}</Text></View>; }
-const styles = StyleSheet.create({ screen: { backgroundColor: colors.background, flex: 1 }, content: { paddingHorizontal: 22, paddingTop: 16, paddingBottom: 34 }, eyebrow: { color: colors.moss, fontSize: 10, fontWeight: '900', letterSpacing: 1.8 }, profileRow: { alignItems: 'center', flexDirection: 'row', gap: 14, marginTop: 13 }, profileCopy: { flex: 1 }, title: { color: colors.ink, fontSize: 25, fontWeight: '900', letterSpacing: -0.7 }, handle: { color: colors.muted, fontSize: 13, marginTop: 3 }, syncError: { color: colors.danger, fontSize: 11, marginTop: 10 }, goalCard: { alignItems: 'center', backgroundColor: colors.forest, borderRadius: 18, flexDirection: 'row', justifyContent: 'space-between', marginTop: 19, padding: 17 }, goalLabel: { color: colors.lime, fontSize: 9, fontWeight: '900', letterSpacing: 1.1 }, goalValue: { color: '#FFFFFF', fontSize: 21, fontWeight: '900', marginTop: 4 }, editGoal: { alignItems: 'center', flexDirection: 'row', gap: 6, minHeight: 42, paddingHorizontal: 6 }, editText: { color: '#FFFFFF', fontSize: 11, fontWeight: '800' }, recordRow: { backgroundColor: '#FFFEFA', borderColor: colors.border, borderRadius: 16, borderWidth: 1, flexDirection: 'row', justifyContent: 'space-around', paddingVertical: 16 }, record: { flex: 1 }, recordValue: { color: colors.forest, fontSize: 16, fontWeight: '900', textAlign: 'center' }, recordLabel: { color: colors.muted, fontSize: 8, fontWeight: '800', marginTop: 5, textAlign: 'center' }, achievements: { gap: 7 }, achievement: { alignItems: 'center', backgroundColor: '#FFFEFA', borderColor: colors.border, borderRadius: 14, borderWidth: 1, flexDirection: 'row', padding: 11 }, notEarned: { opacity: 0.72 }, badge: { alignItems: 'center', backgroundColor: '#E9ECE5', borderRadius: 12, height: 37, justifyContent: 'center', width: 37 }, badgeEarned: { backgroundColor: colors.lime }, achievementCopy: { flex: 1, marginLeft: 10 }, achievementTitle: { color: colors.ink, fontSize: 12, fontWeight: '900' }, achievementBody: { color: colors.muted, fontSize: 10, marginTop: 3 }, earnedMark: { color: colors.moss, fontSize: 17, fontWeight: '900', paddingHorizontal: 5 }, rowLink: { alignItems: 'center', backgroundColor: '#FFFEFA', borderColor: colors.border, borderRadius: 15, borderWidth: 1, flexDirection: 'row', padding: 12 }, rowIcon: { alignItems: 'center', backgroundColor: '#E8F0D6', borderRadius: 11, height: 36, justifyContent: 'center', width: 36 }, rowCopy: { flex: 1, marginLeft: 10 }, rowTitle: { color: colors.ink, fontSize: 13, fontWeight: '900' }, rowBody: { color: colors.muted, fontSize: 10, marginTop: 3 }, accountPanel: { backgroundColor: '#E8F0D6', borderRadius: 16, padding: 16 }, accountTitle: { color: colors.forest, fontSize: 14, fontWeight: '900' }, accountBody: { color: colors.forestSoft, fontSize: 12, lineHeight: 18, marginTop: 5 }, signIn: { color: colors.forest, fontSize: 12, fontWeight: '900', marginTop: 10 }, signOut: { alignSelf: 'flex-start', marginTop: 10, minHeight: 38, justifyContent: 'center' }, signOutText: { color: colors.danger, fontSize: 12, fontWeight: '900' }, privacy: { color: colors.muted, fontSize: 10, lineHeight: 16, marginTop: 16 } });
+function Record({ label, value, sub }: { label: string; value: string; sub?: string }) { return <View style={styles.record}><Text style={styles.recordValue}>{value}</Text><Text style={styles.recordLabel}>{label}</Text>{sub ? <Text style={styles.recordSub}>{sub}</Text> : null}</View>; }
+const styles = StyleSheet.create({ screen: { backgroundColor: colors.background, flex: 1 }, content: { paddingHorizontal: 22, paddingTop: 16, paddingBottom: 34 }, eyebrow: { color: colors.moss, fontSize: 10, fontWeight: '900', letterSpacing: 1.8 }, profileRow: { alignItems: 'center', flexDirection: 'row', gap: 14, marginTop: 13 }, profileCopy: { flex: 1 }, title: { color: colors.ink, fontSize: 25, fontWeight: '900', letterSpacing: -0.7 }, handle: { color: colors.muted, fontSize: 13, marginTop: 3 }, syncError: { color: colors.danger, fontSize: 11, marginTop: 10 }, goalCard: { alignItems: 'center', backgroundColor: colors.forest, borderRadius: 18, flexDirection: 'row', justifyContent: 'space-between', marginTop: 19, padding: 17 }, goalLabel: { color: colors.lime, fontSize: 9, fontWeight: '900', letterSpacing: 1.1 }, goalValue: { color: '#FFFFFF', fontSize: 21, fontWeight: '900', marginTop: 4 }, editGoal: { alignItems: 'center', flexDirection: 'row', gap: 6, minHeight: 42, paddingHorizontal: 6 }, editText: { color: '#FFFFFF', fontSize: 11, fontWeight: '800' }, recordGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 }, coverage: { color: colors.muted, fontSize: 10, lineHeight: 15, marginTop: 8 }, recordSub: { color: colors.moss, fontSize: 9, marginTop: 2, textAlign: 'center' }, miniTrack: { backgroundColor: '#E3E8DD', borderRadius: 3, height: 4, marginTop: 6, overflow: 'hidden' }, miniFill: { backgroundColor: colors.moss, height: '100%' }, recordRow: { backgroundColor: '#FFFEFA', borderColor: colors.border, borderRadius: 16, borderWidth: 1, flexDirection: 'row', justifyContent: 'space-around', paddingVertical: 16 }, record: { backgroundColor: '#FFFEFA', borderColor: colors.border, borderRadius: 14, borderWidth: 1, flexBasis: '30%', flexGrow: 1, padding: 12 }, recordValue: { color: colors.forest, fontSize: 16, fontWeight: '900', textAlign: 'center' }, recordLabel: { color: colors.muted, fontSize: 8, fontWeight: '800', marginTop: 5, textAlign: 'center' }, achievements: { gap: 7 }, achievement: { alignItems: 'center', backgroundColor: '#FFFEFA', borderColor: colors.border, borderRadius: 14, borderWidth: 1, flexDirection: 'row', padding: 11 }, notEarned: { opacity: 0.72 }, badge: { alignItems: 'center', backgroundColor: '#E9ECE5', borderRadius: 12, height: 37, justifyContent: 'center', width: 37 }, badgeEarned: { backgroundColor: colors.lime }, achievementCopy: { flex: 1, marginLeft: 10 }, achievementTitle: { color: colors.ink, fontSize: 12, fontWeight: '900' }, achievementBody: { color: colors.muted, fontSize: 10, marginTop: 3 }, earnedMark: { color: colors.moss, fontSize: 17, fontWeight: '900', paddingHorizontal: 5 }, rowLink: { alignItems: 'center', backgroundColor: '#FFFEFA', borderColor: colors.border, borderRadius: 15, borderWidth: 1, flexDirection: 'row', padding: 12 }, rowIcon: { alignItems: 'center', backgroundColor: '#E8F0D6', borderRadius: 11, height: 36, justifyContent: 'center', width: 36 }, rowCopy: { flex: 1, marginLeft: 10 }, rowTitle: { color: colors.ink, fontSize: 13, fontWeight: '900' }, rowBody: { color: colors.muted, fontSize: 10, marginTop: 3 }, accountPanel: { backgroundColor: '#E8F0D6', borderRadius: 16, padding: 16 }, accountTitle: { color: colors.forest, fontSize: 14, fontWeight: '900' }, accountBody: { color: colors.forestSoft, fontSize: 12, lineHeight: 18, marginTop: 5 }, signIn: { color: colors.forest, fontSize: 12, fontWeight: '900', marginTop: 10 }, signOut: { alignSelf: 'flex-start', marginTop: 10, minHeight: 38, justifyContent: 'center' }, signOutText: { color: colors.danger, fontSize: 12, fontWeight: '900' }, privacy: { color: colors.muted, fontSize: 10, lineHeight: 16, marginTop: 16 } });

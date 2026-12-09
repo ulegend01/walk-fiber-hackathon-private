@@ -7,6 +7,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { apiRequest, getSharedUser, type SharedUser } from '../../src/api/client';
 import { ActionButton, PageHeader, SectionTitle, StatePanel, StatusPill } from '../../src/components/ui';
 import { listLocalChallenges, type LocalChallenge } from '../../src/data/database';
+import { FREE_CHALLENGES } from '../../src/domain';
 import { colors } from '../../src/theme';
 
 type Phase = 'active' | 'upcoming' | 'completed' | 'funding' | 'cancelled';
@@ -58,7 +59,7 @@ export default function ChallengesRoute() {
 
       {filter === 'active' ? <>
         <SectionTitle>Start for free</SectionTitle>
-        {freeChallenges.map(challenge => <Link key={challenge.id} href={{ pathname: '/challenges/[id]', params: { id: challenge.id } }} asChild><Pressable accessibilityRole="button" style={styles.freeCard}><View style={styles.cardTop}><View style={styles.icon}><Award color={colors.forest} size={19} /></View><StatusPill label="FREE" tone="success" /></View><Text style={styles.freeTitle}>{challenge.title}</Text><Text style={styles.body}>{challenge.description}</Text><View style={styles.cardFooter}><Text style={styles.goal}>{challenge.targetSteps.toLocaleString()} steps · {challenge.durationDays} days</Text><ChevronRight color={colors.forest} size={19} /></View></Pressable></Link>)}
+        {freeChallenges.map(challenge => <Link key={challenge.id} href={{ pathname: '/challenges/[id]', params: { id: challenge.id } }} asChild><Pressable accessibilityRole="button" style={styles.freeCard}><View style={styles.cardTop}><View style={styles.icon}><Award color={colors.forest} size={19} /></View><StatusPill label={challenge.joinedAt ? 'JOINED' : (FREE_CHALLENGES.find(item => item.id === challenge.id)?.tag ?? 'FREE').toUpperCase()} tone="success" /></View><Text style={styles.freeTitle}>{challenge.title}</Text><Text style={styles.body}>{challenge.description}</Text><View style={styles.cardFooter}><Text style={styles.goal}>{challenge.targetSteps.toLocaleString()} {FREE_CHALLENGES.find(item => item.id === challenge.id)?.unit ?? 'steps'} · {challenge.durationDays} days · free, tracked on this phone</Text><ChevronRight color={colors.forest} size={19} /></View></Pressable></Link>)}
       </> : null}
 
       <SectionTitle aside={createLink}>With a sponsor</SectionTitle>

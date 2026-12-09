@@ -8,6 +8,7 @@ import { apiRequest } from '../../src/api/client';
 import { ActionButton, Avatar, SectionTitle, StatePanel, StatusPill } from '../../src/components/ui';
 import { getProfile, getVerifiedActivity, joinLocalChallenge, listLocalChallenges, type LocalChallenge } from '../../src/data/database';
 import { getOrCreateLocalSubjectId } from '../../src/data/session';
+import { dateKey, FREE_CHALLENGES, freeChallengeProgress } from '../../src/domain';
 import { submitChallengeActivityForTestnetReview } from '../../src/health/testnet-demo-evidence';
 import { colors } from '../../src/theme';
 
@@ -54,12 +55,12 @@ export default function ChallengeDetailRoute() {
         setParticipants([]);
         setDemoReviews([]);
         if (localChallenge.joinedAt) {
-          const start = new Date(localChallenge.joinedAt);
-          const end = new Date(start); end.setDate(end.getDate() + localChallenge.durationDays - 1);
-          const key = (date: Date) => `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
+          const template = FREE_CHALLENGES.find(item => item.id === localChallenge.id);
           const subject = await getOrCreateLocalSubjectId(); const profile = await getProfile(subject);
-          const rows = profile ? await getVerifiedActivity(profile.id, key(start), key(new Date())) : [];
-          setProgress(rows.reduce((total, row) => row.local_date <= key(end) ? total + row.steps : total, 0));
+          const todayKey = dateKey(new Date());
+          const rows = profile ? await getVerifiedActivity(profile.id, '2000-01-01', todayKey) : [];
+          const totals = rows.map(row => ({ localDate: row.local_date, steps: row.steps, goal: row.goal_steps }));
+          setProgress(template && profile ? freeChallengeProgress(template, dateKey(new Date(localChallenge.joinedAt)), totals, profile.dailyStepGoal, todayKey).value : 0);
         } else setProgress(0);
       } else {
         const response = await apiRequest<{ challenge: Challenge }>(`/v1/challenges/${id}`);
@@ -136,6 +137,7 @@ export default function ChallengeDetailRoute() {
   if (loading && !challenge) return <SafeAreaView edges={['top']} style={styles.screen}><View style={styles.content}><Back onPress={() => router.back()} /><StatePanel title="Opening challenge" body="Loading its rules and verified progress…" /></View></SafeAreaView>;
   if (!challenge) return <SafeAreaView edges={['top']} style={styles.screen}><View style={styles.content}><Back onPress={() => router.back()} /><StatePanel title="Challenge unavailable" body={error || 'This challenge could not be found.'} action={<ActionButton label="Try again" onPress={refresh} tone="light" />} /></View></SafeAreaView>;
 
+  const localTemplate = local ? FREE_CHALLENGES.find(item => item.id === local.id) : undefined;
   const target = detail?.target_steps ?? local!.targetSteps;
   const value = detail ? (detail.verified_steps ?? progress) : progress;
   const percent = Math.min(value / Math.max(target, 1), 1);
@@ -165,7 +167,7 @@ export default function ChallengeDetailRoute() {
       <View style={styles.progressCard}><View style={styles.progressTop}><View style={styles.progressIcon}><Footprints color={colors.forest} size={17}/></View><Text style={styles.progressCaption}>{isLocal ? 'ON-DEVICE ACTIVITY' : 'REWARD-ELIGIBLE STEPS'}</Text></View><Text style={styles.progressValue}>{value.toLocaleString()} <Text style={styles.progressTarget}>/ {target.toLocaleString()} steps</Text></Text><View style={styles.track}><View style={[styles.fill, { width: `${Math.round(percent * 100)}%` }]} /></View><Text style={styles.helper}>{isLocal ? 'Activity read on this phone helps you track progress. Local challenges do not create reward eligibility.' : eligibility?.reason || (joined ? 'Verified Health Connect activity counts for this challenge.' : 'Join this challenge to begin tracking eligible progress.')}</Text></View>
 
       <SectionTitle>What to know</SectionTitle>
-      <View style={styles.rules}><Rule label="Your goal" value={`${target.toLocaleString()} ${isLocal ? 'on-device steps' : 'reward-eligible steps'}`} /><Rule label="Time window" value={detail?.starts_on && detail.ends_on ? `${formatDate(detail.starts_on)} to ${formatDate(detail.ends_on)}` : `${local?.durationDays} days after joining`} /><Rule label="People walking" value={detail ? `${detail.participant_count ?? 0}` : 'Just you'} />{detail ? <Rule label="Reward pool" value={`${formatCkb(detail.budget_shannons ?? '0')} CKB total`} /> : <Rule label="Cost" value="Free" />}</View>
+      <View style={styles.rules}><Rule label="Your goal" value={`${target.toLocaleString()} ${isLocal ? (localTemplate?.unit ?? 'steps') + ' (tracked on this phone)' : 'reward-eligible steps'}`} /><Rule label="Time window" value={detail?.starts_on && detail.ends_on ? `${formatDate(detail.starts_on)} to ${formatDate(detail.ends_on)}` : `${local?.durationDays} days after joining`} /><Rule label="People walking" value={detail ? `${detail.participant_count ?? 0}` : 'Just you'} />{detail ? <Rule label="Reward pool" value={`${formatCkb(detail.budget_shannons ?? '0')} CKB total`} /> : <Rule label="Cost" value="Free" />}</View>
 
       {!isLocal && detail?.funding_status === 'confirmed' && poolIsExhausted(detail) ? <View style={styles.pool}><Text style={styles.poolTitle}>Reward pool fully claimed</Text><Text style={styles.poolAmount}>{formatCkb(detail.paid_shannons ?? '0')} CKB <Text style={styles.poolSub}>paid out</Text></Text><Text style={styles.poolNote}>Every testnet reward in this challenge has been claimed. You can keep walking for fun, but no further rewards are available.</Text></View> : null}
       {!isLocal && detail?.funding_status === 'confirmed' && !poolIsExhausted(detail) ? <View style={styles.pool}><Text style={styles.poolTitle}>Sponsor reward</Text><Text style={styles.poolAmount}>{formatCkb(detail.reward_per_user ?? '0')} CKB <Text style={styles.poolSub}>per eligible finisher</Text></Text><Text style={styles.poolNote}>The pool is held against the sponsor’s confirmed funding. Rewards are only available after the activity and eligibility checks pass.</Text></View> : null}
