@@ -129,6 +129,7 @@ export function createHttpServer({ service, allowedOrigins = [], publicHtml = ''
         if (request.method === 'POST' && url.pathname === '/v1/wallet/deposits') return send(response, 201, await wallet.createDeposit(user, body));
         match = url.pathname.match(/^\/v1\/wallet\/deposits\/([^/]+)$/);
         if (request.method === 'GET' && match) return send(response, 200, await wallet.checkDeposit(user, match[1]));
+        if (request.method === 'POST' && url.pathname === '/v1/wallet/withdrawals/preview') return send(response, 200, await wallet.previewWithdrawal(user, body));
         if (request.method === 'POST' && url.pathname === '/v1/wallet/withdrawals') return send(response, 201, await wallet.requestWithdrawal(user, body));
         match = url.pathname.match(/^\/v1\/wallet\/claim\/([^/]+)$/);
         if (request.method === 'POST' && match) return send(response, 201, await wallet.claimToWallet(user, match[1]));

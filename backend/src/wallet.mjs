@@ -224,6 +224,31 @@ export class WalkWallet {
   }
 
   // ---- withdrawals (real Fiber payment to an invoice the user provides) ----
+  /** Decodes an invoice for the review step. Reads only: nothing is reserved or sent. */
+  async previewWithdrawal(user, input) {
+    this.assertEnabled(user);
+    const parsed = await this.fiber.parseInvoice(String(input.invoice ?? '')).catch(() => { throw bad('We could not read that invoice. Check that you copied all of it, or scan its QR code again.'); });
+    const invoice = parsed?.invoice;
+    if (!invoice) throw bad('We could not read that invoice.');
+    if (invoice.currency !== 'Fibt') throw bad('This wallet only pays CKB testnet invoices (they start with fibt). That invoice is for another network.');
+    const amount = invoice.amount ? BigInt(fromHex(invoice.amount)) : 0n;
+    if (amount <= 0n) throw bad('That invoice has no amount. Ask for an invoice with the exact amount you want to receive.');
+    const timestamp = invoice.data?.timestamp ? Number(fromHex(invoice.data.timestamp)) : 0;
+    const expiryAttr = (invoice.data?.attrs ?? []).find(a => a.expiry_time);
+    const expiry = expiryAttr ? Number(fromHex(expiryAttr.expiry_time)) : 3600;
+    const expiresAt = timestamp ? new Date(timestamp + expiry * 1000).toISOString() : null;
+    const hash = invoice.data?.payment_hash;
+    const used = Boolean(this.db.prepare('SELECT 1 FROM wallet_withdrawals WHERE payment_hash=?').get(hash));
+    const available = this.available(user.id);
+    const problems = [];
+    if (amount > MAX_WITHDRAWAL) problems.push('Withdrawals are limited to 100 CKB while the wallet is a testnet service.');
+    if (expiresAt && expiresAt <= this.iso()) problems.push('This invoice has expired. Ask for a new one.');
+    if (used) problems.push('This invoice was already used for a withdrawal.');
+    if (amount > available) problems.push('Your available balance is lower than this invoice.');
+    return { amountShannons: amount.toString(), network: 'CKB testnet (Fiber, currency Fibt)', destination: invoice.data?.attrs?.find(a => a.payee_public_key)?.payee_public_key ?? null, expiresAt, description: invoice.data?.attrs?.find(a => a.description)?.description ?? null,
+      feeShannons: '0', feeNote: 'Walk pays the routing fee. It is not taken from your balance.', availableShannons: available.toString(), balanceAfterShannons: (available - amount).toString(), canWithdraw: problems.length === 0, problems };
+  }
+
   async requestWithdrawal(user, input) {
     this.assertEnabled(user);
     if (input.confirm !== true) throw bad('Review and confirm the withdrawal.');
@@ -371,11 +396,27 @@ export class WalkWallet {
       try { const eligibility = this.service.rewardEligibility(user, row.id); if (eligibility.eligible) { const c = this.service.getChallenge(row.id); toClaim.push({ challengeId: row.id, title: c.title, amountShannons: c.reward_per_user, canCreditToWallet: this.balance(`campaign:${row.id}:escrow`) >= BigInt(c.reward_per_user) }); } } catch { /* not eligible */ }
     }
     const received = this.db.prepare("SELECT c.id,c.amount_shannons,c.paid_at,c.fiber_payment_hash,s.title FROM reward_claims c JOIN sponsored_challenges s ON s.id=c.challenge_id WHERE c.user_id=? AND c.status='paid' ORDER BY c.paid_at DESC").all(uid)
-      .map(c => ({ kind: c.fiber_payment_hash ? 'reward-paid-to-external-wallet' : 'reward-credited-to-walk-wallet', amountShannons: c.amount_shannons, title: c.title, at: c.paid_at, fiberPaymentHash: c.fiber_payment_hash ?? null, receipt: c.fiber_payment_hash ? 'Paid over Fiber to the invoice you provided. It is not held by Walk.' : 'Credited to your Walk Wallet (internal ledger entry, not a Fiber payment).' }));
-    const history = this.db.prepare(`SELECT t.id,t.kind,t.ref,t.created_at,l.delta_shannons FROM wallet_ledger l JOIN wallet_txns t ON t.id=l.txn_id WHERE l.account=? ORDER BY l.created_at DESC,l.rowid DESC LIMIT 50`).all(`user:${uid}:available`)
-      .map(row => ({ id: row.id, kind: row.kind === 'deposit' && this.db.prepare('SELECT origin_claim_id o FROM wallet_deposits WHERE id=?').get(row.ref)?.o ? 'recovered_reward' : row.kind, ref: row.ref, at: row.created_at, deltaShannons: String(row.delta_shannons) }));
+      .map(c => ({ kind: c.fiber_payment_hash ? 'reward-paid-to-external-wallet' : 'reward-credited-to-walk-wallet', recovered: Boolean(this.db.prepare('SELECT 1 FROM wallet_deposits WHERE origin_claim_id=? AND status=?').get(c.id, 'credited')), amountShannons: c.amount_shannons, title: c.title, at: c.paid_at, fiberPaymentHash: c.fiber_payment_hash ?? null, receipt: c.fiber_payment_hash ? 'Paid over Fiber to the invoice you provided. It is not held by Walk.' : 'Credited to your Walk Wallet (internal ledger entry, not a Fiber payment).' }));
+    const titleFor = (kind, ref) => {
+      try {
+        if (kind === 'reward_credit') return this.service.getChallenge(this.db.prepare('SELECT challenge_id c FROM reward_claims WHERE id=?').get(ref).c).title;
+        if (kind === 'campaign_fund' || kind === 'campaign_refund') return this.service.getChallenge(ref).title;
+        if (kind.startsWith('withdrawal')) return 'Fiber testnet invoice';
+        if (kind === 'deposit') return 'Fiber payment received';
+      } catch { /* no description */ }
+      return null;
+    };
+    const history = this.db.prepare(`SELECT t.id,t.kind,t.ref,t.created_at,l.delta_shannons FROM wallet_ledger l JOIN wallet_txns t ON t.id=l.txn_id WHERE l.account=? ORDER BY l.created_at DESC,l.rowid DESC LIMIT 100`).all(`user:${uid}:available`)
+      .map(row => ({ id: row.id, kind: row.kind === 'deposit' && this.db.prepare('SELECT origin_claim_id o FROM wallet_deposits WHERE id=?').get(row.ref)?.o ? 'recovered_reward' : row.kind, title: row.kind === 'deposit' && this.db.prepare('SELECT origin_claim_id o FROM wallet_deposits WHERE id=?').get(row.ref)?.o ? 'Original reward returned to wallet' : titleFor(row.kind, row.ref), status: 'completed', ref: row.ref, at: row.created_at, deltaShannons: String(row.delta_shannons) }));
     const depositsOpen = this.db.prepare("SELECT id,amount_shannons,status,expires_at,origin_claim_id FROM wallet_deposits WHERE user_id=? AND status='pending' AND expires_at>? ORDER BY created_at DESC").all(uid, now).map(d => ({ id: d.id, amountShannons: String(d.amount_shannons), expiresAt: d.expires_at, returnOfOriginalReward: Boolean(d.origin_claim_id) }));
+    const pendingWithdrawalList = this.db.prepare("SELECT id,amount_shannons,status,created_at FROM wallet_withdrawals WHERE user_id=? AND status IN ('requested','sending','uncertain') ORDER BY created_at DESC").all(uid).map(w => ({ id: w.id, amountShannons: String(w.amount_shannons), status: w.status === 'uncertain' ? 'uncertain' : 'sending', createdAt: w.created_at }));
+    const awaitingFunding = this.db.prepare("SELECT id,title,budget_shannons,created_at FROM sponsored_challenges WHERE sponsor_id=? AND funding_status='pending'").all(uid).filter(c => new Date(c.created_at).getTime() + 86_400_000 > this.now().getTime()).map(c => ({ challengeId: c.id, title: c.title, amountShannons: c.budget_shannons }));
+    const underReview = [];
+    for (const row of this.db.prepare("SELECT c.id FROM sponsored_challenges c JOIN challenge_participations p ON p.challenge_id=c.id WHERE p.user_id=? AND c.funding_status='confirmed'").all(uid)) {
+      try { const e = this.service.rewardEligibility(user, row.id); if (!e.claimStatus && !e.eligible && e.activityReviewStatus === 'pending') underReview.push({ challengeId: row.id, title: this.service.getChallenge(row.id).title, amountShannons: this.service.getChallenge(row.id).reward_per_user }); } catch { /* not relevant */ }
+    }
     return {
+      pendingWithdrawals: pendingWithdrawalList, awaitingFunding, rewardsUnderReview: underReview,
       enabled: true, custody: CUSTODY_DISCLOSURE, asset: 'CKB', network: 'CKB testnet (Fiber, currency Fibt)',
       availableShannons: this.available(uid).toString(), pendingDepositShannons: String(pendingDeposits), pendingDeposits: depositsOpen, pendingWithdrawalShannons: pendingWithdrawals.toString(),
       reservedCampaignShannons: reserved.toString(), rewardsToClaim: toClaim,

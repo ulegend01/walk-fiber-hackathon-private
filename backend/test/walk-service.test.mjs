@@ -983,6 +983,9 @@ test('WALK WALLET (custodial testnet ledger, mock Fiber): deposit, fund, claim i
   service.reviewTestnetDemoActivity(sponsor, evidence.id, { decision: 'approve', reviewedOnDevice: true });
   const dash0 = await wallet.dashboard(walker);
   assert.deepEqual(dash0.rewardsToClaim.map(r => [r.amountShannons, r.canCreditToWallet]), [['100000000', true]]);
+  const preview = await wallet.previewWithdrawal(walker, { invoice: 'reward-invoice' });
+  assert.deepEqual([preview.amountShannons, preview.canWithdraw, preview.problems.length], ['100000000', false, 1], 'preview explains why a withdrawal is not possible yet');
+  assert.equal(dash0.rewardsUnderReview.length, 0);
   const credited = await wallet.claimToWallet(walker, sprint.id);
   assert.match(credited.receipt, /not a Fiber payment/);
   await assert.rejects(() => wallet.claimToWallet(walker, sprint.id), /already claimed/);
