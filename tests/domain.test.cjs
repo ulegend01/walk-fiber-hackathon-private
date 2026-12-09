@@ -113,4 +113,64 @@ const paid = domain.markRewardPaid(
 assert.equal(paid.status, 'paid');
 assert.throws(() => domain.markRewardPaid(claim, 'simulated', ''), /paying state/);
 
-console.log('Walk domain tests: 12 assertions passed');
+
+const day = ms => new Date(ms).toISOString().slice(0, 10);
+const rec = (id, start, end, count, method = 2, origin = 'com.example.tracker') => ({ metadata: { id, dataOrigin: origin, recordingMethod: method }, startTime: start, endTime: end, count });
+const part = domain.partitionStepEvidence([
+  rec('ok1', '2026-12-05T08:00:00Z', '2026-12-05T08:30:00Z', 900),
+  rec('manual', '2026-12-05T09:00:00Z', '2026-12-05T09:30:00Z', 500, 3),
+  rec('midnight', '2026-12-05T23:50:00Z', '2026-12-06T00:10:00Z', 300),
+  rec('ovA', '2026-12-05T10:00:00Z', '2026-12-05T10:30:00Z', 600),
+  rec('ovB', '2026-12-05T10:15:00Z', '2026-12-05T10:45:00Z', 600, 2, 'com.other.watch'),
+  rec('inner', '2026-12-05T12:05:00Z', '2026-12-05T12:10:00Z', 50),
+  rec('outer', '2026-12-05T12:00:00Z', '2026-12-05T12:30:00Z', 800),
+  rec('ok2', '2026-12-05T14:00:00Z', '2026-12-05T14:20:00Z', 700),
+], day);
+assert.deepEqual(part.eligible.map(r => r.recordId), ['ok1', 'ok2']);
+assert.deepEqual(Object.fromEntries(part.excluded.map(e => [e.record.recordId, e.reason])), {
+  manual: 'manual-or-unknown', midnight: 'crosses-midnight', ovA: 'overlaps-other-record', ovB: 'overlaps-other-record',
+  inner: 'overlaps-other-record', outer: 'overlaps-other-record',
+});
+assert.equal(part.eligible[0].count, 900);
+
+
+const sel = domain.selectSingleSourceEvidence([
+  ...[0, 1, 2].map(i => rec('fit' + i, '2026-12-05T08:0' + (i * 2) + ':00Z', '2026-12-05T08:0' + (i * 2 + 1) + ':00Z', 100 + i, 2, 'com.google.android.apps.fitness')),
+  ...[0, 1, 2].map(i => rec('phone' + i, '2026-12-05T08:0' + (i * 2) + ':00Z', '2026-12-05T08:0' + (i * 2 + 1) + ':00Z', 110 + i, 2, 'com.android.healthconnect.phone.x')),
+], day);
+assert.equal(sel.chosenOrigin, 'com.android.healthconnect.phone.x');
+assert.deepEqual(sel.eligible.map(r => r.recordId), ['phone0', 'phone1', 'phone2']);
+assert.equal(sel.excluded.filter(e => e.reason === 'other-source').length, 3);
+assert.equal(sel.eligible.reduce((n, r) => n + r.count, 0), 333);
+const none = domain.selectSingleSourceEvidence([rec('m', '2026-12-05T08:00:00Z', '2026-12-05T08:10:00Z', 50, 3)], day);
+assert.equal(none.chosenOrigin, null);
+assert.equal(none.eligible.length, 0);
+
+// Policy: platform sensor wins by rank even when another app reports far more steps.
+const ranked = domain.selectSingleSourceEvidence([
+  rec('sensor', '2026-12-05T08:00:00Z', '2026-12-05T08:10:00Z', 900, 2, 'com.android.healthconnect.phone.abc'),
+  rec('fit', '2026-12-05T09:00:00Z', '2026-12-05T09:10:00Z', 5000, 2, 'com.google.android.apps.fitness'),
+], day);
+assert.equal(ranked.policy, 'platform-sensor-first-v1');
+assert.equal(ranked.chosenOrigin, 'com.android.healthconnect.phone.abc');
+assert.equal(ranked.eligible.length, 1);
+// Falls back to another source only when the platform sensor has no unambiguous record at all.
+const fallback = domain.selectSingleSourceEvidence([
+  rec('sensor-manual', '2026-12-05T08:00:00Z', '2026-12-05T08:10:00Z', 900, 3, 'com.android.healthconnect.phone.abc'),
+  rec('fitA', '2026-12-05T09:00:00Z', '2026-12-05T09:10:00Z', 500, 2, 'com.a.app'),
+  rec('fitB', '2026-12-05T09:00:00Z', '2026-12-05T09:10:00Z', 700, 2, 'com.b.app'),
+], day);
+assert.equal(fallback.chosenOrigin, 'com.b.app');
+console.log('Walk domain tests: 25 assertions passed');
+
+// Invoice entry cleanup (paste / QR scan)
+{
+  const sample = 'fibt1000' + 'q'.repeat(60);
+  assert.equal(domain.normalizePayoutInvoice(`  ${sample.slice(0, 30)}\n${sample.slice(30)} `).invoice, sample);
+  assert.equal(domain.normalizePayoutInvoice(`fiber:${sample}`).invoice, sample);
+  assert.match(domain.normalizePayoutInvoice('fibb1000' + 'q'.repeat(60)).error, /mainnet/);
+  assert.match(domain.normalizePayoutInvoice('hello world').error, /does not look like/);
+  assert.match(domain.normalizePayoutInvoice('   ').error, /Paste or scan/);
+  assert.equal(domain.normalizePayoutInvoice('fibt1').error !== null, true);
+  console.log('Invoice normalisation assertions passed');
+}

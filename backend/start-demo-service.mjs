@@ -1,6 +1,6 @@
 import { execFileSync, spawn } from 'node:child_process';
 import { closeSync, existsSync, mkdirSync, openSync, readFileSync } from 'node:fs';
-import { dirname, resolve } from 'node:path';
+import { dirname, isAbsolute, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const backendDirectory = dirname(fileURLToPath(import.meta.url));
@@ -10,7 +10,16 @@ const apiLog = resolve(runtimeDirectory, 'walk-api-task.log');
 const tunnelLog = resolve(runtimeDirectory, 'walk-tunnel-task.log');
 const tunnelConsoleLog = resolve(runtimeDirectory, 'walk-tunnel-console.log');
 const namedTunnelSettings = resolve(runtimeDirectory, 'cloudflare-tunnel.json');
+const testnetDemoPolicyPath = resolve(runtimeDirectory, 'testnet-demo-policy.json');
 const cloudflared = resolve(projectRoot, 'tools', 'cloudflared.exe');
+const testnetDemoPolicy = existsSync(testnetDemoPolicyPath) ? JSON.parse(readFileSync(testnetDemoPolicyPath, 'utf8')) : null;
+if (testnetDemoPolicy && (testnetDemoPolicy.mode !== 'human-review-v1'
+  || !validList(testnetDemoPolicy.challengeIds, 1, 1, /^chl_[a-z0-9-]{8,80}$/)
+  || !validList(testnetDemoPolicy.participantIds, 1, 5, /^usr_[a-z0-9-]{8,80}$/)
+  || !validList(testnetDemoPolicy.reviewerIds, 1, 2, /^usr_[a-z0-9-]{8,80}$/)
+  || testnetDemoPolicy.participantIds.some(userId => testnetDemoPolicy.reviewerIds.includes(userId)))) {
+  throw new Error('The local testnet demo policy must contain a separate, explicit challenge, participant and sponsor-reviewer allowlist.');
+}
 const serviceEnvironment = {
   PATH: process.env.PATH ?? '',
   SystemRoot: process.env.SystemRoot ?? process.env.WINDIR ?? 'C:\\Windows',
@@ -25,6 +34,10 @@ const serviceEnvironment = {
   WALK_ALLOWED_ORIGINS: '',
   WALK_ATTESTATION_VERIFY_URL: '',
   WALK_ATTESTATION_API_KEY: '',
+  WALK_TESTNET_DEMO_POLICY: testnetDemoPolicy?.mode ?? '',
+  WALK_TESTNET_DEMO_CHALLENGE_IDS: testnetDemoPolicy?.challengeIds.join(',') ?? '',
+  WALK_TESTNET_DEMO_PARTICIPANT_IDS: testnetDemoPolicy?.participantIds.join(',') ?? '',
+  WALK_TESTNET_DEMO_REVIEWER_IDS: testnetDemoPolicy?.reviewerIds.join(',') ?? '',
 };
 
 mkdirSync(runtimeDirectory, { recursive: true });
@@ -71,6 +84,11 @@ function spawnDetached(executable, args, logPath, env) {
   } finally {
     closeSync(descriptor);
   }
+}
+
+function validList(value, minimum, maximum, pattern) {
+  return Array.isArray(value) && value.length >= minimum && value.length <= maximum
+    && new Set(value).size === value.length && value.every(item => typeof item === 'string' && pattern.test(item));
 }
 
 async function waitForApi() {

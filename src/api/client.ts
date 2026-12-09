@@ -73,13 +73,21 @@ export async function getSharedUser() {
 }
 
 export async function syncAttestedHealthActivity(
-  days: readonly { localDate: string; steps: number }[],
+  records: readonly {
+    recordId: string;
+    dataOrigin: string;
+    recordingMethod: number;
+    startTime: string;
+    endTime: string;
+    count: number;
+  }[],
+  timezone: string,
   attestationToken: string
 ) {
   const { nonce } = await apiRequest<{ nonce: string }>('/v1/activity/nonce', { method: 'POST', body: '{}' });
   return apiRequest<{ acceptedDays: number; evidenceHash: string }>('/v1/activity/sync', {
     method: 'POST',
     headers: { 'x-walk-attestation': attestationToken },
-    body: JSON.stringify({ nonce, source: 'health-connect', days }),
+    body: JSON.stringify({ nonce, source: 'health-connect', timezone, records }),
   });
 }

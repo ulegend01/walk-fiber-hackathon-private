@@ -38,7 +38,15 @@ function register(service, suffix) {
 async function addActivity(service, session, days) {
   const user = service.authenticate(session.token);
   const nonce = service.issueActivityNonce(user).nonce;
-  return service.syncActivity(user, { nonce, source: 'health-connect', days }, 'valid-attestation');
+  const records = days.map((day, index) => ({
+    recordId: `test-record-${user.id}-${day.localDate}-${index}`,
+    dataOrigin: 'com.example.testtracker',
+    recordingMethod: 2,
+    startTime: `${day.localDate}T09:00:00Z`,
+    endTime: `${day.localDate}T11:00:00Z`,
+    count: day.steps,
+  }));
+  return service.syncActivity(user, { nonce, source: 'health-connect', timezone: 'UTC', records }, 'valid-attestation');
 }
 
 test('secure shared challenge and payout lifecycle', async () => {
@@ -68,7 +76,16 @@ test('secure shared challenge and payout lifecycle', async () => {
   service.acceptInvitation(second, invite.token);
   assert.equal(service.listCommunities(walker).length, 1);
 
-  await addActivity(service, walkerSession, [{ localDate: '2026-12-06', steps: 12000 }]);
+  const firstActivitySync = await addActivity(service, walkerSession, [{ localDate: '2026-12-06', steps: 12000 }]);
+  assert.equal(firstActivitySync.acceptedDays, 1);
+  const repeatedActivitySync = await addActivity(service, walkerSession, [{ localDate: '2026-12-06', steps: 12000 }]);
+  assert.equal(repeatedActivitySync.acceptedDays, 0);
+  assert.equal(database.prepare("SELECT steps FROM verified_activity WHERE user_id=? AND local_date='2026-12-06'").get(walker.id).steps, 12000);
+  const overlappingNonce = service.issueActivityNonce(walker).nonce;
+  await assert.rejects(() => service.syncActivity(walker, {
+    nonce: overlappingNonce, source: 'health-connect', timezone: 'UTC',
+    records: [{ recordId: 'new-overlap-record', dataOrigin: 'com.example.testtracker', recordingMethod: 2, startTime: '2026-12-06T10:00:00Z', endTime: '2026-12-06T12:00:00Z', count: 100 }],
+  }, 'valid-attestation'), /previously accepted activity/i);
   await addActivity(service, secondSession, [{ localDate: '2026-12-06', steps: 12000 }]);
   const board = service.leaderboard(walker, community.id, '2026-12-01', '2026-12-07');
   assert.equal(board.length, 3);
@@ -84,8 +101,9 @@ test('secure shared challenge and payout lifecycle', async () => {
   assert.equal(service.communityMembers(walker, publicCircle.id).length, 2);
 
   const replayNonce = service.issueActivityNonce(walker).nonce;
-  await service.syncActivity(walker, { nonce: replayNonce, source: 'health-connect', days: [{ localDate: '2026-12-05', steps: 1 }] }, 'valid-attestation');
-  await assert.rejects(() => service.syncActivity(walker, { nonce: replayNonce, source: 'health-connect', days: [{ localDate: '2026-12-05', steps: 1 }] }, 'valid-attestation'), /nonce/i);
+  const replayInput = { nonce: replayNonce, source: 'health-connect', timezone: 'UTC', records: [{ recordId: 'replay-test-record', dataOrigin: 'com.example.testtracker', recordingMethod: 2, startTime: '2026-12-05T09:00:00Z', endTime: '2026-12-05T11:00:00Z', count: 1 }] };
+  await service.syncActivity(walker, replayInput, 'valid-attestation');
+  await assert.rejects(() => service.syncActivity(walker, replayInput, 'valid-attestation'), /nonce/i);
   const manualNonce = service.issueActivityNonce(walker).nonce;
   await assert.rejects(() => service.syncActivity(walker, { nonce: manualNonce, source: 'manual', days: [{ localDate: '2026-12-05', steps: 99999 }] }, 'valid-attestation'), /Health Connect/);
 
@@ -190,4 +208,128 @@ test('testnet funding fails closed unless the RPC chain is independently verifie
   }), /network verification is not configured/);
   assert.equal(invoicesCreated, 0);
   database.close();
+});
+
+test('isolated testnet human review rejects weak evidence and cannot unlock production sync', async () => {
+  const database = openDatabase(':memory:');
+  const service = new WalkService({
+    database, fiber: new MockFiber(),
+    attestation: { async verify() { throw new Error('production verifier unavailable'); } },
+    rewardNetwork: 'testnet', networkVerifier: async () => true,
+    now: () => new Date('2026-12-08T12:00:00.000Z'),
+  });
+  const sponsorSession = register(service, 'review_sponsor');
+  const participantSession = register(service, 'review_participant');
+  const outsiderSession = register(service, 'review_outsider');
+  grantTestnetSponsor(database, sponsorSession.user.email, new Date('2026-12-08T12:00:00.000Z'));
+  const sponsor = service.authenticate(sponsorSession.token);
+  const participant = service.authenticate(participantSession.token);
+  const outsider = service.authenticate(outsiderSession.token);
+  const challenge = await service.createSponsoredChallenge(sponsor, {
+    title: 'Human reviewed test', targetSteps: 10000, startsOn: '2026-12-08', endsOn: '2026-12-22',
+    rewardPerUser: '100000000', budgetShannons: '100000000',
+  });
+  await service.verifyChallengeFunding(sponsor, challenge.id);
+  service.joinChallenge(participant, challenge.id);
+  service.demoPolicy = {
+    mode: 'human-review-v1',
+    challengeIds: new Set([challenge.id]),
+    participantIds: new Set([participant.id]),
+    reviewerIds: new Set([sponsor.id]),
+  };
+  assert.throws(() => service.issueTestnetDemoActivityNonce(outsider, challenge.id), /authorized participant/i);
+  assert.throws(() => service.listTestnetDemoActivityReviews(outsider, challenge.id), /not found/i);
+
+  const record = {
+    recordId: 'test-hc-record-1', dataOrigin: 'com.example.walking.source', recordingMethod: 2,
+    startTime: '2026-12-08T09:00:00+01:00', endTime: '2026-12-08T10:30:00+01:00', count: 10000,
+  };
+  let nonce = service.issueTestnetDemoActivityNonce(participant, challenge.id).nonce;
+  assert.throws(() => service.submitTestnetDemoActivity(participant, challenge.id, {
+    nonce, timezone: 'Africa/Lagos', records: [{ ...record, recordingMethod: 3 }],
+  }), /manually entered or unknown/i);
+  assert.throws(() => service.submitTestnetDemoActivity(participant, challenge.id, {
+    nonce, timezone: 'Africa/Lagos', records: [record, { ...record, recordId: 'test-hc-record-2', startTime: '2026-12-08T10:00:00+01:00', count: 1000 }],
+  }), /overlapping/i);
+  assert.throws(() => service.submitTestnetDemoActivity(participant, challenge.id, {
+    nonce, timezone: 'Africa/Lagos', records: [{ ...record, count: 10000, startTime: '2026-12-08T09:00:00+01:00', endTime: '2026-12-08T09:01:00+01:00' }],
+  }), /walking-rate/i);
+
+  const first = service.submitTestnetDemoActivity(participant, challenge.id, { nonce, timezone: 'Africa/Lagos', records: [record] });
+  assert.equal(first.status, 'pending');
+  assert.equal(service.rewardEligibility(participant, challenge.id).eligible, false);
+  assert.throws(() => service.reviewTestnetDemoActivity(participant, first.id, { decision: 'approve', reviewedOnDevice: true }), /host-authorized sponsor/i);
+  assert.throws(() => service.reviewTestnetDemoActivity(sponsor, first.id, { decision: 'approve', reviewedOnDevice: false }), /reviewed.*on their device/i);
+  service.reviewTestnetDemoActivity(sponsor, first.id, { decision: 'reject', reviewedOnDevice: true });
+  assert.equal(service.listTestnetDemoActivityReviews(sponsor, challenge.id)[0].status, 'rejected');
+  // Below-target evidence is refused before anything is stored.
+  nonce = service.issueTestnetDemoActivityNonce(participant, challenge.id).nonce;
+  assert.throws(() => service.submitTestnetDemoActivity(participant, challenge.id, {
+    nonce, timezone: 'Africa/Lagos', records: [{ ...record, recordId: 'test-hc-short', count: 4000 }],
+  }), /needs 10,000.*Nothing was submitted/i);
+  assert.equal(database.prepare('SELECT COUNT(*) c FROM testnet_demo_activity_evidence').get().c, 1);
+  // A declined review releases its records, so the same genuine records can be resubmitted.
+  const pending = service.submitTestnetDemoActivity(participant, challenge.id, { nonce, timezone: 'Africa/Lagos', records: [record] });
+  assert.equal(pending.status, 'pending');
+  assert.equal(service.rewardEligibility(participant, challenge.id).eligible, false);
+  assert.equal(service.challengeDetail(participant, challenge.id).activity_review_status, 'pending');
+  nonce = service.issueTestnetDemoActivityNonce(participant, challenge.id).nonce;
+  assert.throws(() => service.submitTestnetDemoActivity(participant, challenge.id, { nonce, timezone: 'Africa/Lagos', records: [record] }), /already awaiting review/i);
+  service.reviewTestnetDemoActivity(sponsor, pending.id, { decision: 'approve', reviewedOnDevice: true });
+  const eligibility = service.rewardEligibility(participant, challenge.id);
+  assert.equal(eligibility.eligible, true);
+  assert.equal(eligibility.activityPolicy, 'testnet-demo-human-review');
+  assert.equal(service.challengeDetail(participant, challenge.id).verified_steps, 10000);
+  // Approved records stay consumed: the same activity cannot be submitted again.
+  nonce = service.issueTestnetDemoActivityNonce(participant, challenge.id).nonce;
+  assert.throws(() => service.submitTestnetDemoActivity(participant, challenge.id, { nonce, timezone: 'Africa/Lagos', records: [record] }), /already awaiting review or has been approved/i);
+
+  const productionNonce = service.issueActivityNonce(participant).nonce;
+  await assert.rejects(() => service.syncActivity(participant, {
+    nonce: productionNonce, source: 'health-connect', timezone: 'Africa/Lagos',
+    records: [{ recordId: 'production-must-still-attest', dataOrigin: 'com.example.testtracker', recordingMethod: 2, startTime: '2026-12-08T09:00:00+01:00', endTime: '2026-12-08T10:30:00+01:00', count: 10000 }],
+  }, 'any-client-token'), /production verifier unavailable/);
+  database.close();
+});
+
+test('payout worker does not call the network verifier when no claim is pending', async () => {
+  let verifications = 0;
+  const database = openDatabase(':memory:');
+  const service = new WalkService({ database, fiber: new MockFiber(), attestation: { async verify() { throw new Error('unused'); } },
+    rewardNetwork: 'testnet', networkVerifier: async () => { verifications += 1; return true; } });
+  assert.deepEqual(await service.processQueuedClaims(), []);
+  assert.equal(verifications, 0);
+  database.close();
+});
+
+test('password change revokes every session, rejects the old password and is audited', () => {
+  const db = openDatabase(':memory:');
+  const service = new WalkService({ database: db, fiber: new MockFiber(), attestation: new MockAttestation() });
+  const first = register(service, 'pwuser');
+  const second = service.login({ email: 'pwuser@walk.test', password: 'a-secure-password' });
+  const user = service.authenticate(first.token);
+
+  assert.throws(() => service.changePassword(user, { currentPassword: 'wrong-password-1', newPassword: 'brand-new-password' }), /Current password is incorrect/);
+  assert.throws(() => service.changePassword(user, { currentPassword: 'a-secure-password', newPassword: 'a-secure-password' }), /not used before/);
+  assert.throws(() => service.changePassword(user, { currentPassword: 'a-secure-password', newPassword: 'short' }), /between 10 and 128/);
+
+  const fresh = service.changePassword(user, { currentPassword: 'a-secure-password', newPassword: 'brand-new-password' });
+  assert.throws(() => service.authenticate(first.token), /invalid or expired/);
+  assert.throws(() => service.authenticate(second.token), /invalid or expired/);
+  assert.equal(service.authenticate(fresh.token).handle, 'pwuser_walk');
+  assert.throws(() => service.login({ email: 'pwuser@walk.test', password: 'a-secure-password' }), /incorrect/);
+  assert.ok(service.login({ email: 'pwuser@walk.test', password: 'brand-new-password' }).token);
+  const audit = db.prepare("SELECT detail_json FROM audit_events WHERE action='account.password_changed'").all();
+  assert.equal(audit.length, 1);
+  assert.doesNotMatch(audit[0].detail_json, /brand-new|a-secure/);
+});
+
+test('repeated failed sign-ins are throttled per email without revealing whether it exists', () => {
+  const db = openDatabase(':memory:');
+  const service = new WalkService({ database: db, fiber: new MockFiber(), attestation: new MockAttestation() });
+  register(service, 'throttle');
+  for (let i = 0; i < 8; i += 1) assert.throws(() => service.login({ email: 'throttle@walk.test', password: 'wrong-password-1' }), /incorrect/);
+  assert.throws(() => service.login({ email: 'throttle@walk.test', password: 'a-secure-password' }), error => error.status === 429);
+  for (let i = 0; i < 8; i += 1) assert.throws(() => service.login({ email: 'nobody@walk.test', password: 'wrong-password-1' }), /incorrect/);
+  assert.throws(() => service.login({ email: 'nobody@walk.test', password: 'x' }), error => error.status === 429);
 });

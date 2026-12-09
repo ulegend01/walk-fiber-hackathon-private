@@ -64,3 +64,18 @@ Verified through `backend/test/live-sponsored-funding.mjs` using the persistent 
 - Official CKB testnet genesis hash matched: `0x10639e0895502b5688a6be8cf69460d76541bfa4821629d86d62ba0aae3f9606`. The harness confirmed independent payer/receiver identities and that existing channel IDs/states did not change. It opened no channel.
 - No activity, eligibility, claim, or reward payout was created. Activity remains fail-closed because no trusted server verifier is configured.
 - Post-restart read-only RPC verification still reports payer `Success`, receiver invoice `Paid`, Fiber v0.11.0-rc2 on both nodes, and exactly one `ChannelReady` channel per node.
+
+## Participant reward payout — 2026-12-09 (human-reviewed testnet demonstration)
+
+First genuine reward settlement through the Walk backend. Public identifiers only; no preimage, invoice string, key or health record ID is recorded here. This appends to all earlier evidence; none was replaced.
+
+- Challenge: `Walk Together: 10K Steps` (`chl_bf0c9aab-6615-4bd1-a283-610875d0db1c`), target [ACTIVITY TOTAL REDACTED], 1 CKB reward, 1 CKB budget.
+- Activity evidence: [ACTIVITY TOTAL REDACTED] (Dec 8: 8,114; Dec 9: 3,120), 235 records from one source, the phone's platform step sensor, all recording method 2 (automatic), source policy `platform-sensor-first-v1`. Submitted by the participant account after an explicit consent dialog; approved by the separate host-authorized sponsor account after on-device comparison. This is a trust-based human review, not cryptographic proof of walking.
+- Payout invoice: created on Fiber Node A (stands in for the participant's own wallet), currency `Fibt`, exactly 100,000,000 shannons (1 testnet CKB).
+- Payout payment hash: `0xdc11d14dce0d7ba9c6daa2d93af80624dcdd84cc2c1bb33b039325fd7a66fd9f`
+- Direction: Node B (backend payer) to Node A. Payer `get_payment`: `Success`, fee 0, preimage present. Receiver `get_invoice`: `Paid`, amount 100,000,000, `Fibt`.
+- Walk claim: status `paid`; `fiber_payment_hash` equals the payout hash; queued 2026-12-09T08:21:40Z, confirmed 08:22:00Z. The preimage-to-hash check passed inside the service before the claim was marked paid.
+- Budget: reserved 0, paid 100,000,000 of 100,000,000. The challenge budget is now fully spent.
+- Channel `0xf6f573c940361ce1615dd5bd4c915cbaeb8f8b278a00fa5264f1b78147e0da94` stayed `ChannelReady` on both nodes. Balances before to after: Node B local 300,000,000 to 200,000,000; Node A local 39,600,000,000 to 39,700,000,000. No channel was opened or closed and no additional funding was made.
+- Duplicate and replay checks (run against a snapshot copy of the database with a Fiber stub that fails on any send; zero send attempts): a second claim with the same invoice and with a fresh invoice is refused; the sponsor cannot claim; the payout worker and re-processing the paid claim send nothing; approved evidence cannot be re-submitted or re-reviewed; a participant cannot review their own evidence. Claim count stayed at 1.
+- Private ignored snapshot: `backend/runtime/walk-post-reward-20261209.sqlite`.

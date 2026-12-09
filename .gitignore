@@ -46,3 +46,16 @@ yarn-error.*
 /ios
 /android
 /artifacts/
+
+# databases, snapshots and health/payment evidence must never be committed
+*.sqlite
+*.sqlite-wal
+*.sqlite-shm
+*.sqlite3
+*.db
+*.db-wal
+*.db-shm
+walk-*snapshot*
+*-evidence-export*
+testnet-demo-policy.json
+.env.local

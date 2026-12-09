@@ -8,15 +8,17 @@ const HANDLE = /^[a-z0-9_]{3,24}$/;
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 export class WalkService {
-  constructor({ database, fiber, attestation, rewardNetwork = 'disabled', networkVerifier = async () => { throw new Error('Testnet network verification is not configured.'); }, now = () => new Date() }) {
+  constructor({ database, fiber, attestation, rewardNetwork = 'disabled', demoPolicy = null, networkVerifier = async () => { throw new Error('Testnet network verification is not configured.'); }, now = () => new Date() }) {
     this.db = database;
     this.fiber = fiber;
     this.attestation = attestation;
     this.rewardNetwork = rewardNetwork;
+    this.demoPolicy = normalizeDemoPolicy(demoPolicy);
     this.networkVerifier = networkVerifier;
     this.networkVerifiedAt = 0;
     this.now = now;
     this.payoutWorkerRunning = false;
+    this.loginFailures = new Map();
   }
 
   register(input) {
@@ -39,10 +41,50 @@ export class WalkService {
 
   login(input) {
     const email = String(input.email ?? '').trim().toLowerCase();
+    this.assertLoginAllowed(email);
     const user = this.db.prepare('SELECT * FROM users WHERE email = ?').get(email);
     if (!user || !verifyPassword(String(input.password ?? ''), user.password_hash)) {
+      this.recordLoginFailure(email);
       throw unauthorized('Email or password is incorrect.');
     }
+    this.loginFailures.delete(email);
+    return this.createSession(user.id);
+  }
+
+  // In-memory throttle: 8 failures per email per 10 minutes. Responses never reveal whether the email exists.
+  assertLoginAllowed(email) {
+    const entry = this.loginFailures.get(email);
+    if (entry && entry.count >= 8 && entry.resetAt > this.now().getTime()) {
+      const error = new Error('Too many sign-in attempts. Try again in a few minutes.');
+      error.status = 429;
+      throw error;
+    }
+  }
+
+  recordLoginFailure(email) {
+    const now = this.now().getTime();
+    const entry = this.loginFailures.get(email);
+    if (!entry || entry.resetAt <= now) this.loginFailures.set(email, { count: 1, resetAt: now + 10 * 60_000 });
+    else entry.count += 1;
+    if (this.loginFailures.size > 5000) this.loginFailures.clear();
+  }
+
+  /** Verifies the current password, sets the new one, and revokes EVERY existing session (a fresh one is returned). */
+  changePassword(user, input) {
+    const row = this.db.prepare('SELECT * FROM users WHERE id = ?').get(user.id);
+    this.assertLoginAllowed(row.email);
+    if (!verifyPassword(String(input.currentPassword ?? ''), row.password_hash)) {
+      this.recordLoginFailure(row.email);
+      throw unauthorized('Current password is incorrect.');
+    }
+    const next = String(input.newPassword ?? '');
+    if (next === String(input.currentPassword)) throw bad('Choose a password you have not used before.');
+    const hash = hashPassword(next);
+    transaction(this.db, () => {
+      this.db.prepare('UPDATE users SET password_hash=? WHERE id=?').run(hash, user.id);
+      this.db.prepare('DELETE FROM sessions WHERE user_id=?').run(user.id);
+      this.audit(user.id, 'account.password_changed', 'user', user.id, { sessionsRevoked: true });
+    });
     return this.createSession(user.id);
   }
 
@@ -157,35 +199,259 @@ export class WalkService {
 
   async syncActivity(user, input, attestationToken) {
     if (input.source !== 'health-connect') throw bad('Only Health Connect activity is accepted.');
-    if (!Array.isArray(input.days) || input.days.length < 1 || input.days.length > 31) throw bad('Provide 1–31 activity days.');
-    const days = input.days.map(day => ({
-      localDate: String(day.localDate),
-      steps: clampInteger(day.steps, 0, 200000, 'steps'),
-    }));
-    if (days.some(day => !isValidDay(day.localDate))) throw bad('Activity dates must be valid calendar days in YYYY-MM-DD format.');
+    const timezone = requiredText(input.timezone, 1, 100, 'timezone');
+    const today = localDateInTimezone(this.now(), timezone);
+    const firstAllowedDate = shiftDay(today, -30);
+    const records = validateHealthConnectRecords(input.records, timezone, firstAllowedDate, today, this.now());
     const nonceRow = this.db.prepare(`SELECT * FROM activity_nonces WHERE nonce_hash=? AND user_id=?
       AND expires_at>? AND consumed_at IS NULL`).get(sha256(String(input.nonce ?? '')), user.id, this.iso());
     if (!nonceRow) throw bad('Activity nonce is invalid, expired, or already used.');
-    const evidence = { userId: user.id, nonce: input.nonce, source: input.source, days };
+    const evidence = { userId: user.id, nonce: input.nonce, source: input.source, timezone,
+      records: records.map(({ index, recordId, dataOrigin, recordingMethod, startTime, endTime, count }) => ({ index, recordId, dataOrigin, recordingMethod, startTime, endTime, count })) };
     const evidenceHash = sha256(canonicalJson(evidence));
     const verified = await this.attestation.verify({ token: attestationToken, nonce: input.nonce, payloadHash: evidenceHash });
+    let acceptedDays = 0;
     transaction(this.db, () => {
       const consumed = this.db.prepare(`UPDATE activity_nonces SET consumed_at=?
         WHERE nonce_hash=? AND consumed_at IS NULL`).run(this.iso(), sha256(input.nonce));
       if (consumed.changes !== 1) throw conflict('Activity nonce was already consumed.');
-      for (const day of days) {
-        const dailyEvidence = sha256(`${evidenceHash}:${day.localDate}`);
+      const knownRows = this.db.prepare(`SELECT * FROM verified_activity_records
+        WHERE user_id=? AND local_date BETWEEN ? AND ?`).all(user.id, firstAllowedDate, today);
+      const known = new Map(knownRows.map(row => [row.record_hash, row]));
+      const recordHashes = records.map(record => sha256(`${user.id}:${record.dataOrigin}:${record.recordId}`));
+      const newRecords = [];
+      records.forEach((record, index) => {
+        const recordHash = recordHashes[index];
+        const prior = known.get(recordHash);
+        if (prior) {
+          if (prior.local_date !== record.localDate || prior.start_ms !== record.startMs || prior.end_ms !== record.endMs
+            || prior.steps !== record.count || prior.recording_method !== record.recordingMethod || prior.data_origin !== record.dataOrigin) {
+            throw conflict('A previously accepted Health Connect record changed. Walk cannot reconcile the edit automatically.');
+          }
+          return;
+        }
+        newRecords.push({ ...record, recordHash });
+      });
+      const newHashes = new Set();
+      for (const record of newRecords) {
+        if (newHashes.has(record.recordHash)) throw conflict('A Health Connect record was repeated in the same activity sync.');
+        newHashes.add(record.recordHash);
+        for (const prior of knownRows) {
+          if (record.startMs < prior.end_ms && record.endMs > prior.start_ms) throw bad('A new record overlaps previously accepted activity and could double-count steps.');
+        }
+      }
+      const daily = new Map();
+      for (const record of newRecords) daily.set(record.localDate, (daily.get(record.localDate) ?? 0) + record.count);
+      for (const [localDate, steps] of daily) {
+        const prior = this.db.prepare('SELECT steps FROM verified_activity WHERE user_id=? AND local_date=?').get(user.id, localDate);
+        if (Number(prior?.steps ?? 0) + steps > 60000) throw bad('A daily activity total exceeds the reasonable verification limit.');
+      }
+      for (const record of newRecords) {
+        this.db.prepare(`INSERT INTO verified_activity_records
+          (record_hash,user_id,local_date,data_origin,recording_method,start_ms,end_ms,steps,evidence_hash,captured_at)
+          VALUES (?,?,?,?,?,?,?,?,?,?)`).run(record.recordHash, user.id, record.localDate, record.dataOrigin,
+          record.recordingMethod, record.startMs, record.endMs, record.count, evidenceHash, this.iso());
+      }
+      for (const [localDate, steps] of daily) {
+        const dailyEvidence = sha256(`${evidenceHash}:${localDate}`);
         this.db.prepare(`INSERT INTO verified_activity
           (user_id,local_date,steps,source,evidence_hash,attestation_id,captured_at)
           VALUES (?,?,?,'health-connect',?,?,?)
           ON CONFLICT(user_id,local_date) DO UPDATE SET
-            steps=excluded.steps,evidence_hash=excluded.evidence_hash,
+            steps=verified_activity.steps+excluded.steps,evidence_hash=excluded.evidence_hash,
             attestation_id=excluded.attestation_id,captured_at=excluded.captured_at`)
-          .run(user.id, day.localDate, day.steps, dailyEvidence, verified.attestationId, this.iso());
+          .run(user.id, localDate, steps, dailyEvidence, verified.attestationId, this.iso());
       }
-      this.audit(user.id, 'activity.health_connect_verified', 'user', user.id, { dayCount: days.length, evidenceHash });
+      acceptedDays = daily.size;
+      this.audit(user.id, 'activity.health_connect_verified', 'user', user.id, { dayCount: acceptedDays, evidenceHash });
     });
-    return { acceptedDays: days.length, evidenceHash };
+    return { acceptedDays, evidenceHash };
+  }
+
+  issueTestnetDemoActivityNonce(user, challengeId) {
+    const challenge = this.assertDemoParticipant(user, challengeId);
+    if (!this.db.prepare('SELECT 1 FROM challenge_participations WHERE challenge_id=? AND user_id=?').get(challengeId, user.id)) {
+      throw forbidden('Join the challenge before sharing activity for testnet review.');
+    }
+    const nonce = opaqueToken();
+    this.db.prepare(`INSERT INTO testnet_demo_activity_nonces (nonce_hash,challenge_id,user_id,expires_at,consumed_at)
+      VALUES (?,?,?,?,NULL)`).run(sha256(nonce), challengeId, user.id, new Date(this.now().getTime() + 5 * 60_000).toISOString());
+    return { nonce, challengeId, startsOn: challenge.starts_on, endsOn: challenge.ends_on, expiresInSeconds: 300 };
+  }
+
+  submitTestnetDemoActivity(user, challengeId, input) {
+    const challenge = this.assertDemoParticipant(user, challengeId);
+    if (!this.db.prepare('SELECT 1 FROM challenge_participations WHERE challenge_id=? AND user_id=?').get(challengeId, user.id)) {
+      throw forbidden('Join the challenge before sharing activity for testnet review.');
+    }
+    const timezone = requiredText(input.timezone, 1, 100, 'timezone');
+    try { new Intl.DateTimeFormat('en-US', { timeZone: timezone }).format(this.now()); }
+    catch { throw bad('The device time zone is invalid.'); }
+    const records = validateDemoRecords(input.records, timezone, challenge, this.now());
+    const nonceHash = sha256(String(input.nonce ?? ''));
+    const nonceRow = this.db.prepare(`SELECT * FROM testnet_demo_activity_nonces
+      WHERE nonce_hash=? AND challenge_id=? AND user_id=? AND expires_at>? AND consumed_at IS NULL`)
+      .get(nonceHash, challengeId, user.id, this.iso());
+    if (!nonceRow) throw bad('Testnet review request expired or was already used. Refresh the activity and try again.');
+    const existing = this.db.prepare(`SELECT 1 FROM testnet_demo_activity_evidence
+      WHERE challenge_id=? AND user_id=? AND status IN ('pending','approved')`).get(challengeId, user.id);
+    if (existing) throw conflict('Activity evidence is already awaiting review or has been approved.');
+    // Not scoped to the challenge: a Health Connect record that backed one review can never back another.
+    const recordHashes = records.map(record => sha256(`${user.id}:${record.dataOrigin}:${record.recordId}`));
+    const summary = summarizeDemoRecords(records);
+    const totalSteps = summary.reduce((total, day) => total + day.steps, 0);
+    if (totalSteps > 900000) throw bad('This activity evidence exceeds the safe testnet review range.');
+    if (totalSteps < Number(challenge.target_steps)) {
+      throw bad(`Walk found ${totalSteps.toLocaleString('en-US')} reviewable steps; the challenge needs ${Number(challenge.target_steps).toLocaleString('en-US')}. Keep walking, sync Health Connect and share again. Nothing was submitted.`);
+    }
+    const evidenceHash = sha256(canonicalJson({ challengeId, userId: user.id, nonceHash, timezone, records: records.map((record, index) => ({ ...record, recordHash: recordHashes[index] })) }));
+    const evidenceId = id('evd');
+    transaction(this.db, () => {
+      const consumed = this.db.prepare(`UPDATE testnet_demo_activity_nonces SET consumed_at=?
+        WHERE nonce_hash=? AND consumed_at IS NULL AND expires_at>?`).run(this.iso(), nonceHash, this.iso());
+      if (consumed.changes !== 1) throw conflict('Testnet review request was already used.');
+      for (const recordHash of recordHashes) {
+        if (this.db.prepare('SELECT 1 FROM testnet_demo_activity_record_hashes WHERE record_hash=?').get(recordHash)) {
+          throw conflict('Some Health Connect records were already submitted. Refresh the source data and resubmit only new records.');
+        }
+      }
+      this.db.prepare(`INSERT INTO testnet_demo_activity_evidence
+        (id,challenge_id,user_id,evidence_hash,total_steps,summary_json,status,created_at)
+        VALUES (?,?,?,?,?,?,'pending',?)`).run(evidenceId, challengeId, user.id, evidenceHash, totalSteps, JSON.stringify(summary), this.iso());
+      for (const recordHash of recordHashes) {
+        this.db.prepare(`INSERT INTO testnet_demo_activity_record_hashes (record_hash,challenge_id,user_id,evidence_id)
+          VALUES (?,?,?,?)`).run(recordHash, challengeId, user.id, evidenceId);
+      }
+      this.audit(user.id, 'testnet_demo.activity_submitted', 'challenge', challengeId, { evidenceHash });
+    });
+    return this.demoEvidence(evidenceId);
+  }
+
+  listTestnetDemoActivityReviews(user, challengeId) {
+    this.assertDemoChallenge(challengeId);
+    const challenge = this.getChallenge(challengeId);
+    const isReviewer = this.isDemoReviewer(user, challenge);
+    const isParticipant = this.isDemoParticipantId(user, challengeId);
+    if (!isReviewer && !isParticipant) throw notFound('Activity review not found.');
+    const rows = isReviewer
+      ? this.db.prepare(`SELECT e.*,u.display_name,u.handle FROM testnet_demo_activity_evidence e
+          JOIN users u ON u.id=e.user_id WHERE e.challenge_id=? ORDER BY e.created_at DESC`).all(challengeId)
+      : this.db.prepare(`SELECT e.*,u.display_name,u.handle FROM testnet_demo_activity_evidence e
+          JOIN users u ON u.id=e.user_id WHERE e.challenge_id=? AND e.user_id=? ORDER BY e.created_at DESC`).all(challengeId, user.id);
+    return rows.map(row => ({
+      id: row.id, challengeId: row.challenge_id, participantId: isReviewer ? row.user_id : undefined,
+      displayName: row.display_name, handle: row.handle, totalSteps: row.total_steps,
+      evidenceHash: row.evidence_hash, summary: JSON.parse(row.summary_json), status: row.status,
+      reviewAcknowledged: Boolean(row.review_acknowledged), createdAt: row.created_at, reviewedAt: row.reviewed_at,
+    }));
+  }
+
+  reviewTestnetDemoActivity(user, evidenceId, input) {
+    const row = this.db.prepare('SELECT * FROM testnet_demo_activity_evidence WHERE id=?').get(evidenceId);
+    if (!row) throw notFound('Activity review not found.');
+    const challenge = this.assertDemoReviewer(user, row.challenge_id, row.user_id);
+    if (row.status !== 'pending') throw conflict('This activity evidence has already been reviewed.');
+    const decision = input.decision;
+    if (!['approve', 'reject'].includes(decision)) throw bad('Choose approve or reject.');
+    if (input.reviewedOnDevice !== true) throw bad('Confirm that you reviewed the activity against the participant’s Health Connect history on their device.');
+    if (decision === 'approve' && Number(row.total_steps) < Number(challenge.target_steps)) {
+      throw bad('The reviewed activity does not meet the challenge requirement.');
+    }
+    if (decision === 'approve' && this.db.prepare('SELECT 1 FROM reward_claims WHERE challenge_id=? AND user_id=?').get(row.challenge_id, row.user_id)) {
+      throw conflict('This participant already has a reward claim for the challenge.');
+    }
+    transaction(this.db, () => {
+      const result = this.db.prepare(`UPDATE testnet_demo_activity_evidence SET status=?,reviewed_by=?,review_acknowledged=1,reviewed_at=?
+        WHERE id=? AND status='pending'`).run(decision === 'approve' ? 'approved' : 'rejected', user.id, this.iso(), evidenceId);
+      if (result.changes !== 1) throw conflict('This activity evidence has already been reviewed.');
+      // A declined review must not burn the participant's records: release them so genuine, longer evidence can be resubmitted.
+      if (decision === 'reject') this.db.prepare('DELETE FROM testnet_demo_activity_record_hashes WHERE evidence_id=?').run(evidenceId);
+      this.audit(user.id, `testnet_demo.activity_${decision === 'approve' ? 'approved' : 'rejected'}`, 'challenge', row.challenge_id, { evidenceHash: row.evidence_hash, participantId: row.user_id });
+    });
+    return this.demoEvidence(evidenceId);
+  }
+
+  assertDemoChallenge(challengeId) {
+    const policy = this.demoPolicy;
+    if (this.rewardNetwork !== 'testnet' || !policy || policy.mode !== 'human-review-v1'
+      || !policy.challengeIds.has(challengeId)) {
+      throw notFound('Testnet activity review is not enabled for this challenge.');
+    }
+    const challenge = this.getChallenge(challengeId);
+    if (challenge.funding_status !== 'confirmed' || challenge.status !== 'active') {
+      throw forbidden('Testnet review is limited to the funded active demonstration challenge.');
+    }
+    return challenge;
+  }
+
+  assertDemoParticipant(user, challengeId) {
+    const challenge = this.assertDemoChallenge(challengeId);
+    if (!this.isDemoParticipantId(user, challengeId) || user.role !== 'user') {
+      throw forbidden('This account is not an authorized participant in the testnet demonstration.');
+    }
+    if (challenge.sponsor_id === user.id) throw forbidden('The sponsor cannot submit or claim activity for its own challenge.');
+    return challenge;
+  }
+
+  isDemoParticipantId(user, challengeId) {
+    return Boolean(this.demoPolicy?.mode === 'human-review-v1'
+      && this.demoPolicy.challengeIds.has(challengeId)
+      && this.demoPolicy.participantIds.has(user.id));
+  }
+
+  isDemoReviewer(user, challenge) {
+    return Boolean(this.rewardNetwork === 'testnet'
+      && this.demoPolicy?.mode === 'human-review-v1'
+      && this.demoPolicy.challengeIds.has(challenge.id)
+      && this.demoPolicy.reviewerIds.has(user.id)
+      && user.role === 'sponsor'
+      && challenge.sponsor_id === user.id);
+  }
+
+  assertDemoReviewer(user, challengeId, participantId) {
+    const challenge = this.assertDemoChallenge(challengeId);
+    if (!this.isDemoReviewer(user, challenge)) throw forbidden('Only the host-authorized sponsor can review this testnet evidence.');
+    if (user.id === participantId) throw forbidden('A participant cannot review their own activity.');
+    return challenge;
+  }
+
+  demoEvidence(evidenceId) {
+    const row = this.db.prepare('SELECT * FROM testnet_demo_activity_evidence WHERE id=?').get(evidenceId);
+    if (!row) throw notFound('Activity review not found.');
+    return {
+      id: row.id, challengeId: row.challenge_id, totalSteps: row.total_steps,
+      evidenceHash: row.evidence_hash, summary: JSON.parse(row.summary_json), status: row.status,
+      reviewAcknowledged: Boolean(row.review_acknowledged), createdAt: row.created_at, reviewedAt: row.reviewed_at,
+    };
+  }
+
+  demoReviewStatus(user, challenge) {
+    if (!this.isDemoParticipantId(user, challenge.id)) return null;
+    const row = this.db.prepare(`SELECT status,total_steps FROM testnet_demo_activity_evidence
+      WHERE challenge_id=? AND user_id=? ORDER BY created_at DESC LIMIT 1`).get(challenge.id, user.id);
+    return row ? { status: row.status, totalSteps: row.total_steps } : { status: 'not-submitted', totalSteps: 0 };
+  }
+
+  activityStepsForChallenge(userId, challenge) {
+    const production = this.db.prepare(`SELECT local_date,steps FROM verified_activity
+      WHERE user_id=? AND local_date BETWEEN ? AND ? AND source='health-connect'`).all(userId, challenge.starts_on, challenge.ends_on);
+    const daily = new Map(production.map(row => [row.local_date, Number(row.steps)]));
+    const allowlistedDemo = this.rewardNetwork === 'testnet'
+      && this.demoPolicy?.mode === 'human-review-v1'
+      && this.demoPolicy.challengeIds.has(challenge.id)
+      && this.demoPolicy.participantIds.has(userId);
+    if (allowlistedDemo) {
+      const approved = this.db.prepare(`SELECT summary_json FROM testnet_demo_activity_evidence
+        WHERE challenge_id=? AND user_id=? AND status='approved'`).all(challenge.id, userId);
+      const approvedDaily = new Map();
+      for (const row of approved) {
+        for (const day of JSON.parse(row.summary_json)) {
+          approvedDaily.set(day.localDate, (approvedDaily.get(day.localDate) ?? 0) + Number(day.steps));
+        }
+      }
+      for (const [date, steps] of approvedDaily) daily.set(date, Math.max(daily.get(date) ?? 0, steps));
+    }
+    return [...daily.values()].reduce((total, steps) => total + steps, 0);
   }
 
   leaderboard(user, communityId, from, to) {
@@ -288,8 +554,9 @@ export class WalkService {
       : challenge.status === 'cancelled' ? 'cancelled'
       : challenge.status === 'completed' || challenge.ends_on < today ? 'completed'
       : challenge.starts_on > today ? 'upcoming' : 'active';
-    const verifiedSteps = joined ? Number(this.db.prepare(`SELECT COALESCE(SUM(steps),0) total FROM verified_activity
-      WHERE user_id=? AND local_date BETWEEN ? AND ? AND source='health-connect'`).get(user.id, challenge.starts_on, challenge.ends_on).total) : 0;
+    const verifiedSteps = joined ? this.activityStepsForChallenge(user.id, challenge) : 0;
+    const demoReview = joined ? this.demoReviewStatus(user, challenge) : null;
+    const demoPolicyVisible = this.isDemoParticipantId(user, challenge.id) || this.isDemoReviewer(user, challenge);
     const detail = {
       id: challenge.id, title: challenge.title, description: challenge.description,
       target_steps: challenge.target_steps, starts_on: challenge.starts_on, ends_on: challenge.ends_on,
@@ -301,6 +568,7 @@ export class WalkService {
       sponsor_name: this.db.prepare('SELECT display_name FROM users WHERE id=?').get(challenge.sponsor_id).display_name,
       participant_count: participantCount, joined: Number(joined), claimed: Number(claimed),
       verified_steps: verifiedSteps,
+      ...(demoPolicyVisible ? { activity_review_status: demoReview?.status ?? null, activity_policy: 'testnet-demo-human-review' } : {}),
       funded: challenge.funding_status === 'confirmed',
       can_manage_funding: challenge.sponsor_id === user.id,
       ...(challenge.sponsor_id === user.id ? { funding_invoice: challenge.funding_invoice, funding_payment_hash: challenge.funding_payment_hash } : {}),
@@ -312,10 +580,11 @@ export class WalkService {
     const challenge = this.getChallenge(challengeId);
     this.assertChallengeAccess(user, challenge);
     const joined = Boolean(this.db.prepare('SELECT 1 FROM challenge_participations WHERE challenge_id=? AND user_id=?').get(challengeId, user.id));
-    const verifiedSteps = Number(this.db.prepare(`SELECT COALESCE(SUM(steps),0) total FROM verified_activity WHERE user_id=? AND local_date BETWEEN ? AND ? AND source='health-connect'`).get(user.id, challenge.starts_on, challenge.ends_on).total);
+    const verifiedSteps = this.activityStepsForChallenge(user.id, challenge);
+    const demoReview = this.demoReviewStatus(user, challenge);
     const existingClaim = this.db.prepare('SELECT status FROM reward_claims WHERE challenge_id=? AND user_id=?').get(challengeId, user.id);
     const funded = challenge.funding_status === 'confirmed' && challenge.status === 'active';
-    return { challengeId, eligible: funded && joined && verifiedSteps >= challenge.target_steps && !existingClaim, funded, joined, verifiedSteps, targetSteps: challenge.target_steps, claimStatus: existingClaim?.status ?? null, reason: !funded ? 'Challenge funding is not confirmed.' : !joined ? 'Join the challenge first.' : verifiedSteps < challenge.target_steps ? 'More verified steps are needed.' : existingClaim ? 'A claim already exists.' : null };
+    return { challengeId, eligible: funded && joined && verifiedSteps >= challenge.target_steps && !existingClaim, funded, joined, verifiedSteps, targetSteps: challenge.target_steps, claimStatus: existingClaim?.status ?? null, ...(demoReview ? { activityReviewStatus: demoReview.status, activityPolicy: 'testnet-demo-human-review' } : {}), reason: !funded ? 'Challenge funding is not confirmed.' : !joined ? 'Join the challenge first.' : verifiedSteps < challenge.target_steps && demoReview?.status === 'pending' ? 'Activity evidence is awaiting the authorized testnet sponsor’s review.' : verifiedSteps < challenge.target_steps ? 'More approved walking activity is needed.' : existingClaim ? 'A claim already exists.' : null };
   }
 
   challengeParticipants(user, challengeId) {
@@ -324,12 +593,12 @@ export class WalkService {
     this.assertChallengeAccess(user, challenge);
     if (!this.db.prepare('SELECT 1 FROM challenge_participations WHERE challenge_id=? AND user_id=?').get(challengeId, user.id)
       && challenge.sponsor_id !== user.id) throw forbidden('Join this challenge to see its participants.');
-    return this.db.prepare(`SELECT u.display_name,u.handle,p.joined_at,
-      COALESCE((SELECT SUM(a.steps) FROM verified_activity a WHERE a.user_id=p.user_id
-        AND a.local_date BETWEEN ? AND ? AND a.source='health-connect'),0) verified_steps
+    return this.db.prepare(`SELECT u.id user_id,u.display_name,u.handle,p.joined_at
       FROM challenge_participations p JOIN users u ON u.id=p.user_id
-      WHERE p.challenge_id=? ORDER BY verified_steps DESC,p.joined_at ASC,u.handle ASC`)
-      .all(challenge.starts_on, challenge.ends_on, challengeId)
+      WHERE p.challenge_id=? ORDER BY p.joined_at ASC,u.handle ASC`)
+      .all(challengeId)
+      .map(row => ({ ...row, verified_steps: this.activityStepsForChallenge(row.user_id, challenge) }))
+      .sort((a, b) => b.verified_steps - a.verified_steps || a.joined_at.localeCompare(b.joined_at) || a.handle.localeCompare(b.handle))
       .map((row, index) => ({ ...row, rank: index + 1 }));
   }
 
@@ -353,8 +622,7 @@ export class WalkService {
     if (!this.db.prepare('SELECT 1 FROM challenge_participations WHERE challenge_id=? AND user_id=?').get(challengeId, user.id)) {
       throw forbidden('Challenge participation is required.');
     }
-    const total = this.db.prepare(`SELECT COALESCE(SUM(steps),0) total FROM verified_activity
-      WHERE user_id=? AND local_date BETWEEN ? AND ? AND source='health-connect'`).get(user.id, challenge.starts_on, challenge.ends_on).total;
+    const total = this.activityStepsForChallenge(user.id, challenge);
     if (Number(total) < challenge.target_steps) throw bad('Verified Health Connect activity has not reached the target.');
     if (this.db.prepare('SELECT 1 FROM reward_claims WHERE challenge_id=? AND user_id=?').get(challengeId, user.id)) {
       throw conflict('Reward was already claimed.');
@@ -392,8 +660,10 @@ export class WalkService {
     if (this.rewardNetwork !== 'testnet' || this.payoutWorkerRunning) return [];
     this.payoutWorkerRunning = true;
     try {
-      await this.assertTestnetNetwork();
       const claims = this.db.prepare(`SELECT * FROM reward_claims WHERE status IN ('queued','paying') ORDER BY created_at LIMIT 20`).all();
+      // Nothing to reconcile: do not touch the network (avoids needless remote calls and false failure noise).
+      if (!claims.length) return [];
+      await this.assertTestnetNetwork();
       const results = [];
       for (const claim of claims) results.push(await this.processClaim(claim));
       return results;
@@ -525,6 +795,112 @@ export class WalkService {
 function positiveAmount(value, name) {
   if (!/^\d+$/.test(String(value)) || BigInt(value) <= 0n) throw bad(`${name} must be positive shannons.`);
   return BigInt(value);
+}
+function normalizeDemoPolicy(value) {
+  if (!value || value.mode !== 'human-review-v1') return null;
+  const collect = (items, name, maximum) => {
+    if (!Array.isArray(items) || items.length < 1 || items.length > maximum
+      || items.some(item => typeof item !== 'string' || item.length > 100)) {
+      throw new Error(`Testnet human-review policy ${name} allowlist is invalid.`);
+    }
+    const set = new Set(items);
+    if (set.size !== items.length) throw new Error(`Testnet human-review policy ${name} allowlist contains duplicates.`);
+    return set;
+  };
+  const policy = {
+    mode: value.mode,
+    challengeIds: collect(value.challengeIds, 'challenge', 1),
+    participantIds: collect(value.participantIds, 'participant', 5),
+    reviewerIds: collect(value.reviewerIds, 'reviewer', 2),
+  };
+  for (const idValue of policy.challengeIds) if (!/^chl_[a-z0-9-]{8,80}$/.test(idValue)) throw new Error('Testnet human-review challenge id is invalid.');
+  for (const idValue of [...policy.participantIds, ...policy.reviewerIds]) if (!/^usr_[a-z0-9-]{8,80}$/.test(idValue)) throw new Error('Testnet human-review account id is invalid.');
+  if ([...policy.participantIds].some(idValue => policy.reviewerIds.has(idValue))) throw new Error('Testnet human-review participant and reviewer accounts must be separate.');
+  return policy;
+}
+function validateDemoRecords(input, timezone, challenge, now) {
+  return validateHealthConnectRecords(input, timezone, challenge.starts_on, challenge.ends_on, now);
+}
+function validateHealthConnectRecords(input, timezone, startsOn, endsOn, now) {
+  if (!Array.isArray(input) || input.length < 1 || input.length > 500) throw bad('Provide 1–500 Health Connect step records for review.');
+  let dateFormatter;
+  try { dateFormatter = new Intl.DateTimeFormat('en-US', { timeZone: timezone, year: 'numeric', month: '2-digit', day: '2-digit' }); }
+  catch { throw bad('The device time zone is invalid.'); }
+  const localDay = timestamp => {
+    const parts = Object.fromEntries(dateFormatter.formatToParts(new Date(timestamp)).map(part => [part.type, part.value]));
+    return `${parts.year}-${parts.month}-${parts.day}`;
+  };
+  const nowMs = now.getTime();
+  const records = input.map((record, index) => {
+    if (!record || typeof record !== 'object' || Array.isArray(record)) throw bad('Health Connect record is invalid.');
+    const recordId = requiredText(record.recordId, 1, 256, 'recordId');
+    const dataOrigin = requiredText(record.dataOrigin, 3, 255, 'dataOrigin');
+    if (!/^[A-Za-z0-9_][A-Za-z0-9_.]{1,254}$/.test(dataOrigin) || dataOrigin === 'com.walklab.healthconnect') {
+      throw bad('Walk-generated or invalid Health Connect sources cannot qualify.');
+    }
+    const recordingMethod = Number(record.recordingMethod);
+    if (![1, 2].includes(recordingMethod)) throw bad('Manually entered or unknown Health Connect records do not qualify.');
+    const count = clampInteger(record.count, 1, 50000, 'record count');
+    const isoOffset = /T\d{2}:\d{2}:\d{2}(?:\.\d{1,9})?(?:Z|[+-]\d{2}:\d{2})$/;
+    if (typeof record.startTime !== 'string' || !isoOffset.test(record.startTime)
+      || typeof record.endTime !== 'string' || !isoOffset.test(record.endTime)) throw bad('Health Connect record times must include a time zone.');
+    const startMs = Date.parse(record.startTime);
+    const endMs = Date.parse(record.endTime);
+    const durationMs = endMs - startMs;
+    if (!Number.isFinite(startMs) || !Number.isFinite(endMs) || durationMs < 1000 || durationMs > 24 * 60 * 60_000) {
+      throw bad('A Health Connect activity interval is invalid.');
+    }
+    if (endMs > nowMs + 5 * 60_000) throw bad('Future-dated activity cannot be reviewed.');
+    const localDate = localDay(startMs);
+    if (localDay(Math.max(startMs, endMs - 1)) !== localDate) throw bad('Activity intervals crossing local midnight must be split before review.');
+    if (localDate < startsOn || localDate > endsOn) throw bad('Activity falls outside the eligible activity dates.');
+    if (count / (durationMs / 60_000) > 240) throw bad('An activity interval exceeds the reasonable walking-rate check.');
+    return {
+      index, recordId, dataOrigin, recordingMethod,
+      method: recordingMethod === 1 ? 'actively-recorded' : 'automatically-recorded',
+      count, startMs, endMs, localDate, startTime: record.startTime, endTime: record.endTime,
+    };
+  });
+  const ordered = [...records].sort((a, b) => a.startMs - b.startMs || a.endMs - b.endMs);
+  let latestEnd = -1;
+  for (const record of ordered) {
+    if (record.startMs < latestEnd) throw bad('Overlapping Health Connect records could double-count activity. Sync the source again and review the selected tracker.');
+    latestEnd = Math.max(latestEnd, record.endMs);
+  }
+  const dailyTotals = new Map();
+  for (const record of records) {
+    const total = (dailyTotals.get(record.localDate) ?? 0) + record.count;
+    if (total > 60000) throw bad('A daily activity total exceeds the demonstration anomaly limit and cannot be approved automatically.');
+    dailyTotals.set(record.localDate, total);
+  }
+  return records;
+}
+function localDateInTimezone(date, timezone) {
+  let formatter;
+  try { formatter = new Intl.DateTimeFormat('en-US', { timeZone: timezone, year: 'numeric', month: '2-digit', day: '2-digit' }); }
+  catch { throw bad('The device time zone is invalid.'); }
+  const parts = Object.fromEntries(formatter.formatToParts(date).map(part => [part.type, part.value]));
+  return `${parts.year}-${parts.month}-${parts.day}`;
+}
+function shiftDay(day, offset) {
+  const date = new Date(`${day}T00:00:00.000Z`);
+  date.setUTCDate(date.getUTCDate() + offset);
+  return date.toISOString().slice(0, 10);
+}
+function summarizeDemoRecords(records) {
+  const groups = new Map();
+  for (const record of records) {
+    const key = `${record.localDate}\u0000${record.dataOrigin}\u0000${record.method}`;
+    const group = groups.get(key) ?? { localDate: record.localDate, dataOrigin: record.dataOrigin, recordingMethod: record.method, recordCount: 0, steps: 0, first: record.startMs, last: record.endMs };
+    group.recordCount += 1;
+    group.steps += record.count;
+    group.first = Math.min(group.first, record.startMs);
+    group.last = Math.max(group.last, record.endMs);
+    groups.set(key, group);
+  }
+  const roundedQuarter = milliseconds => new Date(Math.floor(milliseconds / 900000) * 900000).toISOString();
+  return [...groups.values()].sort((a, b) => a.localDate.localeCompare(b.localDate) || a.dataOrigin.localeCompare(b.dataOrigin))
+    .map(({ first, last, ...group }) => ({ ...group, windowStart: roundedQuarter(first), windowEnd: roundedQuarter(last) }));
 }
 function requiredText(value, min, max, name) {
   const text = String(value ?? '').trim();

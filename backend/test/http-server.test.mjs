@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 
 import { createHttpServer } from '../src/http-server.mjs';
 import { openDatabase } from '../src/database.mjs';
@@ -11,6 +13,28 @@ class FiberForRoutes {
   async getInvoice() { return { status: 'Paid' }; }
 }
 class AttestationForRoutes { async verify() { throw new Error('No activity should be accepted in this route check.'); } }
+
+test('public preview serves the real product onboarding script under a same-origin policy', async t => {
+  const publicHtml = readFileSync(new URL('../public/index.html', import.meta.url), 'utf8');
+  const publicScript = readFileSync(new URL('../public/app.js', import.meta.url), 'utf8');
+  const server = createHttpServer({
+    service: { authenticate() { return { id: 'preview-test-user' }; } },
+    publicHtml, publicScript, androidApkPath: resolve('artifacts', 'missing-walk-test.apk'),
+  });
+  await new Promise(resolveListen => server.listen(0, '127.0.0.1', resolveListen));
+  t.after(() => server.close());
+  const base = `http://127.0.0.1:${server.address().port}`;
+  const page = await fetch(`${base}/`);
+  assert.equal(page.status, 200);
+  assert.match(await page.text(), /Go further,<br>together/);
+  assert.match(page.headers.get('content-security-policy'), /script-src 'self'/);
+  const script = await fetch(`${base}/assets/walk-web.js`);
+  assert.equal((await fetch(`${base}/app.js`)).status, 200);
+  assert.equal(script.status, 200);
+  assert.match(script.headers.get('content-type'), /javascript/);
+  assert.match(await script.text(), /\/v1\/auth\/register/);
+  assert.equal((await fetch(`${base}/download/android`)).status, 404);
+});
 
 test('authenticated HTTP routes keep private groups private and expose safe challenge details', async t => {
   const database = openDatabase(':memory:');
@@ -66,4 +90,63 @@ test('authenticated HTTP routes keep private groups private and expose safe chal
   assert.equal(participants.value.participants[0].verified_steps, 0);
   assert.equal((await request(`/v1/challenges/${challenge.value.id}/participants`, sponsorToken)).status, 200);
   assert.equal((await request('/v1/admin/payouts/process', walkerToken, {}, 'POST')).status, 404);
+});
+
+test('APK download is public, served only from the configured file, and a missing file is 404 not 401', async t => {
+  const { mkdtempSync, writeFileSync, rmSync } = await import('node:fs');
+  const { tmpdir } = await import('node:os');
+  const { join } = await import('node:path');
+  const directory = mkdtempSync(join(tmpdir(), 'walk-apk-'));
+  t.after(() => rmSync(directory, { recursive: true, force: true }));
+  const apk = join(directory, 'release.apk');
+  const service = { authenticate() { const error = new Error('Authentication required.'); error.status = 401; throw error; } };
+  const missing = createHttpServer({ service, androidApkPath: apk });
+  await new Promise(done => missing.listen(0, '127.0.0.1', done));
+  t.after(() => missing.close());
+  assert.equal((await fetch(`http://127.0.0.1:${missing.address().port}/download/android`)).status, 404);
+  writeFileSync(apk, Buffer.from('PK-test-apk'));
+  const response = await fetch(`http://127.0.0.1:${missing.address().port}/download/android`);
+  assert.equal(response.status, 200);
+  assert.equal(response.headers.get('content-type'), 'application/vnd.android.package-archive');
+  assert.equal(await response.text(), 'PK-test-apk');
+  const head = await fetch(`http://127.0.0.1:${missing.address().port}/download/android`, { method: 'HEAD' });
+  assert.equal(head.status, 200);
+  assert.equal(head.headers.get('content-length'), String('PK-test-apk'.length));
+  assert.equal((await fetch(`http://127.0.0.1:${missing.address().port}/download/%2e%2e/release.apk`)).status, 401);
+});
+
+test('web password field never demands more than the server and Android app accept', () => {
+  const html = readFileSync(new URL('../public/index.html', import.meta.url), 'utf8');
+  assert.ok(!/minlength="(1[1-9]|[2-9]\d)"/.test(html.match(/<input id="password"[^>]*>/)[0]), 'password minlength must not exceed the 10-character server minimum');
+});
+
+test('public page forbids native form submission so a failed script load cannot put credentials in a URL', async t => {
+  const publicHtml = readFileSync(new URL('../public/index.html', import.meta.url), 'utf8');
+  const server = createHttpServer({ service: { authenticate() { return { id: 'u' }; } }, publicHtml, publicScript: '//' });
+  await new Promise(done => server.listen(0, '127.0.0.1', done));
+  t.after(() => server.close());
+  const response = await fetch(`http://127.0.0.1:${server.address().port}/`);
+  assert.match(response.headers.get('content-security-policy'), /form-action 'none'/);
+  assert.match(publicHtml.match(/<form[^>]*id="auth-form"[^>]*>/)[0], /method="post"/);
+});
+
+test('credentials and payment secrets are rejected when sent in a URL', async t => {
+  const server = createHttpServer({ service: { authenticate() { return { id: 'u' }; } }, publicHtml: '<html></html>', publicScript: '//' });
+  await new Promise(done => server.listen(0, '127.0.0.1', done));
+  t.after(() => server.close());
+  const base = `http://127.0.0.1:${server.address().port}`;
+  for (const query of ['?password=abc', '?email=a%40b.c&Password=abc', '?token=zzz', '?payoutInvoice=fibt1', '?x=1&api_key=k']) {
+    const response = await fetch(`${base}/${query}`);
+    assert.equal(response.status, 400, query);
+    assert.doesNotMatch(await response.text(), /abc|zzz|fibt1/);
+  }
+  assert.equal((await fetch(`${base}/health?v=2`)).status, 200);
+});
+
+test('HEAD works for the page, script and health so uptime checks and link previews succeed', async t => {
+  const server = createHttpServer({ service: { authenticate() { throw new Error('should not authenticate'); } }, publicHtml: '<html></html>', publicScript: '//' });
+  await new Promise(done => server.listen(0, '127.0.0.1', done));
+  t.after(() => server.close());
+  const base = `http://127.0.0.1:${server.address().port}`;
+  for (const path of ['/', '/health', '/assets/walk-web.js']) assert.equal((await fetch(`${base}${path}`, { method: 'HEAD' })).status, 200, path);
 });

@@ -1,19 +1,36 @@
 import { Buffer } from 'node:buffer';
+import { createReadStream, existsSync, statSync } from 'node:fs';
 import { createServer } from 'node:http';
 
-export function createHttpServer({ service, allowedOrigins = [], publicHtml = '', requireHttps = false }) {
+export function createHttpServer({ service, allowedOrigins = [], publicHtml = '', publicScript = '', androidApkPath = '', requireHttps = false }) {
   return createServer(async (request, response) => {
     try {
       const url = new URL(request.url, 'http://walk.local');
       applyCors(request, response, allowedOrigins);
       if (requireHttps && request.headers['x-forwarded-proto'] !== 'https' && url.pathname !== '/health') return send(response, 426, { error: 'HTTPS is required.' });
       if (request.method === 'OPTIONS') return send(response, 204, null);
-      if (request.method === 'GET' && url.pathname === '/' && publicHtml) return sendHtml(response, publicHtml);
-      if (request.method === 'GET' && url.pathname === '/health') return send(response, 200, { status: 'ok' });
+      // Credentials and payment secrets must never travel in a URL (they end up in histories and logs).
+      if (SENSITIVE_QUERY_KEY.test(decodeQueryKeys(url))) return send(response, 400, { error: 'Sensitive values are never accepted in a URL.' });
+      if (['GET', 'HEAD'].includes(request.method) && url.pathname === '/' && publicHtml) return sendHtml(response, publicHtml);
+      if (['GET', 'HEAD'].includes(request.method) && ['/app.js', '/assets/walk-web.js'].includes(url.pathname) && publicScript) return sendScript(response, publicScript);
+      if (['GET', 'HEAD'].includes(request.method) && url.pathname === '/download/android') {
+        if (!androidApkPath || !existsSync(androidApkPath)) return send(response, 404, { error: 'The Android package is not currently available.' });
+        const stats = statSync(androidApkPath);
+        response.statusCode = 200;
+        response.setHeader('content-type', 'application/vnd.android.package-archive');
+        response.setHeader('content-length', stats.size);
+        response.setHeader('content-disposition', 'attachment; filename="Walk-Android.apk"');
+        response.setHeader('cache-control', 'no-cache');
+        if (request.method === 'HEAD') { response.end(); return; }
+        createReadStream(androidApkPath).pipe(response);
+        return;
+      }
+      if (['GET', 'HEAD'].includes(request.method) && url.pathname === '/health') return send(response, 200, { status: 'ok' });
 
       const body = ['POST', 'PUT', 'PATCH'].includes(request.method) ? await readJson(request) : {};
       if (request.method === 'POST' && url.pathname === '/v1/auth/register') return send(response, 201, service.register(body));
       if (request.method === 'POST' && url.pathname === '/v1/auth/login') return send(response, 200, service.login(body));
+      if (request.method === 'POST' && url.pathname === '/v1/account/password') return send(response, 200, service.changePassword(service.authenticate(bearer(request)), body));
 
       const user = service.authenticate(bearer(request));
       if (request.method === 'GET' && url.pathname === '/v1/me') return send(response, 200, { user });
@@ -25,6 +42,14 @@ export function createHttpServer({ service, allowedOrigins = [], publicHtml = ''
       if (request.method === 'POST' && url.pathname === '/v1/activity/sync') {
         return send(response, 200, await service.syncActivity(user, body, request.headers['x-walk-attestation']));
       }
+      let demoMatch = url.pathname.match(/^\/v1\/testnet-demo\/challenges\/([^/]+)\/activity\/nonce$/);
+      if (request.method === 'POST' && demoMatch) return send(response, 201, service.issueTestnetDemoActivityNonce(user, demoMatch[1]));
+      demoMatch = url.pathname.match(/^\/v1\/testnet-demo\/challenges\/([^/]+)\/activity$/);
+      if (request.method === 'POST' && demoMatch) return send(response, 201, service.submitTestnetDemoActivity(user, demoMatch[1], body));
+      demoMatch = url.pathname.match(/^\/v1\/testnet-demo\/challenges\/([^/]+)\/reviews$/);
+      if (request.method === 'GET' && demoMatch) return send(response, 200, { reviews: service.listTestnetDemoActivityReviews(user, demoMatch[1]) });
+      demoMatch = url.pathname.match(/^\/v1\/testnet-demo\/reviews\/([^/]+)$/);
+      if (request.method === 'POST' && demoMatch) return send(response, 200, service.reviewTestnetDemoActivity(user, demoMatch[1], body));
       if (request.method === 'GET' && url.pathname === '/v1/challenges') return send(response, 200, { challenges: service.listChallenges(user) });
       if (request.method === 'POST' && url.pathname === '/v1/sponsor/challenges') return send(response, 201, await service.createSponsoredChallenge(user, body));
       if (request.method === 'GET' && url.pathname === '/v1/claims') return send(response, 200, { claims: service.listClaims(user) });
@@ -71,7 +96,7 @@ async function readJson(request) {
   const chunks = [];
   for await (const chunk of request) {
     size += chunk.length;
-    if (size > 128 * 1024) {
+    if (size > 512 * 1024) {
       const error = new Error('Request body is too large.');
       error.status = 413;
       throw error;
@@ -105,6 +130,19 @@ function send(response, status, value) {
 function sendHtml(response, value) {
   response.statusCode = 200;
   response.setHeader('content-type', 'text/html; charset=utf-8');
-  response.setHeader('content-security-policy', "default-src 'self'; style-src 'unsafe-inline'; img-src 'self' data:; base-uri 'none'; frame-ancestors 'none'; form-action 'none'");
+  response.setHeader('content-security-policy', "default-src 'self'; script-src 'self'; connect-src 'self'; style-src 'unsafe-inline'; img-src 'self' data:; base-uri 'none'; frame-ancestors 'none'; form-action 'none'");
   response.end(value);
+}
+
+function sendScript(response, value) {
+  response.statusCode = 200;
+  response.setHeader('content-type', 'text/javascript; charset=utf-8');
+  response.setHeader('content-security-policy', "default-src 'none'; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'");
+  response.setHeader('cache-control', 'no-cache');
+  response.end(value);
+}
+
+const SENSITIVE_QUERY_KEY = /pass(word|wd)?|secret|token|api[_-]?key|authorization|preimage|invoice|seed|mnemonic|private/i;
+function decodeQueryKeys(url) {
+  return [...url.searchParams.keys()].join('\n');
 }
