@@ -1,6 +1,10 @@
 import { Buffer } from 'node:buffer';
 import { createReadStream, existsSync, statSync } from 'node:fs';
 import { createServer } from 'node:http';
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+
+const IMG_DIR = resolve(import.meta.dirname, '..', 'public', 'img');
 
 export function createHttpServer({ service, allowedOrigins = [], publicHtml = '', publicScript = '', androidApkPath = '', requireHttps = false }) {
   return createServer(async (request, response) => {
@@ -13,6 +17,14 @@ export function createHttpServer({ service, allowedOrigins = [], publicHtml = ''
       if (SENSITIVE_QUERY_KEY.test(decodeQueryKeys(url))) return send(response, 400, { error: 'Sensitive values are never accepted in a URL.' });
       if (['GET', 'HEAD'].includes(request.method) && url.pathname === '/' && publicHtml) return sendHtml(response, publicHtml);
       if (['GET', 'HEAD'].includes(request.method) && ['/app.js', '/assets/walk-web.js'].includes(url.pathname) && publicScript) return sendScript(response, publicScript);
+      const image = /^\/img\/([a-z0-9-]{1,40})\.png$/.exec(url.pathname);
+      if (image && ['GET', 'HEAD'].includes(request.method)) {
+        const file = resolve(IMG_DIR, `${image[1]}.png`);
+        if (!existsSync(file)) return send(response, 404, { error: 'Not found.' });
+        const bytes = readFileSync(file);
+        response.writeHead(200, { 'content-type': 'image/png', 'content-length': bytes.length, 'cache-control': 'public, max-age=3600' });
+        return response.end(request.method === 'HEAD' ? undefined : bytes);
+      }
       if (['GET', 'HEAD'].includes(request.method) && url.pathname === '/download/android') {
         if (!androidApkPath || !existsSync(androidApkPath)) return send(response, 404, { error: 'The Android package is not currently available.' });
         const stats = statSync(androidApkPath);

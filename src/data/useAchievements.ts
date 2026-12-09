@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 
 import { apiRequest, getSharedUser } from '../api/client';
 import { achievements as buildAchievements, dateKey, FREE_CHALLENGES, freeChallengeProgress, type Achievement } from '../domain';
@@ -21,11 +21,13 @@ export function useAchievements(activity: ActivityState) {
     void (async () => {
       const goal = activity.goal;
       let communities = 0; let challenges = 0; let rewards = 0;
-      for (const challenge of await listLocalChallenges()) {
-        const template = FREE_CHALLENGES.find(item => item.id === challenge.id);
-        if (!template || !challenge.joinedAt) continue;
-        if (freeChallengeProgress(template, dateKey(new Date(challenge.joinedAt)), activity.totals, goal, activity.today).done) challenges += 1;
-      }
+      try {
+        for (const challenge of await listLocalChallenges()) {
+          const template = FREE_CHALLENGES.find(item => item.id === challenge.id);
+          if (!template || !challenge.joinedAt) continue;
+          if (freeChallengeProgress(template, dateKey(new Date(challenge.joinedAt)), activity.totals, goal, activity.today).done) challenges += 1;
+        }
+      } catch { /* the step-based achievements below do not depend on local challenges */ }
       try {
         if (await getSharedUser()) {
           const [joined, claims] = await Promise.all([
@@ -53,5 +55,7 @@ export function useAchievements(activity: ActivityState) {
     return () => { live = false; };
   }, [activity.profile, activity.totals, activity.goal, activity.today]);
 
-  return { items, counts };
+  // Until the fuller evaluation (communities, challenges, saved unlock dates) is ready, show the step-based list immediately.
+  const fallback = useMemo<AchievementView[]>(() => buildAchievements({ totals: activity.totals, goal: activity.goal, today: activity.today }).map(item => ({ ...item, unlockedOn: null })), [activity.totals, activity.goal, activity.today]);
+  return { items: items.length ? items : fallback, counts };
 }
