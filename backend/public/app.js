@@ -51,6 +51,8 @@ $('#auth-toggle').addEventListener('click', () => {
   $('#auth-submit').textContent = registerMode ? 'Create account' : 'Sign in';
   $('#auth-toggle').textContent = registerMode ? 'I already have an account' : 'Create an account';
   $('#password').setAttribute('autocomplete', registerMode ? 'new-password' : 'current-password');
+  // Length is enforced when creating a password; signing in must never block an existing password.
+  if (registerMode) $('#password').setAttribute('minlength', '10'); else $('#password').removeAttribute('minlength');
   setMessage($('#auth-message'), '');
 });
 

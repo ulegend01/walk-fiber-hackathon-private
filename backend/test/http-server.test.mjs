@@ -113,3 +113,8 @@ test('APK download is public, served only from the configured file, and a missin
   assert.equal(head.headers.get('content-length'), String('PK-test-apk'.length));
   assert.equal((await fetch(`http://127.0.0.1:${missing.address().port}/download/%2e%2e/release.apk`)).status, 401);
 });
+
+test('web password field never demands more than the server and Android app accept', () => {
+  const html = readFileSync(new URL('../public/index.html', import.meta.url), 'utf8');
+  assert.ok(!/minlength="(1[1-9]|[2-9]\d)"/.test(html.match(/<input id="password"[^>]*>/)[0]), 'password minlength must not exceed the 10-character server minimum');
+});
