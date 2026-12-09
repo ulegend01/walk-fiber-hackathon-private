@@ -275,3 +275,9 @@ This log records verified engineering work and decisions for the CKB Fiber Produ
 - `artifacts/Walk-1.4.0-dev12-arm64-claims-refresh.apk`, 53,844,171 bytes, SHA-256 `92dfb0db0ced3e19200c506fca725ee63e20487435b2d9a733e9b01211225abf` (git-ignored).
 - Includes: direct Claim to Walk Wallet, shared refresh strategy, deposit dismissal, evidence exclusion reporting, funding screen redesign, wallet entry points shown only to authorised accounts.
 - Install pending: phone was not connected over USB (`adb devices` empty).
+
+## 2026-12-09 late: withdrawal executed, alpha 1 published
+- 1 CKB withdrawal executed via WalkWallet (see REWARD_SPRINT.md). History row bug (shown as "reserved") fixed.
+- Device-found bugs fixed: Home/Profile showed local profile not signed-in account; concurrent Health Connect syncs collided (Activity error banner); achievements list empty; invisible password placeholders; sign-in link shown while signed in.
+- Recovery tests added for Fiber-success/DB-failure on withdrawals and external payouts; processWithdrawals isolates per-row failures; restart-api.ps1 snapshot step fixed.
+- Alpha 1: `artifacts/Walk-1.4.0-alpha1-arm64.apk`, versionCode 10, SHA-256 51dabf67d590939125dbccaea1d16cff47a14d354c7cb486f795b40d30ea3928, 53,845,511 bytes, arm64 only, debug-key signed. Served at /download/android; download verified byte-identical from the public URL.
