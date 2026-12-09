@@ -162,3 +162,15 @@ const fallback = domain.selectSingleSourceEvidence([
 ], day);
 assert.equal(fallback.chosenOrigin, 'com.b.app');
 console.log('Walk domain tests: 25 assertions passed');
+
+// Invoice entry cleanup (paste / QR scan)
+{
+  const sample = 'fibt1000' + 'q'.repeat(60);
+  assert.equal(domain.normalizePayoutInvoice(`  ${sample.slice(0, 30)}\n${sample.slice(30)} `).invoice, sample);
+  assert.equal(domain.normalizePayoutInvoice(`fiber:${sample}`).invoice, sample);
+  assert.match(domain.normalizePayoutInvoice('fibb1000' + 'q'.repeat(60)).error, /mainnet/);
+  assert.match(domain.normalizePayoutInvoice('hello world').error, /does not look like/);
+  assert.match(domain.normalizePayoutInvoice('   ').error, /Paste or scan/);
+  assert.equal(domain.normalizePayoutInvoice('fibt1').error !== null, true);
+  console.log('Invoice normalisation assertions passed');
+}

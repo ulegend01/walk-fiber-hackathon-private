@@ -117,10 +117,18 @@ async function loadChallenges() {
   } catch (error) { list.innerHTML = `<div class="empty">${escapeHtml(error.message)} <button class="small-button" data-refresh="challenges">Try again</button></div>`; }
 }
 
+function poolExhausted(item) {
+  try {
+    if (item.funding_status !== 'confirmed' || item.budget_shannons == null) return false;
+    return BigInt(item.budget_shannons) - BigInt(item.reserved_shannons ?? 0) - BigInt(item.paid_shannons ?? 0) < BigInt(item.reward_per_user);
+  } catch { return false; }
+}
+
 function challengeCard(item) {
   const canJoin = item.phase === 'active' && !item.joined && !item.can_manage_funding;
-  const funding = item.funding_status === 'confirmed' ? 'Funded' : item.can_manage_funding ? 'Funding pending' : 'Not open';
-  const reward = item.funding_status === 'confirmed' ? `${ckb(item.reward_per_user)} per eligible finisher` : 'Sponsor funding is not confirmed';
+  const exhausted = poolExhausted(item);
+  const funding = exhausted ? 'Reward pool fully claimed' : item.funding_status === 'confirmed' ? 'Funded' : item.can_manage_funding ? 'Funding pending' : 'Not open';
+  const reward = exhausted ? `All ${ckb(item.budget_shannons)} of testnet rewards have been claimed. You can still walk this challenge for fun, but no further rewards are available.` : item.funding_status === 'confirmed' ? `${ckb(item.reward_per_user)} per eligible finisher` : 'Sponsor funding is not confirmed';
   const statusTone = item.phase === 'upcoming' || item.funding_status !== 'confirmed' ? 'gold' : '';
   return `<article class="item" data-challenge-id="${escapeHtml(item.id)}"><div class="item-top"><div><h4>${escapeHtml(item.title)}</h4><div class="meta">${escapeHtml(item.participant_count ?? 0)} participants · ${escapeHtml(date(item.starts_on))} – ${escapeHtml(date(item.ends_on))}</div></div><span class="pill ${statusTone}">${escapeHtml(funding)}</span></div><p class="copy">${escapeHtml(item.description)}</p><div class="meta">${escapeHtml(Number(item.target_steps).toLocaleString())} recorded steps · ${escapeHtml(reward)}</div>${item.joined ? `<p class="copy">Your approved progress: ${escapeHtml(Number(item.verified_steps ?? 0).toLocaleString())} steps${item.activity_review_status ? ` · ${escapeHtml(item.activity_review_status.replace('-', ' '))}` : ''}.</p>` : ''}<div class="item-actions">${canJoin ? `<button class="small-button primary" data-action="join-challenge" data-id="${escapeHtml(item.id)}">Join challenge</button>` : ''}${item.can_manage_funding && item.funding_status !== 'confirmed' ? `<button class="small-button" data-action="verify-funding" data-id="${escapeHtml(item.id)}">Check funding</button>` : ''}<button class="small-button" data-action="challenge-details" data-id="${escapeHtml(item.id)}">Details & people</button></div><div class="detail" id="challenge-detail-${escapeHtml(item.id)}" hidden></div></article>`;
 }
