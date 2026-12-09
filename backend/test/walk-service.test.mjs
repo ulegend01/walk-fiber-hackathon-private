@@ -1150,6 +1150,9 @@ test('ORIGINAL REWARD RETURN: credited once, linked to the original claim, never
   assert.equal(database.prepare("SELECT paid_shannons FROM sponsored_challenges WHERE id=?").get(challenge.id).paid_shannons, '0', 'the campaign is not charged again');
   const history = (await wallet.dashboard(user)).history;
   const detail = wallet.transactionDetail(user, history[0].id);
+  assert.equal(history[0].kind, 'recovered_reward');
+  assert.equal(detail.kind, 'recovered_reward');
+  assert.equal((await wallet.dashboard(user)).lifetimeRewardsReceivedShannons, '100000000', 'the recovered reward is not counted twice');
   assert.equal(detail.returnOfOriginalReward.originalPaymentHash, `0x${'e'.repeat(64)}`);
   assert.match(detail.mechanism, /genuine Fiber payment/);
   assert.ok(database.prepare("SELECT 1 FROM audit_events WHERE action='wallet.reward_return_prepared'").get());

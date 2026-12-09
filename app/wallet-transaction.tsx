@@ -10,7 +10,7 @@ import { KeyboardAwareScrollView } from '../src/components/keyboard';
 import { colors } from '../src/theme';
 
 type Detail = { id: string; kind: string; at: string; mechanism: string; fiberPaymentHash: string | null; entries: { account: string; deltaShannons: string }[]; feeShannons?: string; feeNote?: string; returnOfOriginalReward?: { originalPaymentHash: string; note: string } };
-export const WALLET_LABEL: Record<string, string> = { deposit: 'Deposit', reward_credit: 'Reward added to wallet', campaign_fund: 'Funded a campaign from wallet', campaign_fund_external: 'Campaign funded from external wallet', campaign_refund: 'Unused campaign funds returned', withdrawal_reserve: 'Withdrawal reserved', withdrawal_release: 'Withdrawal released', withdrawal_paid: 'Withdrawal paid', reward_paid_external: 'Reward paid to external wallet' };
+export const WALLET_LABEL: Record<string, string> = { deposit: 'Deposit', recovered_reward: 'Recovered reward', reward_credit: 'Reward added to wallet', campaign_fund: 'Funded a campaign from wallet', campaign_fund_external: 'Campaign funded from external wallet', campaign_refund: 'Unused campaign funds returned', withdrawal_reserve: 'Withdrawal reserved', withdrawal_release: 'Withdrawal released', withdrawal_paid: 'Withdrawal paid', reward_paid_external: 'Reward paid to external wallet' };
 
 export default function WalletTransaction() {
   const { id } = useLocalSearchParams<{ id: string }>();
