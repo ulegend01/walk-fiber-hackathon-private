@@ -266,3 +266,7 @@ This log records verified engineering work and decisions for the CKB Fiber Produ
 - Architecture decision in WALLET_ARCHITECTURE.md: custodial testnet ledger MVP (disabled unless `WALK_WALLET=testnet-custodial`), non-custodial Hosted LSP route deferred.
 - `backend/src/wallet.mjs`: append-only double-entry ledger, idempotent deposits, wallet-funded campaigns, claim-into-wallet (no Fiber hash), reserve-before-withdraw, reconciliation. Test added (39 backend tests pass). No live funds moved.
 - Community milestones (lifetime shared steps ladder, weekly goal reached, completed challenges); join-day rule stated in UI; sharing switch shows paused state; Home comparison reworded.
+
+## 2026-12-09 (night): wallet hardening and dev10
+- Allowlist (`wallet_access`, operator-only), ledger invariants, solvency gate, crash-recovery tests, QR display/scan (round-trip tested), campaign funding view, wallet screens, scoped Reward Sprint cap raise function (not yet run), return-of-original-reward proposal (not executed), HC record-id to dates map.
+- Backend deployed with WALK_WALLET on; [ACCOUNT IDENTIFIER REDACTED] and [ACCOUNT IDENTIFIER REDACTED] allowlisted; dev10 APK installed on the phone (sha256 aa591a4c…bc5). 43 backend tests pass.
