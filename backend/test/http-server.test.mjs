@@ -142,3 +142,11 @@ test('credentials and payment secrets are rejected when sent in a URL', async t 
   }
   assert.equal((await fetch(`${base}/health?v=2`)).status, 200);
 });
+
+test('HEAD works for the page, script and health so uptime checks and link previews succeed', async t => {
+  const server = createHttpServer({ service: { authenticate() { throw new Error('should not authenticate'); } }, publicHtml: '<html></html>', publicScript: '//' });
+  await new Promise(done => server.listen(0, '127.0.0.1', done));
+  t.after(() => server.close());
+  const base = `http://127.0.0.1:${server.address().port}`;
+  for (const path of ['/', '/health', '/assets/walk-web.js']) assert.equal((await fetch(`${base}${path}`, { method: 'HEAD' })).status, 200, path);
+});

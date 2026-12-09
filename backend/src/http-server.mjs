@@ -11,8 +11,8 @@ export function createHttpServer({ service, allowedOrigins = [], publicHtml = ''
       if (request.method === 'OPTIONS') return send(response, 204, null);
       // Credentials and payment secrets must never travel in a URL (they end up in histories and logs).
       if (SENSITIVE_QUERY_KEY.test(decodeQueryKeys(url))) return send(response, 400, { error: 'Sensitive values are never accepted in a URL.' });
-      if (request.method === 'GET' && url.pathname === '/' && publicHtml) return sendHtml(response, publicHtml);
-      if (request.method === 'GET' && ['/app.js', '/assets/walk-web.js'].includes(url.pathname) && publicScript) return sendScript(response, publicScript);
+      if (['GET', 'HEAD'].includes(request.method) && url.pathname === '/' && publicHtml) return sendHtml(response, publicHtml);
+      if (['GET', 'HEAD'].includes(request.method) && ['/app.js', '/assets/walk-web.js'].includes(url.pathname) && publicScript) return sendScript(response, publicScript);
       if (['GET', 'HEAD'].includes(request.method) && url.pathname === '/download/android') {
         if (!androidApkPath || !existsSync(androidApkPath)) return send(response, 404, { error: 'The Android package is not currently available.' });
         const stats = statSync(androidApkPath);
@@ -25,7 +25,7 @@ export function createHttpServer({ service, allowedOrigins = [], publicHtml = ''
         createReadStream(androidApkPath).pipe(response);
         return;
       }
-      if (request.method === 'GET' && url.pathname === '/health') return send(response, 200, { status: 'ok' });
+      if (['GET', 'HEAD'].includes(request.method) && url.pathname === '/health') return send(response, 200, { status: 'ok' });
 
       const body = ['POST', 'PUT', 'PATCH'].includes(request.method) ? await readJson(request) : {};
       if (request.method === 'POST' && url.pathname === '/v1/auth/register') return send(response, 201, service.register(body));
