@@ -1,4 +1,4 @@
-import { Link, useFocusEffect } from 'expo-router';
+import { Link, router, useFocusEffect } from 'expo-router';
 import { Compass, Plus, Ticket } from 'lucide-react-native';
 import { useCallback, useState } from 'react';
 import { Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
@@ -19,7 +19,7 @@ type Card = {
   my_steps: number | null; my_rank: number | null; goal_steps: number | null;
   active_challenges: { id: string; title: string; target_steps: number; ends_on: string; participant_count: number }[];
 };
-type Overview = { from: string; to: string; sharing: boolean; communities: Card[] };
+type Overview = { from: string; to: string; sharing: boolean; unique_total_steps: number; communities: Card[] };
 type Discoverable = { id: string; name: string; description: string; member_count: number; joined?: number };
 type Period = 'today' | 'week' | 'month';
 const PERIODS: { key: Period; label: string }[] = [{ key: 'today', label: 'Today' }, { key: 'week', label: 'This week' }, { key: 'month', label: 'This month' }];
@@ -55,7 +55,7 @@ export default function SocialRoute() {
   useFocusEffect(useCallback(() => { void load(period); }, [load, period]));
 
   const cards = overview?.communities ?? [];
-  const combined = cards.reduce((sum, card) => sum + card.total_steps, 0);
+  const combined = overview?.unique_total_steps ?? 0;
   const periodLabel = PERIODS.find(item => item.key === period)!.label.toLowerCase();
 
   return <SafeAreaView edges={['top']} style={styles.screen}>
@@ -63,8 +63,8 @@ export default function SocialRoute() {
       <View style={styles.head}>
         <Text style={styles.title}>Social</Text>
         <View style={styles.headActions}>
-          <Link href="/community/join" asChild><Pressable accessibilityRole="button" accessibilityLabel="Join with an invitation" style={styles.iconButton}><Ticket color={colors.forest} size={19} /></Pressable></Link>
-          <Link href="/community/create" asChild><Pressable accessibilityRole="button" accessibilityLabel="Create a community" style={[styles.iconButton, styles.iconPrimary]}><Plus color="#FFFFFF" size={19} /></Pressable></Link>
+          <Pressable accessibilityRole="button" accessibilityLabel="Join with an invitation" onPress={() => router.push('/community/join')} style={styles.iconButton}><Ticket color={colors.forest} size={19} /></Pressable>
+          <Pressable accessibilityRole="button" accessibilityLabel="Create a community" onPress={() => router.push('/community/create')} style={[styles.iconButton, styles.iconPrimary]}><Plus color="#FFFFFF" size={19} /></Pressable>
         </View>
       </View>
 
@@ -75,7 +75,7 @@ export default function SocialRoute() {
 
         {cards.length ? <View style={styles.summary}>
           <Text style={styles.summaryNumber}>{formatSteps(combined)}</Text>
-          <Text style={styles.summaryLabel}>steps from sharing members across your communities {periodLabel}</Text>
+          <Text style={styles.summaryLabel}>steps from members who share, across your communities {periodLabel} (each person counted once)</Text>
         </View> : null}
         {error ? <StatePanel title="Couldn’t update" body={error} /> : null}
 

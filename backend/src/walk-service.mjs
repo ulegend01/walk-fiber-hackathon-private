@@ -566,7 +566,13 @@ export class WalkService {
         active_challenges: challenges.map(c => ({ ...c, target_steps: Number(c.target_steps), participant_count: Number(c.participant_count) })),
       };
     });
-    return { from: start, to: end, sharing: Boolean(mine?.enabled), communities };
+    // Each person counted once, however many of my communities they share with me.
+    const unique = this.db.prepare(`SELECT COALESCE(SUM(t.steps),0) steps FROM (
+        SELECT s.user_id,SUM(s.steps) steps FROM social_daily_steps s JOIN social_sharing g ON g.user_id=s.user_id AND g.enabled=1
+        WHERE s.local_date BETWEEN ? AND ? AND s.user_id IN (
+          SELECT DISTINCT m2.user_id FROM community_memberships m2 WHERE m2.community_id IN (SELECT community_id FROM community_memberships WHERE user_id=?))
+        GROUP BY s.user_id) t`).get(start, end, user.id);
+    return { from: start, to: end, sharing: Boolean(mine?.enabled), unique_total_steps: Number(unique.steps), communities };
   }
 
   setCommunityGoal(user, communityId, input) {

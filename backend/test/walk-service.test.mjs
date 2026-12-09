@@ -461,6 +461,9 @@ test('community overview: combined totals, contribution, rank, ties, corrections
   assert.deepEqual([card.sharing_count, card.total_steps, card.today_steps, card.my_steps, card.my_rank], [2, 20000, 14000, 10000, 1], 'tie for first place');
   assert.equal(service.socialOverview(c, '2026-12-03', '2026-12-09').communities[0].my_rank, null, 'a non-sharing member sees no rank and contributes nothing');
 
+  const second = service.createCommunity(a, { name: 'Second crew', visibility: 'public' }); service.joinPublicCommunity(b, second.id);
+  assert.equal(service.socialOverview(a, '2026-12-03', '2026-12-09').unique_total_steps, 20000, 'people in two shared communities are counted once in the headline total');
+
   // Health Connect data changed: the corrected value replaces the old one
   service.submitSocialSteps(a, { days: [{ localDate: '2026-12-09', steps: 1000 }] });
   card = service.socialOverview(a, '2026-12-03', '2026-12-09').communities[0];
