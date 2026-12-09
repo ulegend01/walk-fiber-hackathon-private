@@ -17,7 +17,7 @@ Date: 2026-12-09. Branch `feature/walk-1.4-product`. Status labels:
 | Fitness | Per-day goal preserved | auto | `goal_steps` column; editing today's goal does not rewrite earlier days |
 | Fitness | Personal records | auto | Shows its coverage window; week/month records need fully stored periods; no lifetime claims |
 | Fitness | Achievements (15) with unlock dates and progress | auto (logic); persisted in `achievement_unlocks` | Not all financial |
-| Fitness | Deletion / revoked-permission handling | partial | Stored aggregates remain visible and flagged; Health Connect deletions are **not** retro-removed from stored totals (limitation) |
+| Fitness | Deletion / revoked-permission handling | partial | Last 30 days are fully re-read each sync, so Health Connect deletions there are reflected; older days stay as last read (cannot be re-checked without extended history) |
 | Challenges | Free on-device: best-day, streak, 7-day total, 30-day total | auto (progress logic); UI not device verified | Progress counts only after joining |
 | Challenges | Sponsored (testnet) with rules, pool, join | device (1.2/1.3) | Backend-verified lifecycle |
 | Challenges | Community / team cumulative challenges, challenge creation templates | **missing / planned** | |
@@ -42,3 +42,13 @@ Date: 2026-12-09. Branch `feature/walk-1.4-product`. Status labels:
 4. Evidence review screen with hard constraints and audit trail.
 5. Onboarding, settings depth, accessibility pass, web test.
 6. Research documents: competitor benchmarks (remaining sources), Fiber wallet options.
+
+## Test challenges (development only)
+| Challenge | Status |
+|---|---|
+| Quick Start, Mini Walk, Power Walk (solo, on-device) | implemented, domain logic auto-tested, **not yet device-tested** |
+| Friendly Race (multi-user), Team Sprint (team), Reward Sprint (sponsored, funded) | **not built**; need backend sub-day challenges; Reward Sprint needs your approval for funding |
+| Admin-created short challenges with configurable targets/types | **not built** |
+
+## Backend deployment 2026-12-09
+Cross-account replay protections are live on the demo API (see DEVLOG). Pre-1.4 evidence hashes were account-scoped and cannot be backfilled.
