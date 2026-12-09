@@ -1,4 +1,5 @@
 import * as SecureStore from 'expo-secure-store';
+import { datesForRecords, rememberRecordDays } from '../data/database';
 import { aggregateGroupByDuration, aggregateRecord, getChanges, getGrantedPermissions, initialize, requestPermission } from 'react-native-health-connect';
 
 import { upsertVerifiedActivity } from '../data/database';
@@ -49,7 +50,7 @@ const TOKEN_KEY = 'walk.hc.changes-token';
  * added for a day OLDER than the window is noticed here and that single day is re-aggregated. Rules:
  *  - no token yet: take one now (it only reports changes from this moment on);
  *  - token expired or any error: keep the stored history untouched, take a fresh token, rely on the 30-day re-read;
- *  - a deletion only names a record id, not a date, so deletions of records older than the window cannot be located;
+ *  - a deletion only names a record id: a local record-id-to-dates map (records seen through this log, including ones that span midnight) dates it; ids never seen cannot be located;
  *  - nothing is ever removed because of a failure or a revoked permission.
  */
 async function olderDaysChanged(window: readonly string[]): Promise<string[]> {
@@ -69,10 +70,22 @@ async function olderDaysChanged(window: readonly string[]): Promise<string[]> {
         await SecureStore.setItemAsync(TOKEN_KEY, fresh.nextChangesToken);
         return [];
       }
+      const remembered: { recordId: string; days: string[] }[] = [];
       for (const change of result.upsertionChanges) {
-        const startTime = (change.record as { startTime?: string }).startTime;
-        if (startTime) dirty.add(dateKey(new Date(startTime)));
+        const record = change.record as { startTime?: string; endTime?: string; metadata?: { id?: string } };
+        if (!record.startTime) continue;
+        const first = dateKey(new Date(record.startTime));
+        const last = record.endTime ? dateKey(new Date(record.endTime)) : first;
+        const days = [first]; // a record may span midnight: every local date it touches is affected
+        for (let day = first; day < last && days.length < 8; day = addDays(day, 1)) days.push(addDays(day, 1));
+        const id = record.metadata?.id;
+        if (id) { for (const old of await datesForRecords([id], false)) dirty.add(old); remembered.push({ recordId: id, days }); }
+        for (const day of days) dirty.add(day);
       }
+      await rememberRecordDays(remembered);
+      // A deletion names only the record id: the local map says which dates to re-read. Unknown ids cannot be dated and are skipped.
+      const deletedIds = result.deletionChanges.map(change => (change as { recordId?: string }).recordId).filter((id): id is string => Boolean(id));
+      for (const day of await datesForRecords(deletedIds, true)) dirty.add(day);
       token = result.nextChangesToken;
       await SecureStore.setItemAsync(TOKEN_KEY, token);
       if (!result.hasMore) break;

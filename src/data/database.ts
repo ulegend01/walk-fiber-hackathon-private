@@ -43,6 +43,11 @@ async function migrate(database: SQLite.SQLiteDatabase) {
       updated_at TEXT NOT NULL
     );
 
+    CREATE TABLE IF NOT EXISTS hc_record_days (
+      record_id TEXT PRIMARY KEY,
+      days TEXT NOT NULL
+    );
+
     CREATE TABLE IF NOT EXISTS verified_daily_activity (
       user_id TEXT NOT NULL,
       local_date TEXT NOT NULL,
@@ -198,6 +203,26 @@ export async function saveProfile(authSubjectId: string, input: ProfileInput) {
  * refreshed only for `goalFromDate` onward (normally today), so earlier days keep the goal they had.
  * The table keeps its historical name; these are ordinary tracked totals, not reward-verified evidence.
  */
+/** Local-only map from a Health Connect record id to the local dates it covers (a record can span midnight). Never sent anywhere. */
+export async function rememberRecordDays(records: readonly { recordId: string; days: readonly string[] }[]) {
+  if (!records.length) return;
+  const database = await getDatabase();
+  for (const record of records) await database.runAsync('INSERT OR REPLACE INTO hc_record_days (record_id, days) VALUES (?, ?)', record.recordId, record.days.join(','));
+}
+
+/** Dates affected by the given record ids, removing the mapping for deleted ones. Unknown ids simply yield nothing. */
+export async function datesForRecords(recordIds: readonly string[], forget: boolean): Promise<string[]> {
+  if (!recordIds.length) return [];
+  const database = await getDatabase();
+  const days = new Set<string>();
+  for (const recordId of recordIds) {
+    const row = await database.getFirstAsync<{ days: string }>('SELECT days FROM hc_record_days WHERE record_id = ?', recordId);
+    for (const day of (row?.days ?? '').split(',')) if (day) days.add(day);
+    if (forget && row) await database.runAsync('DELETE FROM hc_record_days WHERE record_id = ?', recordId);
+  }
+  return [...days];
+}
+
 export async function upsertVerifiedActivity(
   userId: string,
   activity: readonly { localDate: string; steps: number }[],
