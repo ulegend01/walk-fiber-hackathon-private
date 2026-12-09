@@ -3,7 +3,9 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { AppState } from 'react-native';
 
 import { getProfile, getVerifiedActivity } from './database';
+import { getApiToken } from '../api/client';
 import { getOrCreateLocalSubjectId } from './session';
+import { getSharing, pushSharedSteps } from './social';
 import { dateKey, type DayTotal, type UserProfile } from '../domain';
 import { stepAccess, syncRecentHistory, type StepAccess } from '../health/activity';
 
@@ -56,7 +58,11 @@ export function useActivity(): ActivityState {
       setAccess(result.access);
       if (result.error) setError('Could not refresh from Health Connect. Showing what is saved on this phone.');
       else if (result.access === 'granted') setLastSync(Date.now());
-      await load();
+      const fresh = await load();
+      // Keep opted-in shared totals current; failures are silent and never block the app.
+      if (fresh && result.access === 'granted' && (await getApiToken())) {
+        try { if ((await getSharing()).enabled) { const rows = await getVerifiedActivity(fresh.id, '2000-01-01', dateKey(new Date())); await pushSharedSteps(rows.map(row => ({ localDate: row.local_date, steps: row.steps })), dateKey(new Date())); } } catch { /* offline */ }
+      }
     } catch {
       setError('Could not refresh. Showing what is saved on this phone.');
     } finally { busy.current = false; setSyncing(false); }

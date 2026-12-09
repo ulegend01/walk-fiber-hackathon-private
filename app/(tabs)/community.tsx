@@ -8,10 +8,13 @@ import { apiRequest, getSharedUser, type SharedUser } from '../../src/api/client
 import { Avatar, PageHeader, SectionTitle, StatePanel } from '../../src/components/ui';
 import { getProfile, listUserCommunities, type LocalCommunity } from '../../src/data/database';
 import { getOrCreateLocalSubjectId } from '../../src/data/session';
+import { SharingPanel } from '../../src/components/social';
+import { useActivity } from '../../src/data/useActivity';
 import { colors } from '../../src/theme';
 
 type Community = { id: string; name: string; description: string; visibility?: string; role?: string; member_count: number; joined?: number };
 export default function CommunityRoute() {
+  const activity = useActivity();
   const [local, setLocal] = useState<LocalCommunity[]>([]);
   const [memberships, setMemberships] = useState<Community[]>([]);
   const [discover, setDiscover] = useState<Community[]>([]);
@@ -45,6 +48,8 @@ export default function CommunityRoute() {
         <Link href="/community/create" asChild><Pressable accessibilityRole="button" style={styles.primaryAction}><View style={styles.actionIcon}><Plus color={colors.forest} size={17}/></View><View style={styles.actionCopy}><Text style={styles.actionTitle}>Create a community</Text><Text style={styles.actionBody}>Start a private circle or open group</Text></View></Pressable></Link>
         <Link href="/community/join" asChild><Pressable accessibilityRole="button" style={styles.secondaryAction}><Text style={styles.secondaryText}>Join with an invitation</Text></Pressable></Link>
       </View>
+
+      {account ? <SharingPanel activity={activity} /> : null}
 
       {error ? <StatePanel title="Couldn’t update communities" body={error} /> : null}
       <SectionTitle>My communities</SectionTitle>

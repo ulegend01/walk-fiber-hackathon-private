@@ -7,6 +7,8 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { apiRequest, getSharedUser, type SharedUser } from '../../src/api/client';
 import { ActionButton, Avatar, SectionTitle, StatePanel, StatusPill } from '../../src/components/ui';
 import { getLocalCommunity, getLocalCommunityMembers } from '../../src/data/database';
+import { SocialLeaderboard } from '../../src/components/social';
+import { dateKey } from '../../src/domain';
 import { colors } from '../../src/theme';
 
 type Member = { user_id: string; id?: string; display_name: string; handle: string; role: string; steps?: number; active_days?: number };
@@ -72,6 +74,7 @@ export default function CommunityDetailRoute() {
       {invite ? <View style={styles.invite}><Text style={styles.inviteTitle}>One-use invitation</Text><Text selectable style={styles.inviteCode}>{invite}</Text><Text style={styles.inviteHelp}>Share sheet opened. This code expires after one use or seven days.</Text></View> : null}
       {error ? <Text accessibilityRole="alert" style={styles.error}>{error}</Text> : null}
       {members.length ? members.map(member => <View key={member.user_id} style={styles.memberRow}><Avatar name={member.display_name} size={38}/><View style={styles.memberCopy}><Text style={styles.memberName}>{member.display_name}</Text><Text style={styles.memberHandle}>@{member.handle} · {member.role}</Text></View></View>) : <StatePanel title={loading ? 'Loading members' : 'No members to show'} body="Membership information will appear here." />}
+      {account && community.role ? <><SectionTitle>Walking together</SectionTitle><SocialLeaderboard communityId={community.id} today={dateKey(new Date())} /></> : null}
       {account ? <><SectionTitle>Weekly movement</SectionTitle>{community.leaderboard.length ? community.leaderboard.map(member => <View key={member.user_id} style={styles.rankRow}><Text style={styles.rank}>{community.leaderboard.findIndex(entry => entry.user_id === member.user_id) + 1}</Text><View style={styles.memberCopy}><Text style={styles.memberName}>{member.display_name}</Text><Text style={styles.memberHandle}>@{member.handle} · {member.active_days ?? 0} active days</Text></View><Text style={styles.steps}>{Number(member.steps ?? 0).toLocaleString()}</Text></View>) : <StatePanel title="The week is just beginning" body="Verified movement will show as members sync accepted activity. Empty activity stays empty." />}</> : <View style={styles.localNote}><Text style={styles.localTitle}>Private to this phone</Text><Text style={styles.localBody}>This circle is stored locally. It does not yet have shared membership or a live leaderboard.</Text></View>}
     </> : null}
   </ScrollView></SafeAreaView>;
