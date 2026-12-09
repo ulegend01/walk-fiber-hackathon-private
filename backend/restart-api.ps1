@@ -1,6 +1,6 @@
 # Safe API restart: preflight -> database snapshot -> stop -> start -> health check -> automatic policy rollback if unhealthy.
 # Usage: powershell -File backend\restart-api.ps1
-$ErrorActionPreference = 'Stop'
+$ErrorActionPreference = 'Continue'   # native stderr warnings (node ExperimentalWarning) must not abort; exit codes are checked explicitly
 $root = Split-Path -Parent $PSScriptRoot
 Set-Location $root
 $policy = Join-Path $root 'backend\runtime\testnet-demo-policy.json'
@@ -12,7 +12,7 @@ if ($LASTEXITCODE -ne 0) { Write-Host 'Preflight failed: the API was NOT restart
 
 Write-Host '2/5 database snapshot'
 $stamp = Get-Date -Format 'yyyyMMdd-HHmmss'
-node -e "const {DatabaseSync}=require('node:sqlite');const d=new DatabaseSync('backend/data/walk.sqlite');d.exec('PRAGMA wal_checkpoint(TRUNCATE)');d.exec(`VACUUM INTO 'backend/runtime/walk-restart-$stamp.sqlite'`);d.close();" 2>$null
+node --no-warnings backend\snapshot.mjs "backend\runtime\walk-restart-$stamp.sqlite"
 if ($LASTEXITCODE -ne 0) { Write-Host 'Snapshot failed: the API was NOT restarted.'; exit 1 }
 
 Write-Host '3/5 stop'
