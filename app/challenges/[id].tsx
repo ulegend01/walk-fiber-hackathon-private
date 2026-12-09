@@ -16,7 +16,7 @@ type Challenge = {
   budget_shannons?: string; reserved_shannons?: string; paid_shannons?: string;
   funding_status?: string; status?: string; phase?: string; sponsor_name?: string;
   participant_count?: number; joined?: number; claimed?: number; can_manage_funding?: boolean;
-  starts_on?: string; ends_on?: string; verified_steps?: number; funding_invoice?: string;
+  starts_on?: string; ends_on?: string; verified_steps?: number; joined_at?: string | null; funding_invoice?: string;
   activity_policy?: 'testnet-demo-human-review'; activity_review_status?: 'not-submitted' | 'pending' | 'approved' | 'rejected' | null;
 };
 function poolIsExhausted(challenge: Challenge) {
@@ -103,7 +103,7 @@ export default function ChallengeDetailRoute() {
     if (!detail?.starts_on || !detail.ends_on) return;
     try {
       setBusy(true); setError('');
-      const submitted = await submitChallengeActivityForTestnetReview(detail.id, detail.starts_on, detail.ends_on);
+      const submitted = await submitChallengeActivityForTestnetReview(detail.id, detail.starts_on, detail.ends_on, detail.joined_at ?? null);
       setNotice(submitted.excludedCount ? `Shared ${submitted.totalSteps.toLocaleString()} recorded steps from ${submitted.sourceUsed}. ${submitted.excludedCount} unclear Health Connect ${submitted.excludedCount === 1 ? 'entry was' : 'entries were'} left out (manual, overlapping or spanning midnight), so they do not count.` : `Shared ${submitted.totalSteps.toLocaleString()} recorded steps from ${submitted.sourceUsed} for review.`);
       await refresh();
     } catch (caught) { setError(caught instanceof Error ? caught.message : 'Could not prepare activity for review.'); }

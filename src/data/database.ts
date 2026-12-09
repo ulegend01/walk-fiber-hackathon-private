@@ -1,6 +1,6 @@
 import * as SQLite from 'expo-sqlite';
 
-import type { ProfileInput, UserProfile } from '../domain';
+import { FREE_CHALLENGES, type ProfileInput, type UserProfile } from '../domain';
 
 const DATABASE_NAME = 'walk.db';
 let databasePromise: Promise<SQLite.SQLiteDatabase> | null = null;
@@ -96,7 +96,22 @@ async function migrate(database: SQLite.SQLiteDatabase) {
       paid_at TEXT,
       FOREIGN KEY (user_id) REFERENCES profiles(id) ON DELETE CASCADE
     );
+
+    CREATE TABLE IF NOT EXISTS achievement_unlocks (
+      user_id TEXT NOT NULL,
+      achievement_id TEXT NOT NULL,
+      unlocked_on TEXT NOT NULL,
+      PRIMARY KEY (user_id, achievement_id),
+      FOREIGN KEY (user_id) REFERENCES profiles(id) ON DELETE CASCADE
+    );
   `);
+  // The goal that applied on each day is kept, so changing today's goal never rewrites earlier days.
+  const columns = await database.getAllAsync<{ name: string }>('PRAGMA table_info(verified_daily_activity)');
+  if (!columns.some(column => column.name === 'goal_steps')) {
+    await database.execAsync('ALTER TABLE verified_daily_activity ADD COLUMN goal_steps INTEGER');
+    // Existing rows predate goal history; they take the goal in force when this update first ran.
+    await database.execAsync('UPDATE verified_daily_activity SET goal_steps = (SELECT daily_step_goal FROM profiles WHERE profiles.id = verified_daily_activity.user_id) WHERE goal_steps IS NULL');
+  }
 }
 export async function getDatabase() {
   if (!databasePromise) {
@@ -167,24 +182,30 @@ export async function saveProfile(authSubjectId: string, input: ProfileInput) {
   return getProfile(authSubjectId);
 }
 
+/**
+ * Stores Health Connect daily totals read on this phone. `goalSteps` is saved with each NEW day, and is
+ * refreshed only for `goalFromDate` onward (normally today), so earlier days keep the goal they had.
+ * The table keeps its historical name; these are ordinary tracked totals, not reward-verified evidence.
+ */
 export async function upsertVerifiedActivity(
   userId: string,
-  activity: readonly { localDate: string; steps: number }[]
+  activity: readonly { localDate: string; steps: number }[],
+  options: { goalSteps?: number; goalFromDate?: string } = {}
 ) {
   const database = await getDatabase();
   const capturedAt = new Date().toISOString();
+  const goal = options.goalSteps ?? null;
+  const goalFrom = options.goalFromDate ?? '9999-12-31';
   await database.withTransactionAsync(async () => {
     for (const day of activity) {
       await database.runAsync(
         `INSERT INTO verified_daily_activity
-          (user_id, local_date, steps, source, captured_at)
-         VALUES (?, ?, ?, 'health-connect', ?)
+          (user_id, local_date, steps, source, captured_at, goal_steps)
+         VALUES (?, ?, ?, 'health-connect', ?, ?)
          ON CONFLICT(user_id, local_date) DO UPDATE SET
-          steps = excluded.steps, captured_at = excluded.captured_at`,
-        userId,
-        day.localDate,
-        day.steps,
-        capturedAt
+          steps = excluded.steps, captured_at = excluded.captured_at,
+          goal_steps = CASE WHEN excluded.local_date >= ? AND excluded.goal_steps IS NOT NULL THEN excluded.goal_steps ELSE verified_daily_activity.goal_steps END`,
+        userId, day.localDate, day.steps, capturedAt, goal, goalFrom
       );
     }
   });
@@ -192,25 +213,47 @@ export async function upsertVerifiedActivity(
 
 export async function getVerifiedActivity(userId: string, fromDate: string, toDate: string) {
   const database = await getDatabase();
-  return database.getAllAsync<{ local_date: string; steps: number; captured_at: string }>(
-    `SELECT local_date,steps,captured_at FROM verified_daily_activity
+  return database.getAllAsync<{ local_date: string; steps: number; captured_at: string; goal_steps: number | null }>(
+    `SELECT local_date,steps,captured_at,goal_steps FROM verified_daily_activity
      WHERE user_id=? AND local_date BETWEEN ? AND ? ORDER BY local_date DESC`,
     userId, fromDate, toDate
   );
 }
 
+export async function getEarliestActivityDate(userId: string) {
+  const database = await getDatabase();
+  const row = await database.getFirstAsync<{ first: string | null }>('SELECT MIN(local_date) AS first FROM verified_daily_activity WHERE user_id=?', userId);
+  return row?.first ?? null;
+}
+
+export async function getAchievementUnlocks(userId: string) {
+  const database = await getDatabase();
+  const rows = await database.getAllAsync<{ achievement_id: string; unlocked_on: string }>('SELECT achievement_id, unlocked_on FROM achievement_unlocks WHERE user_id=?', userId);
+  return Object.fromEntries(rows.map(row => [row.achievement_id, row.unlocked_on])) as Record<string, string>;
+}
+
+/** Records the first date each achievement was seen earned; existing dates are never changed. */
+export async function recordAchievementUnlocks(userId: string, achievementIds: readonly string[], unlockedOn: string) {
+  if (!achievementIds.length) return;
+  const database = await getDatabase();
+  await database.withTransactionAsync(async () => {
+    for (const achievementId of achievementIds) {
+      await database.runAsync('INSERT OR IGNORE INTO achievement_unlocks (user_id, achievement_id, unlocked_on) VALUES (?, ?, ?)', userId, achievementId, unlockedOn);
+    }
+  });
+}
+
 export async function ensureStarterChallenge() {
   const database = await getDatabase();
-  await database.runAsync(
-    `INSERT OR IGNORE INTO local_challenges
-      (id, title, description, kind, target_steps, duration_days, joined_at)
-     VALUES (?, ?, ?, 'free', ?, ?, NULL)`,
-    'local-56000-seven-days',
-    '56K in seven days',
-    'A free, device-local challenge: reach 56,000 verified steps across seven days.',
-    56000,
-    7
-  );
+  // Existing rows (and a joined date) are never overwritten; new templates are added alongside them.
+  for (const template of FREE_CHALLENGES) {
+    await database.runAsync(
+      `INSERT OR IGNORE INTO local_challenges
+        (id, title, description, kind, target_steps, duration_days, joined_at)
+       VALUES (?, ?, ?, 'free', ?, ?, NULL)`,
+      template.id, template.title, template.description, template.target, template.durationDays
+    );
+  }
 }
 
 export async function listLocalChallenges(): Promise<LocalChallenge[]> {

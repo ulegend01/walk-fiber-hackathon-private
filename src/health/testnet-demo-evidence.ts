@@ -1,5 +1,6 @@
 import { aggregateRecord, getGrantedPermissions, initialize, readRecords, requestPermission } from 'react-native-health-connect';
 import { apiRequest } from '../api/client';
+import { getInstallId } from '../data/install';
 import { selectSingleSourceEvidence, type EvidenceExclusion } from '../domain/evidence';
 
 type HealthConnectStepsRecord = {
@@ -29,6 +30,7 @@ export async function submitChallengeActivityForTestnetReview(
   challengeId: string,
   startsOn: string,
   endsOn: string,
+  joinedAt: string | null,
 ): Promise<EvidenceSubmission> {
   if (!(await initialize())) throw new Error('Health Connect is not available on this device.');
   let permissions = await getGrantedPermissions();
@@ -40,7 +42,9 @@ export async function submitChallengeActivityForTestnetReview(
   if (!canReadSteps()) throw new Error('Allow Walk to read steps in Health Connect, then try again.');
 
   const timezone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
-  const startTime = localMidnight(startsOn);
+  // Activity that started before the participant joined never qualifies, so only read from the later of the two.
+  const joinedMs = joinedAt ? Date.parse(joinedAt) : 0;
+  const startTime = new Date(Math.max(Date.parse(localMidnight(startsOn)), joinedMs)).toISOString();
   const endTime = localMidnight(addLocalDay(endsOn));
   const rawRecords: HealthConnectStepsRecord[] = [];
   let pageToken: string | undefined;
@@ -61,9 +65,10 @@ export async function submitChallengeActivityForTestnetReview(
   // Records are submitted exactly as Health Connect returned them. Ambiguous ones (manual or unknown
   // source, crossing local midnight, or overlapping another record) are left out, never adjusted.
   const dayFormatter = new Intl.DateTimeFormat('en-CA', { timeZone: timezone, year: 'numeric', month: '2-digit', day: '2-digit' });
-  const { eligible: records, excluded, chosenOrigin } = selectSingleSourceEvidence(rawRecords, ms => dayFormatter.format(new Date(ms)));
+  const afterJoin = rawRecords.filter(record => Date.parse(record.startTime) >= joinedMs);
+  const { eligible: records, excluded, chosenOrigin } = selectSingleSourceEvidence(afterJoin, ms => dayFormatter.format(new Date(ms)));
   if (records.length > 500) throw new Error('This date range has too many source records to review safely. Try again after choosing a single step source in Health Connect.');
-  if (!records.length) throw new Error(describeNoEligibleRecords(rawRecords.length, excluded.map(item => ({ reason: item.reason, origin: item.record.dataOrigin, method: item.record.recordingMethod }))));
+  if (!records.length) throw new Error(describeNoEligibleRecords(afterJoin.length, excluded.map(item => ({ reason: item.reason, origin: item.record.dataOrigin, method: item.record.recordingMethod }))));
 
   // Health Connect's own aggregation de-duplicates sources by priority. If the raw records we would
   // submit add up to more than that de-duplicated total, the data is ambiguous and nothing is sent.
@@ -77,7 +82,7 @@ export async function submitChallengeActivityForTestnetReview(
   const request = await apiRequest<{ nonce: string }>(base + '/activity/nonce', { method: 'POST', body: '{}' });
   const submitted = await apiRequest<Omit<EvidenceSubmission, 'excludedCount' | 'excludedReasons' | 'sourceUsed'>>(base + '/activity', {
     method: 'POST',
-    body: JSON.stringify({ nonce: request.nonce, timezone, records }),
+    body: JSON.stringify({ nonce: request.nonce, timezone, deviceId: await getInstallId(), records }),
   });
   const excludedReasons: EvidenceSubmission['excludedReasons'] = {};
   for (const item of excluded) excludedReasons[item.reason] = (excludedReasons[item.reason] ?? 0) + 1;

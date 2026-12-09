@@ -175,35 +175,81 @@ console.log('Walk domain tests: 25 assertions passed');
   console.log('Invoice normalisation assertions passed');
 }
 
-// Activity insights, achievements and free challenges
+// Activity insights, history navigation, records, achievements and free challenges
 {
   const d = domain;
   const totals = [['2026-12-01', 9000], ['2026-12-02', 8000], ['2026-12-03', 12000], ['2026-12-04', 3000], ['2026-12-05', 8500], ['2026-12-06', 8200], ['2026-12-07', 9000]].map(([localDate, steps]) => ({ localDate, steps }));
-  assert.equal(d.addDays('2026-12-01', -1), '2026-11-30');
-  assert.equal(d.addDays('2026-12-31', 1), '2027-01-01');
+
+  // calendar arithmetic: month lengths, leap years, year boundaries
+  assert.equal(d.addDays('2026-12-01', -1), '2026-11-30'); assert.equal(d.addDays('2026-12-31', 1), '2027-01-01');
+  assert.equal(d.daysInMonth(2024, 2), 29); assert.equal(d.daysInMonth(2026, 2), 28); assert.equal(d.daysInMonth(2026, 4), 30); assert.equal(d.daysInMonth(2026, 12), 31);
+  assert.equal(d.monthEnd('2024-02-10'), '2024-02-29'); assert.equal(d.monthEnd('2026-02-10'), '2026-02-28');
+  assert.equal(d.shiftMonth('2026-01-15', -1), '2025-12-01'); assert.equal(d.shiftMonth('2026-12-15', 1), '2027-01-01'); assert.equal(d.shiftMonth('2026-03-31', -1), '2026-02-01');
+  assert.equal(d.weekStart('2026-12-09'), '2026-12-07', 'Wednesday belongs to the week starting Monday 7 Dec');
+  assert.equal(d.weekStart('2026-12-06'), '2026-11-30', 'Sunday belongs to the previous Monday');
+  assert.deepEqual(d.periodRange('week', '2026-12-09'), { from: '2026-12-07', to: '2026-12-13' });
+  assert.deepEqual(d.periodRange('month', '2026-02-14'), { from: '2026-02-01', to: '2026-02-28' });
+  assert.deepEqual(d.periodRange('year', '2026-06-01'), { from: '2026-01-01', to: '2026-12-31' });
+  assert.equal(d.shiftPeriod('week', '2026-12-09', -1), '2026-12-02'); assert.equal(d.shiftPeriod('year', '2026-06-01', -1), '2025-01-01'); assert.equal(d.shiftPeriod('day', '2026-03-01', -1), '2026-02-28');
+  assert.equal(d.daysBetween('2026-12-01', '2026-12-09'), 8);
+
+  // missing data is not zero
+  const week = d.daysInRange(totals, '2026-12-07', '2026-12-13', '2026-12-09');
+  assert.equal(week.length, 7); assert.equal(week[0].recorded, true); assert.equal(week[1].recorded, false); assert.equal(week[3].future, true); assert.equal(week[2].future, false);
+  const s = d.summarize(d.lastDays(totals, '2026-12-09', 9), 8000);
+  assert.equal(s.knownDays, 7, 'two unsynced days are not counted as zero-step days');
+  assert.deepEqual([s.total, s.average, s.goalDays, s.best.steps], [57700, 8243, 6, 12000]);
+  assert.equal(d.summarize([], 8000).best, null);
+
+  // calendar grid
+  const grid = d.monthGrid(totals, '2026-12-15', '2026-12-09');
+  assert.equal(grid.cells.length, 31); assert.equal(grid.leading, 1, '1 Dec 2026 is a Tuesday so one Monday blank precedes it');
+  assert.equal(d.monthGrid([], '2024-02-01', '2026-12-09').cells.length, 29);
+
+  // yearly view never fabricates months
+  const months = d.yearMonths(totals, 2026);
+  assert.equal(months[11].total, 57700); assert.equal(months[11].coveredDays, 7); assert.equal(months[10].total, null); assert.equal(months[0].average, null);
+
+  // streaks, with per-day goals preserved
   assert.equal(d.currentStreak(totals, 8000, '2026-12-07'), 3);
   assert.equal(d.currentStreak(totals, 8000, '2026-12-08'), 3, 'an unfinished day does not break the streak');
   assert.equal(d.currentStreak(totals, 8000, '2026-12-09'), 0, 'a missed full day does');
-  assert.equal(d.longestStreak(totals, 8000), 3);
-  assert.equal(d.longestStreak(totals, 0), 0);
-  const days = d.lastDays(totals, '2026-12-08', 9);
-  assert.equal(days.length, 9); assert.equal(days[0].localDate, '2026-11-30'); assert.equal(days[0].steps, 0); assert.equal(days.at(-1).steps, 0);
-  const s = d.summarize(d.lastDays(totals, '2026-12-07', 7), 8000);
-  assert.deepEqual([s.total, s.average, s.goalDays, s.activeDays, s.best.steps], [57700, 8243, 6, 7, 12000]);
-  assert.equal(d.summarize([], 8000).best, null);
+  assert.equal(d.longestStreak(totals, 8000), 3); assert.equal(d.longestStreak(totals, 0), 0);
+  const withGoals = totals.map(t => ({ ...t, goal: 12000 })); // goal was 12,000 back then
+  assert.equal(d.longestStreak(withGoals, 2000), 1, 'earlier days keep their own, higher goal even if the current goal is lowered (only the 12,000 day met it)');
+  assert.equal(d.longestStreak(totals, 2000), 7, 'days without a stored goal fall back to the current goal');
+
+  // comparisons
+  assert.equal(d.changeVersus(110, 100), 10); assert.equal(d.changeVersus(90, 100), -10); assert.equal(d.changeVersus(5, 0), null); assert.equal(d.changeVersus(5, null), null);
   assert.equal(d.estimateDistanceKm(10000), 7.5); assert.equal(d.estimateKcal(10000), 400);
-  const a = d.achievements(totals, 8000, '2026-12-07');
-  const byId = Object.fromEntries(a.map(x => [x.id, x]));
-  assert.equal(byId['first-goal'].earned, true); assert.equal(byId['streak-3'].earned, true); assert.equal(byId['streak-7'].earned, false);
-  assert.equal(byId['big-day'].earned, true); assert.equal(byId['week-70k'].earned, false); assert.match(byId['week-70k'].hint, /12,300 steps to go/);
+
+  // records say what they cover, and skip partial periods
+  const r = d.personalRecords(totals, 8000);
+  assert.deepEqual(r.coverage, { from: '2026-12-01', to: '2026-12-07', days: 7 });
+  assert.deepEqual(r.bestDay, { localDate: '2026-12-03', steps: 12000 });
+  assert.equal(r.bestWeek, null, 'one partial week is not a weekly record');
+  assert.equal(r.bestMonth, null, 'a month is only a record when fully covered');
+  assert.equal(r.longestStreak, 3); assert.equal(r.totalSteps, 57700);
+  const longHistory = Array.from({ length: 60 }, (_, i) => ({ localDate: d.addDays('2026-10-01', i), steps: 1000 + i }));
+  const lr = d.personalRecords(longHistory, 500);
+  assert.equal(lr.bestMonth.month, '2026-10', 'a fully covered month can be a record'); assert.ok(lr.bestWeek.steps > 0);
+  assert.equal(d.personalRecords([], 8000).coverage, null);
+
+  // achievements
+  const ach = Object.fromEntries(d.achievements({ totals, goal: 8000, today: '2026-12-07' }).map(x => [x.id, x]));
+  assert.equal(ach['first-walk'].earned, true); assert.equal(ach['day-10k'].earned, true); assert.equal(ach['day-20k'].earned, false);
+  assert.match(ach['day-20k'].hint, /8,000 steps to go/); assert.equal(ach['streak-3'].earned, true); assert.equal(ach['streak-7'].earned, false);
+  assert.equal(ach['first-community'].earned, false);
+  const social = Object.fromEntries(d.achievements({ totals, goal: 8000, today: '2026-12-07', communitiesJoined: 1, challengesCompleted: 1, rewardsReceived: 1 }).map(x => [x.id, x]));
+  assert.equal(social['first-community'].earned, true); assert.equal(social['first-reward'].earned, true); assert.equal(social['first-sponsored'].earned, false);
+
+  // free challenges
   const template = d.FREE_CHALLENGES.find(c => c.id === 'local-56000-seven-days');
   const p = d.freeChallengeProgress(template, '2026-12-01', totals, 8000, '2026-12-07');
   assert.equal(p.value, 57700); assert.equal(p.done, true); assert.equal(p.endsOn, '2026-12-07');
   const streak = d.freeChallengeProgress(d.FREE_CHALLENGES.find(c => c.kind === 'goal-streak'), '2026-12-01', totals, 8000, '2026-12-07');
   assert.equal(streak.value, 3); assert.equal(streak.done, false); assert.equal(streak.daysLeft, 7);
-  const early = d.freeChallengeProgress(template, '2026-12-05', totals, 8000, '2026-12-07');
-  assert.equal(early.value, 8500 + 8200 + 9000, 'steps before joining never count');
-  const expired = d.freeChallengeProgress(template, '2026-11-01', totals, 8000, '2026-12-07');
-  assert.equal(expired.expired, true);
+  assert.equal(d.freeChallengeProgress(template, '2026-12-05', totals, 8000, '2026-12-07').value, 8500 + 8200 + 9000, 'steps before joining never count');
+  assert.equal(d.freeChallengeProgress(template, '2026-11-01', totals, 8000, '2026-12-07').expired, true);
   console.log('Insights assertions passed');
 }

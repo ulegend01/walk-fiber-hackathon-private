@@ -1,0 +1,73 @@
+import { useFocusEffect } from 'expo-router';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { AppState } from 'react-native';
+
+import { getProfile, getVerifiedActivity } from './database';
+import { getOrCreateLocalSubjectId } from './session';
+import { dateKey, type DayTotal, type UserProfile } from '../domain';
+import { stepAccess, syncRecentHistory, type StepAccess } from '../health/activity';
+
+export type ActivityState = {
+  profile: UserProfile | null;
+  totals: DayTotal[];
+  today: string;
+  goal: number;
+  access: StepAccess | 'unknown';
+  syncing: boolean;
+  lastSync: number | null;
+  error: string;
+  refresh: (requestAccess?: boolean) => Promise<void>;
+};
+
+/** Loads the local profile and stored history, then syncs recent days from Health Connect (at most once a minute automatically). */
+export function useActivity(): ActivityState {
+  const [profile, setProfile] = useState<UserProfile | null>(null);
+  const [totals, setTotals] = useState<DayTotal[]>([]);
+  const [access, setAccess] = useState<StepAccess | 'unknown'>('unknown');
+  const [syncing, setSyncing] = useState(false);
+  const [lastSync, setLastSync] = useState<number | null>(null);
+  const [error, setError] = useState('');
+  const [today, setToday] = useState(dateKey(new Date()));
+  const busy = useRef(false);
+  const lastAuto = useRef(0);
+
+  const load = useCallback(async () => {
+    const subject = await getOrCreateLocalSubjectId();
+    const local = await getProfile(subject);
+    setProfile(local);
+    const now = dateKey(new Date());
+    setToday(now);
+    if (!local) return null;
+    const rows = await getVerifiedActivity(local.id, '2000-01-01', now);
+    setTotals(rows.map(row => ({ localDate: row.local_date, steps: row.steps, goal: row.goal_steps })));
+    return local;
+  }, []);
+
+  const refresh = useCallback(async (requestAccess = false, automatic = false) => {
+    if (busy.current) return;
+    if (automatic && Date.now() - lastAuto.current < 60_000) return;
+    busy.current = true;
+    if (automatic) lastAuto.current = Date.now();
+    setSyncing(true); setError('');
+    try {
+      const local = await load();
+      if (!local) return;
+      const result = await syncRecentHistory(local.id, local.dailyStepGoal, requestAccess);
+      setAccess(result.access);
+      if (result.error) setError('Could not refresh from Health Connect. Showing what is saved on this phone.');
+      else if (result.access === 'granted') setLastSync(Date.now());
+      await load();
+    } catch {
+      setError('Could not refresh. Showing what is saved on this phone.');
+    } finally { busy.current = false; setSyncing(false); }
+  }, [load]);
+
+  useFocusEffect(useCallback(() => { void refresh(false, true); }, [refresh]));
+  useEffect(() => {
+    const subscription = AppState.addEventListener('change', state => { if (state === 'active') void refresh(false, true); });
+    return () => subscription.remove();
+  }, [refresh]);
+  useEffect(() => { void stepAccess(false).then(setAccess); }, []);
+
+  return { profile, totals, today, goal: profile?.dailyStepGoal ?? 8000, access, syncing, lastSync, error, refresh: (request = false) => refresh(request, false) };
+}

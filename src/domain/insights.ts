@@ -1,9 +1,10 @@
 /**
- * Pure activity insights built only from the user's own daily step totals.
- * Nothing here invents data: days with no stored total count as zero steps, and distance/energy
- * are labelled estimates derived from steps (real distance needs extra Health Connect permissions).
+ * Pure activity insights built only from the user's own stored daily step totals.
+ * Nothing here invents data. A day with no stored row is "no data" (distinct from a recorded 0), and
+ * distance/energy are labelled estimates derived from steps. Each day keeps the goal that applied on
+ * that day, so changing today's goal never rewrites earlier achievements.
  */
-export type DayTotal = { localDate: string; steps: number };
+export type DayTotal = { localDate: string; steps: number; goal?: number | null };
 
 export function dateKey(date: Date) {
   return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
@@ -15,26 +16,35 @@ export function addDays(key: string, delta: number) {
   return dateKey(date);
 }
 
-/** The last `count` days ending at `today`, oldest first, zero-filled where nothing is stored. */
-export function lastDays(totals: readonly DayTotal[], today: string, count: number): DayTotal[] {
-  const byDate = new Map(totals.map(row => [row.localDate, row.steps]));
+export function daysBetween(from: string, to: string) {
+  return Math.round((new Date(`${to}T12:00:00`).getTime() - new Date(`${from}T12:00:00`).getTime()) / 86400000);
+}
+
+const goalOf = (day: DayTotal, fallback: number) => (day.goal && day.goal > 0 ? day.goal : fallback);
+const metGoal = (day: DayTotal, fallback: number) => fallback > 0 && day.steps >= goalOf(day, fallback);
+
+/** The last `count` days ending at `today`, oldest first. `recorded` is false where nothing is stored. */
+export function lastDays(totals: readonly DayTotal[], today: string, count: number) {
+  const byDate = new Map(totals.map(row => [row.localDate, row]));
   return Array.from({ length: count }, (_, index) => {
     const localDate = addDays(today, index - (count - 1));
-    return { localDate, steps: byDate.get(localDate) ?? 0 };
+    const row = byDate.get(localDate);
+    return { localDate, steps: row?.steps ?? 0, goal: row?.goal ?? null, recorded: Boolean(row) };
   });
 }
 
 export function currentStreak(totals: readonly DayTotal[], goal: number, today: string) {
-  const byDate = new Map(totals.map(row => [row.localDate, row.steps]));
-  // Today still counts if the goal is met; if not, it simply has not broken the streak yet.
-  let cursor = (byDate.get(today) ?? 0) >= goal ? today : addDays(today, -1);
+  const byDate = new Map(totals.map(row => [row.localDate, row]));
+  const met = (key: string) => { const row = byDate.get(key); return Boolean(row) && metGoal(row!, goal); };
+  // Today still counts when the goal is met; otherwise it simply has not broken the streak yet.
+  let cursor = met(today) ? today : addDays(today, -1);
   let streak = 0;
-  while ((byDate.get(cursor) ?? 0) >= goal && goal > 0) { streak += 1; cursor = addDays(cursor, -1); }
+  while (met(cursor)) { streak += 1; cursor = addDays(cursor, -1); }
   return streak;
 }
 
 export function longestStreak(totals: readonly DayTotal[], goal: number) {
-  const met = new Set(totals.filter(row => row.steps >= goal).map(row => row.localDate));
+  const met = new Set(totals.filter(row => metGoal(row, goal)).map(row => row.localDate));
   let best = 0;
   for (const date of met) {
     if (met.has(addDays(date, -1))) continue; // only start counting at the beginning of a run
@@ -42,18 +52,21 @@ export function longestStreak(totals: readonly DayTotal[], goal: number) {
     while (met.has(cursor)) { length += 1; cursor = addDays(cursor, 1); }
     best = Math.max(best, length);
   }
-  return goal > 0 ? best : 0;
+  return best;
 }
 
-export function summarize(days: readonly DayTotal[], goal: number) {
-  const total = days.reduce((sum, day) => sum + day.steps, 0);
-  const best = days.reduce<DayTotal | null>((top, day) => (!top || day.steps > top.steps ? day : top), null);
+export function summarize(days: readonly (DayTotal & { recorded?: boolean })[], goal: number) {
+  const known = days.filter(day => day.recorded !== false);
+  const total = known.reduce((sum, day) => sum + day.steps, 0);
+  const best = known.reduce<DayTotal | null>((top, day) => (!top || day.steps > top.steps ? day : top), null);
   return {
     total,
-    average: days.length ? Math.round(total / days.length) : 0,
+    knownDays: known.length,
+    // The average only uses days with stored data; a missing day is not a day of zero steps.
+    average: known.length ? Math.round(total / known.length) : 0,
     best: best && best.steps > 0 ? best : null,
-    goalDays: days.filter(day => day.steps >= goal).length,
-    activeDays: days.filter(day => day.steps > 0).length,
+    goalDays: known.filter(day => metGoal(day, goal)).length,
+    activeDays: known.filter(day => day.steps > 0).length,
   };
 }
 
@@ -61,41 +74,163 @@ export function summarize(days: readonly DayTotal[], goal: number) {
 export function estimateDistanceKm(steps: number) { return Math.round(steps * 0.75) / 1000; }
 export function estimateKcal(steps: number) { return Math.round(steps * 0.04); }
 
-export type Achievement = { id: string; title: string; body: string; earned: boolean; progress: number; hint: string };
+// ---------- periods and navigation ----------
 
-export function achievements(totals: readonly DayTotal[], goal: number, today: string): Achievement[] {
+export type PeriodKind = 'day' | 'week' | 'month' | 'year';
+
+/** Monday-based weeks, matching most walking apps outside the US. */
+export function weekStart(key: string) {
+  const day = new Date(`${key}T12:00:00`).getDay(); // 0 = Sunday
+  return addDays(key, -((day + 6) % 7));
+}
+
+export function monthStart(key: string) { return `${key.slice(0, 7)}-01`; }
+
+export function daysInMonth(year: number, month1: number) { return new Date(year, month1, 0).getDate(); }
+
+export function monthEnd(key: string) {
+  const [year, month] = key.split('-').map(Number);
+  return `${key.slice(0, 7)}-${String(daysInMonth(year, month)).padStart(2, '0')}`;
+}
+
+export function shiftMonth(key: string, delta: number) {
+  const [year, month] = key.split('-').map(Number);
+  const target = new Date(year, month - 1 + delta, 1);
+  return dateKey(target);
+}
+
+export function periodRange(kind: PeriodKind, anchor: string) {
+  if (kind === 'day') return { from: anchor, to: anchor };
+  if (kind === 'week') { const from = weekStart(anchor); return { from, to: addDays(from, 6) }; }
+  if (kind === 'month') return { from: monthStart(anchor), to: monthEnd(anchor) };
+  return { from: `${anchor.slice(0, 4)}-01-01`, to: `${anchor.slice(0, 4)}-12-31` };
+}
+
+export function shiftPeriod(kind: PeriodKind, anchor: string, delta: number) {
+  if (kind === 'day') return addDays(anchor, delta);
+  if (kind === 'week') return addDays(anchor, 7 * delta);
+  if (kind === 'month') return shiftMonth(anchor, delta);
+  return `${Number(anchor.slice(0, 4)) + delta}-01-01`;
+}
+
+/** All dates in a range, each with its stored row if any. Future days are flagged so charts do not show them as empty. */
+export function daysInRange(totals: readonly DayTotal[], from: string, to: string, today: string) {
+  const byDate = new Map(totals.map(row => [row.localDate, row]));
+  const out: { localDate: string; steps: number; goal: number | null; recorded: boolean; future: boolean }[] = [];
+  for (let key = from; key <= to; key = addDays(key, 1)) {
+    const row = byDate.get(key);
+    out.push({ localDate: key, steps: row?.steps ?? 0, goal: row?.goal ?? null, recorded: Boolean(row), future: key > today });
+  }
+  return out;
+}
+
+/** Calendar grid for a month: leading blanks (Monday first), then every day. */
+export function monthGrid(totals: readonly DayTotal[], anchor: string, today: string) {
+  const { from, to } = periodRange('month', anchor);
+  const cells = daysInRange(totals, from, to, today);
+  const leading = (new Date(`${from}T12:00:00`).getDay() + 6) % 7;
+  return { leading, cells };
+}
+
+/** Monthly totals for a year. Months with no stored days are `null`, never zero. */
+export function yearMonths(totals: readonly DayTotal[], year: number) {
+  return Array.from({ length: 12 }, (_, index) => {
+    const prefix = `${year}-${String(index + 1).padStart(2, '0')}`;
+    const rows = totals.filter(row => row.localDate.startsWith(prefix));
+    const days = daysInMonth(year, index + 1);
+    if (!rows.length) return { month: index + 1, total: null as number | null, average: null as number | null, coveredDays: 0, days };
+    const total = rows.reduce((sum, row) => sum + row.steps, 0);
+    return { month: index + 1, total, average: Math.round(total / rows.length), coveredDays: rows.length, days };
+  });
+}
+
+/** Percentage change versus a previous comparable period; null when there is nothing to compare against. */
+export function changeVersus(current: number, previous: number | null) {
+  if (previous === null || previous <= 0) return null;
+  return Math.round(((current - previous) / previous) * 100);
+}
+
+/** Records, each stating the coverage it is computed from so it is never mislabelled as lifetime. */
+export function personalRecords(totals: readonly DayTotal[], goal: number) {
+  if (!totals.length) return { coverage: null, bestDay: null, bestWeek: null, bestMonth: null, longestStreak: 0, totalSteps: 0, goalDays: 0 };
+  const sorted = [...totals].sort((a, b) => a.localDate.localeCompare(b.localDate));
+  const byWeek = new Map<string, number>();
+  const byMonth = new Map<string, number>();
+  for (const row of sorted) {
+    byWeek.set(weekStart(row.localDate), (byWeek.get(weekStart(row.localDate)) ?? 0) + row.steps);
+    byMonth.set(row.localDate.slice(0, 7), (byMonth.get(row.localDate.slice(0, 7)) ?? 0) + row.steps);
+  }
+  const top = <T,>(entries: [string, number][], fn: (key: string, value: number) => T) => {
+    const best = entries.reduce<[string, number] | null>((acc, entry) => (!acc || entry[1] > acc[1] ? entry : acc), null);
+    return best && best[1] > 0 ? fn(best[0], best[1]) : null;
+  };
+  const bestDay = sorted.reduce((acc, row) => (row.steps > acc.steps ? row : acc), sorted[0]);
+  const lastKnown = sorted[sorted.length - 1].localDate;
+  return {
+    coverage: { from: sorted[0].localDate, to: lastKnown, days: sorted.length },
+    bestDay: bestDay.steps > 0 ? { localDate: bestDay.localDate, steps: bestDay.steps } : null,
+    // A week or month is only a fair record when every day of it is stored; partial periods are skipped.
+    bestWeek: top([...byWeek].filter(([start]) => addDays(start, 6) <= lastKnown && start >= sorted[0].localDate), (start, steps) => ({ start, steps })),
+    bestMonth: top([...byMonth].filter(([month]) => monthEnd(`${month}-01`) <= lastKnown && `${month}-01` >= sorted[0].localDate), (month, steps) => ({ month, steps })),
+    longestStreak: longestStreak(sorted, goal),
+    totalSteps: sorted.reduce((sum, row) => sum + row.steps, 0),
+    goalDays: sorted.filter(row => metGoal(row, goal)).length,
+  };
+}
+
+// ---------- achievements ----------
+
+export type Achievement = { id: string; title: string; body: string; group: 'steps' | 'habit' | 'social'; earned: boolean; progress: number; hint: string };
+
+export type AchievementContext = {
+  totals: readonly DayTotal[]; goal: number; today: string;
+  communitiesJoined?: number; challengesCompleted?: number; communityChallengesCompleted?: number;
+  sponsoredChallengesCompleted?: number; rewardsReceived?: number;
+};
+
+export function achievements(context: AchievementContext): Achievement[] {
+  const { totals, goal, today } = context;
   const lifetime = totals.reduce((sum, day) => sum + day.steps, 0);
   const bestDay = totals.reduce((max, day) => Math.max(max, day.steps), 0);
-  const goalDays = totals.filter(day => day.steps >= goal).length;
-  const longest = longestStreak(totals, goal);
-  const now = currentStreak(totals, goal, today);
-  const week = lastDays(totals, today, 7).reduce((sum, day) => sum + day.steps, 0);
-  const item = (id: string, title: string, body: string, value: number, target: number, unit: string): Achievement => ({
-    id, title, body, earned: value >= target, progress: Math.min(value / target, 1),
+  const goalDays = totals.filter(day => metGoal(day, goal)).length;
+  const streak = Math.max(longestStreak(totals, goal), currentStreak(totals, goal, today));
+  const activeDays = totals.filter(day => day.steps > 0).length;
+  const item = (id: string, group: Achievement['group'], title: string, body: string, value: number, target: number, unit: string): Achievement => ({
+    id, group, title, body, earned: value >= target, progress: Math.min(value / target, 1),
     hint: value >= target ? 'Earned' : `${Math.max(target - value, 0).toLocaleString()} ${unit} to go`,
   });
   return [
-    item('first-goal', 'First goal', 'Reach your daily goal once', goalDays, 1, goalDays === 1 ? 'day' : 'days'),
-    item('streak-3', 'Three in a row', 'Meet your goal three days running', Math.max(longest, now), 3, 'days'),
-    item('streak-7', 'A week in motion', 'Meet your goal seven days running', Math.max(longest, now), 7, 'days'),
-    item('big-day', 'Ten-thousand day', 'Walk 10,000 steps in one day', bestDay, 10000, 'steps'),
-    item('week-70k', 'Strong week', 'Walk 70,000 steps in seven days', week, 70000, 'steps'),
-    item('lifetime-100k', '100K club', 'Walk 100,000 recorded steps', lifetime, 100000, 'steps'),
-    item('lifetime-500k', '500K club', 'Walk 500,000 recorded steps', lifetime, 500000, 'steps'),
+    item('first-walk', 'steps', 'First walk', 'Record your first steps in Walk', activeDays, 1, 'day'),
+    item('day-5k', 'steps', '5,000 steps in a day', 'Reach 5,000 steps in one day', bestDay, 5000, 'steps'),
+    item('day-10k', 'steps', '10,000 steps in a day', 'Reach 10,000 steps in one day', bestDay, 10000, 'steps'),
+    item('day-20k', 'steps', '20,000 steps in a day', 'Reach 20,000 steps in one day', bestDay, 20000, 'steps'),
+    item('lifetime-100k', 'steps', '100K steps', 'Walk 100,000 steps recorded in Walk', lifetime, 100000, 'steps'),
+    item('lifetime-500k', 'steps', '500K steps', 'Walk 500,000 steps recorded in Walk', lifetime, 500000, 'steps'),
+    item('first-goal', 'habit', 'Goal reached', 'Reach your daily goal once', goalDays, 1, 'day'),
+    item('streak-3', 'habit', 'Three in a row', 'Meet your goal three days running', streak, 3, 'days'),
+    item('streak-7', 'habit', 'A full week', 'Meet your goal seven days running', streak, 7, 'days'),
+    item('streak-30', 'habit', 'Thirty-day streak', 'Meet your goal thirty days running', streak, 30, 'days'),
+    item('first-community', 'social', 'Joined a community', 'Join your first community', context.communitiesJoined ?? 0, 1, 'community'),
+    item('first-challenge', 'social', 'Challenge complete', 'Complete a challenge', context.challengesCompleted ?? 0, 1, 'challenge'),
+    item('first-community-challenge', 'social', 'Team effort', 'Complete a community challenge', context.communityChallengesCompleted ?? 0, 1, 'challenge'),
+    item('first-sponsored', 'social', 'Sponsored finisher', 'Complete a sponsored challenge', context.sponsoredChallengesCompleted ?? 0, 1, 'challenge'),
+    item('first-reward', 'social', 'First reward', 'Receive a reward from a sponsored challenge', context.rewardsReceived ?? 0, 1, 'reward'),
   ];
 }
 
+// ---------- free challenges ----------
+
 export type FreeChallengeKind = 'period-total' | 'best-day' | 'goal-streak';
 export type FreeChallengeTemplate = {
-  id: string; title: string; description: string; kind: FreeChallengeKind; target: number; durationDays: number;
+  id: string; title: string; description: string; kind: FreeChallengeKind; target: number; durationDays: number; unit: string; tag: string;
 };
 
 /** Free, on-device challenges. Progress comes only from the user's own history after they join. */
 export const FREE_CHALLENGES: readonly FreeChallengeTemplate[] = [
-  { id: 'local-10k-day', title: 'One big day', description: 'Walk 10,000 steps in a single day within a week.', kind: 'best-day', target: 10000, durationDays: 7 },
-  { id: 'local-streak-5', title: 'Five-day streak', description: 'Meet your daily goal five days in a row within two weeks.', kind: 'goal-streak', target: 5, durationDays: 14 },
-  { id: 'local-56000-seven-days', title: '56K in seven days', description: 'Reach 56,000 steps across seven days.', kind: 'period-total', target: 56000, durationDays: 7 },
-  { id: 'local-250k-month', title: '250K in a month', description: 'Reach 250,000 steps across thirty days.', kind: 'period-total', target: 250000, durationDays: 30 },
+  { id: 'local-10k-day', title: 'One big day', description: 'Walk 10,000 steps in a single day. You have a week.', kind: 'best-day', target: 10000, durationDays: 7, unit: 'steps in a day', tag: 'Daily target' },
+  { id: 'local-streak-5', title: 'Five-day streak', description: 'Meet your daily goal five days in a row within two weeks.', kind: 'goal-streak', target: 5, durationDays: 14, unit: 'days in a row', tag: 'Consistency' },
+  { id: 'local-56000-seven-days', title: '56K in seven days', description: 'Reach 56,000 steps across seven days.', kind: 'period-total', target: 56000, durationDays: 7, unit: 'steps', tag: 'Weekly total' },
+  { id: 'local-250k-month', title: '250K in a month', description: 'Reach 250,000 steps across thirty days.', kind: 'period-total', target: 250000, durationDays: 30, unit: 'steps', tag: 'Monthly total' },
 ];
 
 export function freeChallengeProgress(template: FreeChallengeTemplate, joinedOn: string, totals: readonly DayTotal[], goal: number, today: string) {
@@ -106,6 +241,5 @@ export function freeChallengeProgress(template: FreeChallengeTemplate, joinedOn:
   else if (template.kind === 'best-day') value = window.reduce((max, row) => Math.max(max, row.steps), 0);
   else value = longestStreak(window, goal);
   const done = value >= template.target;
-  const daysLeft = Math.max(0, Math.round((new Date(`${endsOn}T12:00:00`).getTime() - new Date(`${today}T12:00:00`).getTime()) / 86400000));
-  return { value, target: template.target, fraction: Math.min(value / template.target, 1), done, endsOn, daysLeft, expired: !done && today > endsOn };
+  return { value, target: template.target, fraction: Math.min(value / template.target, 1), done, endsOn, daysLeft: Math.max(0, daysBetween(today, endsOn)), expired: !done && today > endsOn };
 }
