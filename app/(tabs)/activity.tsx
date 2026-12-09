@@ -28,16 +28,17 @@ function periodLabel(kind: PeriodKind, anchor: string) {
 export default function ActivityRoute() {
   const { profile, totals, today, goal, access, syncing, error, refresh } = useActivity();
   const [kind, setKind] = useState<PeriodKind>('week');
-  const [anchor, setAnchor] = useState(today);
+  const [anchorRaw, setAnchor] = useState(today);
+  const anchor = anchorRaw > today ? today : anchorRaw;
   const [selected, setSelected] = useState<string | null>(null);
-  const [hourly, setHourly] = useState<HourlySteps | null>(null);
-  const [hour, setHour] = useState<number | null>(null);
+  const [hourlyState, setHourly] = useState<{ key: string; data: HourlySteps | null } | null>(null);
+  const [hourPick, setHour] = useState<{ key: string; hour: number } | null>(null);
+  const hourly = hourlyState && hourlyState.key === anchor ? hourlyState.data : null;
+  const hour = hourPick && hourPick.key === anchor ? hourPick.hour : null;
   const [picker, setPicker] = useState(false);
   const [pickerMonth, setPickerMonth] = useState(today);
   const [historyNote, setHistoryNote] = useState('');
   const [loadingHistory, setLoadingHistory] = useState(false);
-
-  useEffect(() => { setAnchor(current => (current > today ? today : current)); }, [today]);
 
   const range = periodRange(kind, anchor);
   const isCurrent = range.from <= today && today <= range.to;
@@ -51,10 +52,9 @@ export default function ActivityRoute() {
   const earliest = totals.length ? totals.reduce((min, row) => (row.localDate < min ? row.localDate : min), totals[0].localDate) : null;
 
   useEffect(() => {
-    setHourly(null); setHour(null);
     if (kind !== 'day') return;
     let live = true;
-    void readHourlySteps(anchor).then(result => { if (live) setHourly(result); });
+    void readHourlySteps(anchor).then(result => { if (live) setHourly({ key: anchor, data: result }); });
     return () => { live = false; };
   }, [kind, anchor, totals.length]);
 
@@ -111,7 +111,7 @@ export default function ActivityRoute() {
         {dayToday?.recorded ? <Text style={styles.estimate}>≈ {estimateDistanceKm(dayToday.steps).toLocaleString(undefined, { maximumFractionDigits: 1 })} km · ≈ {estimateKcal(dayToday.steps)} kcal (estimates from steps)</Text> : null}
         <SectionTitle>Through the day</SectionTitle>
         {hourly ? <>
-          <HourlyChart hours={hourly} selected={hour} onSelect={setHour} />
+          <HourlyChart hours={hourly} selected={hour} onSelect={value => setHour({ key: anchor, hour: value })} />
           <Text style={styles.detailLine}>{hour === null ? 'Tap a bar for that hour’s exact steps.' : `${String(hour).padStart(2, '0')}:00 – ${String((hour + 1) % 24).padStart(2, '0')}:00 · ${formatSteps(hourly[hour].steps)} steps`}</Text>
         </> : <StatePanel title="No hourly detail" body="Health Connect did not return an hourly breakdown for this day." />}
       </View> : null}
