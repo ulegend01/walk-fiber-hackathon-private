@@ -27,7 +27,7 @@ const number = (shannons = '0') => ckb(shannons).replace(' CKB', '');
 
 export default function Wallet() {
   const [data, setData] = useState<Dashboard | null>(null); const [error, setError] = useState(''); const [hidden, setHidden] = useState(false); const [filter, setFilter] = useState<(typeof FILTERS)[number]['id']>('all'); const [busy, setBusy] = useState(false);
-  const load = useCallback(async () => { try { setData(await apiRequest<Dashboard>('/v1/wallet')); setError(''); } catch (caught) { setError(caught instanceof Error ? caught.message : 'Could not load the wallet.'); } }, []);
+  const load = useCallback(async () => { try { setData(await apiRequest<Dashboard>('/v1/wallet')); setError(''); } catch (caught) { setData(null); setError(caught instanceof Error ? caught.message : 'Could not load the wallet.'); } }, []);
   useRefreshOn(load, { topics: ['wallet', 'claims'], poll: Boolean(data?.pendingDeposits?.length || data?.pendingWithdrawals?.length) });
   const mask = (text: string) => (hidden ? '••••' : text);
   const groups = useMemo(() => {

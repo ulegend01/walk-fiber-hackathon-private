@@ -1,7 +1,7 @@
 import { Link, router } from 'expo-router';
 import { useRefreshOn } from '../../src/data/refresh';
 import { Compass, Plus, Ticket } from 'lucide-react-native';
-import { useCallback, useState } from 'react';
+import { useCallback, useRef, useState } from 'react';
 import { Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
@@ -35,6 +35,7 @@ export default function SocialRoute() {
   const [local, setLocal] = useState<LocalCommunity[]>([]);
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(true);
+  const lastAccountId = useRef<string | null | undefined>(undefined);
 
   const load = useCallback(async (which: Period) => {
     setLoading(true); setError('');
@@ -42,6 +43,8 @@ export default function SocialRoute() {
       const profile = await getProfile(await getOrCreateLocalSubjectId());
       setLocal(profile ? await listUserCommunities(profile.id) : []);
       const user = await getSharedUser(); setAccount(user);
+      // A different account (or sign-out) must never keep showing the previous account's communities, even if the next fetch fails.
+      if (lastAccountId.current !== (user?.id ?? null)) { lastAccountId.current = user?.id ?? null; setOverview(null); setDiscover([]); }
       if (user) {
         const today = dateKey(new Date());
         const from = which === 'today' ? today : which === 'week' ? weekStart(today) : monthStart(today);

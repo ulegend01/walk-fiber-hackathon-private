@@ -1,7 +1,7 @@
 import { Link, router } from 'expo-router';
 import { useRefreshOn } from '../../src/data/refresh';
 import { Award, ChevronRight, Users } from 'lucide-react-native';
-import { useCallback, useState } from 'react';
+import { useCallback, useRef, useState } from 'react';
 import { Pressable, RefreshControl, StyleSheet, Text, TextInput, View } from 'react-native';
 import { KeyboardAwareScrollView as ScrollView } from '../../src/components/keyboard';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -35,12 +35,14 @@ export default function ChallengesRoute() {
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(true);
   const [filter, setFilter] = useState<Filter>('active');
+  const lastAccountId = useRef<string | null | undefined>(undefined);
 
   const refresh = useCallback(async () => {
     setLoading(true); setError('');
     try {
       const [local, user] = await Promise.all([listLocalChallenges(), getSharedUser()]);
       setFreeChallenges(local); setAccount(user);
+      if (lastAccountId.current !== (user?.id ?? null)) { lastAccountId.current = user?.id ?? null; setSponsored([]); setOthers([]); }
       if (user) {
         const result = await apiRequest<{ challenges: SponsoredChallenge[] }>('/v1/challenges');
         setSponsored(result.challenges);

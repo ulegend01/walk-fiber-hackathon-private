@@ -460,3 +460,22 @@ test('MILESTONES: a plan the budget cannot cover is refused at creation', async 
   const sponsor = service.authenticate(s.token);
   await assert.rejects(() => service.createSponsoredChallenge(sponsor, { title: 'Too big', startsOn: '2026-12-08', endsOn: '2026-12-08', cumulative: true, maxRewardedParticipants: 10, budgetShannons: '100000000', milestones: [{ targetSteps: 100, rewardShannons: '10000000' }, { targetSteps: 200, rewardShannons: '10000000' }] }), /could cost 200000000/);
 });
+
+test('ISOLATION: one account can never read another account’s wallet, history, claims or transaction detail', async () => {
+  const { service, wallet, walker, sprint, database } = await claimableSprint('iso');
+  await service.wallet.claimToWallet(walker, sprint.id);
+  const other = service.authenticate(register(service, 'iso_other').token);
+  const outsider = service.authenticate(register(service, 'iso_outsider').token);
+  wallet.grantAccess(other.id, 'test');
+  const mine = await wallet.dashboard(walker);
+  assert.equal(BigInt(mine.availableShannons), BigInt(REWARD));
+  const theirs = await wallet.dashboard(other);
+  assert.equal(BigInt(theirs.availableShannons), 0n, 'a second authorised account starts with its own empty wallet');
+  assert.equal((theirs.history ?? []).length, 0, 'no history leaks across accounts');
+  assert.equal(service.listClaims(other).length, 0, 'no claims leak across accounts');
+  const txn = database.prepare("SELECT t.id FROM wallet_txns t JOIN wallet_ledger l ON l.txn_id=t.id WHERE l.account=?").get(`user:${walker.id}:available`);
+  assert.throws(() => wallet.transactionDetail(other, txn.id), /not found|Not found|forbidden|access/i, 'someone else’s transaction id is not readable');
+  const blocked = await wallet.dashboard(outsider).catch(error => error);
+  assert.ok(blocked.enabled === false || /not available|access|enabled/i.test(String(blocked.message)), 'an account without wallet access gets nothing');
+  if (blocked.enabled === false) assert.equal(blocked.availableShannons ?? null, null);
+});
