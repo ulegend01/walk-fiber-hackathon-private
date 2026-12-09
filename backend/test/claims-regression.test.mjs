@@ -369,3 +369,33 @@ test('MULTI-PARTICIPANT: ten eligible walkers race for a pool that funds five re
   assert.equal(losers.length, 5);
   assert.ok(losers.every(r => /funds|reward|pool|claimed|available/i.test(String(r.reason?.message))), 'late claimants get a clear refusal: ' + losers.map(l => l.reason?.message).join(' | '));
 });
+
+test('CAPACITY: an explicit winner limit stops claims even though the budget could fund more, and an under-funded plan is refused', async () => {
+  const database = openDatabase(':memory:'); const fiber = new Fiber();
+  const clock = { now: new Date('2026-12-08T12:00:00.000Z') };
+  const service = new WalkService({ walletEnabled: true, database, fiber, attestation: { async verify() { throw new Error('unavailable'); } }, rewardNetwork: 'testnet', networkVerifier: async () => true, now: () => clock.now });
+  const sponsorSession = register(service, 'cap_sp');
+  grantTestnetSponsor(database, sponsorSession.user.email, new Date('2026-12-08T12:00:00.000Z'));
+  const sponsor = service.authenticate(sponsorSession.token);
+  const base = { title: 'Capacity check', targetSteps: 200, windowMinutes: 60, startsOn: '2026-12-08', endsOn: '2026-12-08', rewardPerUser: '20000000', budgetShannons: '100000000' };
+  await assert.rejects(() => service.createSponsoredChallenge(sponsor, { ...base, maxRewardedParticipants: 6 }), /needs a budget of at least 120000000/);
+  const walkers = [];
+  for (let i = 0; i < 5; i += 1) { const w = service.authenticate(register(service, `cap_w${i}`).token); service.wallet.grantAccess(w.id, 'test'); walkers.push(w); }
+  const sprint = await service.createSponsoredChallenge(sponsor, { ...base, maxRewardedParticipants: 3 });
+  assert.equal(sprint.max_rewarded, 3);
+  await service.verifyChallengeFunding(sponsor, sprint.id);
+  service.demoPolicy = { mode: 'human-review-v1', challengeIds: new Set([sprint.id]), participantIds: new Set(walkers.map(w => w.id)), reviewerIds: new Set([sponsor.id]) };
+  for (const w of walkers) service.joinChallenge(w, sprint.id);
+  clock.now = new Date('2026-12-08T14:00:00.000Z');
+  for (const [i, w] of walkers.entries()) {
+    const nonce = service.issueTestnetDemoActivityNonce(w, sprint.id).nonce;
+    const ev = service.submitTestnetDemoActivity(w, sprint.id, { nonce, timezone: 'Africa/Lagos', deviceId: `cap-install-${i}`, records: [rec(`cap-${i}`, `2026-12-08T13:${String(2 + i * 4).padStart(2, '0')}:00+01:00`, `2026-12-08T13:${String(4 + i * 4).padStart(2, '0')}:00+01:00`, 230 + i * 13)] });
+    service.reviewTestnetDemoActivity(sponsor, ev.id, { decision: 'approve', reviewedOnDevice: true, acknowledgedFlags: true });
+  }
+  const results = await Promise.allSettled(walkers.map(w => service.wallet.claimToWallet(w, sprint.id)));
+  assert.equal(results.filter(r => r.status === 'fulfilled').length, 3);
+  assert.ok(results.filter(r => r.status === 'rejected').every(r => /reward places/.test(r.reason.message)));
+  const detail = service.challengeDetail ? null : null;
+  assert.equal(service.wallet.balance(`campaign:${sprint.id}:escrow`), 100000000n - 3n * 20000000n, 'unclaimed funds stay in escrow, untouched');
+  assert.equal(BigInt(database.prepare('SELECT COALESCE(SUM(delta_shannons),0) s FROM wallet_ledger').get().s), 0n);
+});

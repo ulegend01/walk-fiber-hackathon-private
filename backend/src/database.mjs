@@ -425,6 +425,8 @@ export function openDatabase(path) {
   `);
   const challengeColumns = database.prepare('PRAGMA table_info(sponsored_challenges)').all().map(column => column.name);
   if (!challengeColumns.includes('window_minutes')) database.exec('ALTER TABLE sponsored_challenges ADD COLUMN window_minutes INTEGER');
+  // Explicit winner capacity chosen by the sponsor. NULL = as many rewards as the budget funds (the original behaviour).
+  if (!challengeColumns.includes('max_rewarded')) database.exec('ALTER TABLE sponsored_challenges ADD COLUMN max_rewarded INTEGER CHECK (max_rewarded IS NULL OR max_rewarded >= 1)');
   const communityColumns = database.prepare('PRAGMA table_info(communities)').all().map(column => column.name);
   if (!communityColumns.includes('visibility')) {
     database.exec("ALTER TABLE communities ADD COLUMN visibility TEXT NOT NULL DEFAULT 'private' CHECK (visibility IN ('public','private'))");

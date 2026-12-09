@@ -1241,6 +1241,12 @@ export class WalkService {
     const title = requiredText(input.title, 3, 80, 'title');
     const description = String(input.description ?? '').trim().slice(0, 500);
     const targetSteps = clampInteger(input.targetSteps, 1, 10_000_000, 'targetSteps');
+    let maxRewarded = null;
+    if (input.maxRewardedParticipants !== undefined && input.maxRewardedParticipants !== null && input.maxRewardedParticipants !== '') {
+      maxRewarded = clampInteger(input.maxRewardedParticipants, 1, 100_000, 'maxRewardedParticipants');
+      const liability = reward * BigInt(maxRewarded);
+      if (liability > budget) throw bad(`Rewarding ${maxRewarded} people at ${reward} shannons needs a budget of at least ${liability}, but the budget is ${budget}.`);
+    }
     const windowMinutes = input.windowMinutes === undefined || input.windowMinutes === null ? null : clampInteger(input.windowMinutes, 5, 1440, 'windowMinutes');
     const challengeId = id('chl');
     transaction(this.db, () => {
@@ -1271,10 +1277,10 @@ export class WalkService {
       this.db.prepare(`INSERT INTO sponsored_challenges
         (id,sponsor_id,community_id,title,description,target_steps,starts_on,ends_on,reward_per_user,
          budget_shannons,reserved_shannons,paid_shannons,funding_status,funding_invoice,
-         funding_payment_hash,status,created_at,window_minutes)
-        VALUES (?,?,?,?,?,?,?,?,?,?,'0','0','pending',?,?,'draft',?,?)`).run(
+         funding_payment_hash,status,created_at,window_minutes,max_rewarded)
+        VALUES (?,?,?,?,?,?,?,?,?,?,'0','0','pending',?,?,'draft',?,?,?)`).run(
         challengeId, user.id, input.communityId ?? null, title, description, targetSteps,
-        input.startsOn, input.endsOn, reward.toString(), budget.toString(), invoiceResult.invoice_address, paymentHash, this.iso(), windowMinutes
+        input.startsOn, input.endsOn, reward.toString(), budget.toString(), invoiceResult.invoice_address, paymentHash, this.iso(), windowMinutes, maxRewarded
       );
     } catch (error) {
       this.releaseSponsorBudget(user.id, budget);
@@ -1376,7 +1382,12 @@ export class WalkService {
       target_steps: challenge.target_steps, starts_on: challenge.starts_on, ends_on: challenge.ends_on,
       reward_per_user: challenge.reward_per_user,
       reward_model: 'fixed-first-come',
-      reward_slots: (() => { const r = fixedRewardSlots({ budget: challenge.budget_shannons, rewardPerUser: challenge.reward_per_user, reserved: challenge.reserved_shannons, paid: challenge.paid_shannons }); return { total: Number(r.totalSlots), remaining: Number(r.remainingSlots) }; })(),
+      reward_slots: (() => {
+        const r = fixedRewardSlots({ budget: challenge.budget_shannons, rewardPerUser: challenge.reward_per_user, reserved: challenge.reserved_shannons, paid: challenge.paid_shannons });
+        const taken = this.db.prepare("SELECT COUNT(*) c FROM reward_claims WHERE challenge_id=? AND status IN ('queued','paying','paid')").get(challenge.id).c;
+        const cap = challenge.max_rewarded == null ? Number(r.totalSlots) : Math.min(challenge.max_rewarded, Number(r.totalSlots));
+        return { total: cap, remaining: Math.max(0, Math.min(Number(r.remainingSlots), cap - taken)), explicit: challenge.max_rewarded != null };
+      })(),
       budget_shannons: challenge.budget_shannons,
       reserved_shannons: challenge.reserved_shannons,
       paid_shannons: challenge.paid_shannons,
@@ -1467,6 +1478,13 @@ export class WalkService {
     this.db.prepare("DELETE FROM reward_claims WHERE id=? AND status='failed'").run(failed.id);
   }
 
+  /** Winner capacity: the sponsor's explicit limit on how many people can be rewarded. Counts every live or paid claim (failed claims free their place). Call inside the claim transaction. */
+  assertRewardPlaceAvailable(challenge) {
+    if (challenge.max_rewarded == null) return;
+    const taken = this.db.prepare("SELECT COUNT(*) c FROM reward_claims WHERE challenge_id=? AND status IN ('queued','paying','paid')").get(challenge.id).c;
+    if (taken >= challenge.max_rewarded) throw conflict('All reward places for this campaign have been taken.');
+  }
+
   async createRewardClaim(user, challengeId, input) {
     const challenge = await this.assertClaimEligibility(user, challengeId);
     const parsed = await this.fiber.parseInvoice(String(input.payoutInvoice ?? ''));
@@ -1482,6 +1500,7 @@ export class WalkService {
       const fresh = this.getChallenge(challengeId);
       const remaining = BigInt(fresh.budget_shannons) - BigInt(fresh.reserved_shannons) - BigInt(fresh.paid_shannons);
       if (remaining < BigInt(fresh.reward_per_user)) throw conflict('Challenge reward budget is exhausted.');
+      this.assertRewardPlaceAvailable(fresh);
       try {
         this.db.prepare(`INSERT INTO reward_claims
           (id,challenge_id,user_id,amount_shannons,payout_invoice,payout_payment_hash,status,

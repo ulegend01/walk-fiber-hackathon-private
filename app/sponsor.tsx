@@ -12,17 +12,19 @@ import { colors } from '../src/theme';
 type CreatedChallenge = { id: string; title?: string; funding_invoice: string; funding_payment_hash: string; funding_status: 'pending' | 'confirmed' | 'failed'; status: string };
 export default function SponsorRoute() {
   const today = new Date(); const nextWeek = new Date(today); nextWeek.setDate(nextWeek.getDate() + 7);
-  const [title, setTitle] = useState(''); const [description, setDescription] = useState(''); const [target, setTarget] = useState('50000'); const [rewardCkb, setRewardCkb] = useState('1'); const [budgetCkb, setBudgetCkb] = useState('1'); const [startsOn, setStartsOn] = useState(dateKey(today)); const [endsOn, setEndsOn] = useState(dateKey(nextWeek));
+  const [title, setTitle] = useState(''); const [description, setDescription] = useState(''); const [target, setTarget] = useState('50000'); const [rewardCkb, setRewardCkb] = useState('1'); const [budgetCkb, setBudgetCkb] = useState('1'); const [startsOn, setStartsOn] = useState(dateKey(today)); const [endsOn, setEndsOn] = useState(dateKey(nextWeek)); const [maxPeople, setMaxPeople] = useState('');
   const [created, setCreated] = useState<CreatedChallenge | null>(null); const [error, setError] = useState(''); const [busy, setBusy] = useState(false);
   const validAmounts = validCkb(rewardCkb) && validCkb(budgetCkb) && Number(budgetCkb) >= Number(rewardCkb);
   const dateValid = /^\d{4}-\d{2}-\d{2}$/.test(startsOn) && /^\d{4}-\d{2}-\d{2}$/.test(endsOn) && startsOn <= endsOn;
-  const valid = title.trim().length >= 3 && Number.isInteger(Number(target)) && Number(target) > 0 && validAmounts && dateValid;
+  const maxPeopleNum = maxPeople.trim() === '' ? null : Number(maxPeople);
+  const maxPeopleValid = maxPeopleNum === null || (Number.isInteger(maxPeopleNum) && maxPeopleNum >= 1 && validAmounts && maxPeopleNum * Number(rewardCkb) <= Number(budgetCkb) + 1e-9);
+  const valid = maxPeopleValid && title.trim().length >= 3 && Number.isInteger(Number(target)) && Number(target) > 0 && validAmounts && dateValid;
 
   async function create() {
     if (!valid) { setError('Check the goal, dates, and reward amounts. Budget must cover at least one reward.'); return; }
     try {
       setBusy(true); setError('');
-      const result = await apiRequest<CreatedChallenge>('/v1/sponsor/challenges', { method: 'POST', body: JSON.stringify({ title, description, targetSteps: Number(target), startsOn, endsOn, rewardPerUser: ckbToShannons(rewardCkb), budgetShannons: ckbToShannons(budgetCkb) }) });
+      const result = await apiRequest<CreatedChallenge>('/v1/sponsor/challenges', { method: 'POST', body: JSON.stringify({ title, description, targetSteps: Number(target), startsOn, endsOn, rewardPerUser: ckbToShannons(rewardCkb), budgetShannons: ckbToShannons(budgetCkb), ...(maxPeopleNum ? { maxRewardedParticipants: maxPeopleNum } : {}) }) });
       setCreated(result);
     } catch (caught) { setError(caught instanceof Error ? caught.message : 'Could not create this challenge.'); }
     finally { setBusy(false); }
@@ -62,6 +64,8 @@ export default function SponsorRoute() {
       <Text style={styles.label}>Step goal per participant</Text><TextInput accessibilityLabel="Step goal per participant" keyboardType="number-pad" onChangeText={setTarget} placeholder="50,000" placeholderTextColor={colors.muted} style={styles.input} value={target}/>
       <View style={styles.row}><View style={styles.flex}><Text style={styles.label}>Starts · YYYY-MM-DD</Text><TextInput accessibilityLabel="Challenge start date" onChangeText={setStartsOn} placeholder="2026-12-07" placeholderTextColor={colors.muted} style={styles.input} value={startsOn}/></View><View style={styles.flex}><Text style={styles.label}>Ends · YYYY-MM-DD</Text><TextInput accessibilityLabel="Challenge end date" onChangeText={setEndsOn} placeholder="2026-12-14" placeholderTextColor={colors.muted} style={styles.input} value={endsOn}/></View></View>
       <View style={styles.row}><View style={styles.flex}><Text style={styles.label}>Reward per finisher · CKB</Text><TextInput accessibilityLabel="Reward per finisher in CKB" keyboardType="decimal-pad" onChangeText={setRewardCkb} placeholder="1" placeholderTextColor={colors.muted} style={styles.input} value={rewardCkb}/></View><View style={styles.flex}><Text style={styles.label}>Total budget · CKB</Text><TextInput accessibilityLabel="Total challenge budget in CKB" keyboardType="decimal-pad" onChangeText={setBudgetCkb} placeholder="10" placeholderTextColor={colors.muted} style={styles.input} value={budgetCkb}/></View></View>
+      <Text style={styles.label}>Maximum people rewarded · optional</Text><TextInput accessibilityLabel="Maximum people rewarded" keyboardType="number-pad" onChangeText={setMaxPeople} placeholder="Leave empty to reward as many as the budget funds" placeholderTextColor={colors.muted} style={styles.input} value={maxPeople}/>
+      {maxPeopleNum !== null ? <Text style={styles.note}>{maxPeopleValid ? `Most you can owe: ${maxPeopleNum} × ${rewardCkb} CKB = ${+(maxPeopleNum * Number(rewardCkb)).toFixed(8)} CKB. Anyone after place ${maxPeopleNum} is told the places are gone.` : 'That many rewards would cost more than the budget. Lower the number or raise the budget.'}</Text> : null}
       <View style={styles.budget}><Text style={styles.budgetTitle}>Budget check</Text><Text style={styles.budgetCopy}>{validAmounts ? `${budgetCkb} CKB covers up to ${Math.floor(Number(budgetCkb) / Number(rewardCkb))} reward${Math.floor(Number(budgetCkb) / Number(rewardCkb)) === 1 ? '' : 's'}. This demo sponsor account is capped at 1 CKB total on testnet.` : 'Set a positive reward and a budget that can cover it.'}</Text></View>
       {error ? <Text accessibilityRole="alert" style={styles.error}>{error}</Text> : null}
       <ActionButton busy={busy} disabled={!valid} label="Create funding invoice" onPress={create}/>
