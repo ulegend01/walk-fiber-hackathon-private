@@ -167,7 +167,13 @@ export function personalRecords(totals: readonly DayTotal[], goal: number) {
   const bestDay = sorted.reduce((acc, row) => (row.steps > acc.steps ? row : acc), sorted[0]);
   const lastKnown = sorted[sorted.length - 1].localDate;
   return {
-    coverage: { from: sorted[0].localDate, to: lastKnown, days: sorted.length },
+    // stored = days Walk holds a row for; recorded = days with at least one step. Health Connect cannot tell "no data" from "zero steps",
+    // so stored days before the first recorded step are reported separately instead of being presented as history.
+    coverage: (() => {
+      const recorded = sorted.filter(row => row.steps > 0);
+      const recordedFrom = recorded.length ? recorded[0].localDate : null;
+      return { from: sorted[0].localDate, to: lastKnown, days: sorted.length, recordedFrom, recordedDays: recorded.length, emptyBeforeRecorded: recordedFrom ? sorted.filter(row => row.localDate < recordedFrom).length : sorted.length };
+    })(),
     bestDay: bestDay.steps > 0 ? { localDate: bestDay.localDate, steps: bestDay.steps } : null,
     // A week or month is only a fair record when every day of it is stored; partial periods are skipped.
     bestWeek: top([...byWeek].filter(([start]) => addDays(start, 6) <= lastKnown && start >= sorted[0].localDate), (start, steps) => ({ start, steps })),

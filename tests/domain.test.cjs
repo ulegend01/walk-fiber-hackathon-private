@@ -225,7 +225,7 @@ console.log('Walk domain tests: 25 assertions passed');
 
   // records say what they cover, and skip partial periods
   const r = d.personalRecords(totals, 8000);
-  assert.deepEqual(r.coverage, { from: '2026-12-01', to: '2026-12-07', days: 7 });
+  assert.deepEqual(r.coverage, { from: '2026-12-01', to: '2026-12-07', days: 7, recordedFrom: '2026-12-01', recordedDays: 7, emptyBeforeRecorded: 0 });
   assert.deepEqual(r.bestDay, { localDate: '2026-12-03', steps: 12000 });
   assert.equal(r.bestWeek, null, 'one partial week is not a weekly record');
   assert.equal(r.bestMonth, null, 'a month is only a record when fully covered');
