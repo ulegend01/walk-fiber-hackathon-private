@@ -302,6 +302,9 @@ export class WalkService {
     if (records.some(record => record.startMs < joinedMs)) {
       throw bad('Some recorded activity started before you joined this challenge, so it does not qualify. Walk after joining, then share again. Nothing was submitted.');
     }
+    if (challenge.window_minutes && records.some(record => record.endMs > joinedMs + challenge.window_minutes * 60_000)) {
+      throw bad(`This is a ${challenge.window_minutes}-minute sprint: only activity recorded within ${challenge.window_minutes} minutes of joining counts. Nothing was submitted.`);
+    }
     const nonceHash = sha256(String(input.nonce ?? ''));
     const nonceRow = this.db.prepare(`SELECT * FROM testnet_demo_activity_nonces
       WHERE nonce_hash=? AND challenge_id=? AND user_id=? AND expires_at>? AND consumed_at IS NULL`)
@@ -439,6 +442,7 @@ export class WalkService {
     const hardChecks = [
       { id: 'target', label: 'Meets the step target', pass: Number(row.total_steps) >= Number(challenge.target_steps), detail: `${row.total_steps} reviewable steps against a target of ${challenge.target_steps}.` },
       { id: 'after-join', label: 'All activity started after joining', pass: hasIntervals && joinedMs !== null ? intervals.every(r => r.startMs >= joinedMs) : joinedMs !== null, detail: joinedAt ? `Joined ${joinedAt}.` : 'Join time unavailable.' },
+      ...(challenge.window_minutes ? [{ id: 'sprint-window', label: `Within ${challenge.window_minutes} minutes of joining`, pass: joinedMs !== null && intervals.length > 0 && intervals.every(r => r.endMs <= joinedMs + challenge.window_minutes * 60_000), detail: `A ${challenge.window_minutes}-minute sprint counts only activity that ends within ${challenge.window_minutes} minutes after joining.` }] : []),
       { id: 'window', label: 'Inside the challenge dates', pass: summary.every(day => day.localDate >= challenge.starts_on && day.localDate <= challenge.ends_on), detail: `Challenge runs ${challenge.starts_on} to ${challenge.ends_on}.` },
       { id: 'source', label: 'Allowed recording sources only', pass: summary.every(day => ['actively-recorded', 'automatically-recorded'].includes(day.recordingMethod) && day.dataOrigin !== 'com.walklab.healthconnect'), detail: 'Manual, unknown and Walk-generated records are refused at submission.' },
       { id: 'not-reused', label: 'No record reused from another submission', pass: Number(reusedRecords) === 0, detail: `${reusedRecords} reused record identifiers.` },
@@ -1076,6 +1080,7 @@ export class WalkService {
     const title = requiredText(input.title, 3, 80, 'title');
     const description = String(input.description ?? '').trim().slice(0, 500);
     const targetSteps = clampInteger(input.targetSteps, 1, 10_000_000, 'targetSteps');
+    const windowMinutes = input.windowMinutes === undefined || input.windowMinutes === null ? null : clampInteger(input.windowMinutes, 5, 1440, 'windowMinutes');
     const challengeId = id('chl');
     transaction(this.db, () => {
       const current = this.db.prepare('SELECT network,budget_cap_shannons,allocated_shannons FROM sponsor_grants WHERE user_id=?').get(user.id);
@@ -1105,10 +1110,10 @@ export class WalkService {
       this.db.prepare(`INSERT INTO sponsored_challenges
         (id,sponsor_id,community_id,title,description,target_steps,starts_on,ends_on,reward_per_user,
          budget_shannons,reserved_shannons,paid_shannons,funding_status,funding_invoice,
-         funding_payment_hash,status,created_at)
-        VALUES (?,?,?,?,?,?,?,?,?,?,'0','0','pending',?,?,'draft',?)`).run(
+         funding_payment_hash,status,created_at,window_minutes)
+        VALUES (?,?,?,?,?,?,?,?,?,?,'0','0','pending',?,?,'draft',?,?)`).run(
         challengeId, user.id, input.communityId ?? null, title, description, targetSteps,
-        input.startsOn, input.endsOn, reward.toString(), budget.toString(), invoiceResult.invoice_address, paymentHash, this.iso()
+        input.startsOn, input.endsOn, reward.toString(), budget.toString(), invoiceResult.invoice_address, paymentHash, this.iso(), windowMinutes
       );
     } catch (error) {
       this.releaseSponsorBudget(user.id, budget);
@@ -1116,6 +1121,32 @@ export class WalkService {
     }
     this.audit(user.id, 'challenge.funding_invoice_created', 'challenge', challengeId, { paymentHash, budget: budget.toString() });
     return this.getChallenge(challengeId);
+  }
+
+  /** Sponsor-only overview: budget arithmetic, participation, evidence waiting for review, claims and settlement receipts. Read-only. */
+  sponsorDashboard(user) {
+    if (user.role !== 'sponsor') throw forbidden('Sponsor access is required.');
+    const grant = this.db.prepare('SELECT network,budget_cap_shannons,allocated_shannons,granted_at FROM sponsor_grants WHERE user_id=?').get(user.id) ?? null;
+    const challenges = this.db.prepare('SELECT * FROM sponsored_challenges WHERE sponsor_id=? ORDER BY created_at DESC').all(user.id).map(challenge => {
+      const budget = BigInt(challenge.budget_shannons); const reserved = BigInt(challenge.reserved_shannons); const paid = BigInt(challenge.paid_shannons);
+      const participants = this.db.prepare('SELECT COUNT(*) c FROM challenge_participations WHERE challenge_id=?').get(challenge.id).c;
+      const evidence = this.db.prepare('SELECT status,COUNT(*) c FROM testnet_demo_activity_evidence WHERE challenge_id=? GROUP BY status').all(challenge.id);
+      const claims = this.db.prepare(`SELECT c.id,c.status,c.amount_shannons,c.fiber_payment_hash,c.paid_at,c.failure_reason,u.display_name,u.handle
+        FROM reward_claims c JOIN users u ON u.id=c.user_id WHERE c.challenge_id=? ORDER BY c.created_at`).all(challenge.id);
+      const slots = BigInt(challenge.reward_per_user) > 0n ? Number(budget / BigInt(challenge.reward_per_user)) : 0;
+      return {
+        id: challenge.id, title: challenge.title, status: challenge.status, fundingStatus: challenge.funding_status, startsOn: challenge.starts_on, endsOn: challenge.ends_on,
+        targetSteps: Number(challenge.target_steps), windowMinutes: challenge.window_minutes ?? null, rewardPerUser: challenge.reward_per_user, rewardSlots: slots,
+        requiredFundingShannons: challenge.budget_shannons, reservedShannons: reserved.toString(), paidShannons: paid.toString(), remainingShannons: (budget - reserved - paid).toString(),
+        participants, rewardsLeft: Math.max(0, slots - claims.filter(claim => claim.status !== 'failed').length),
+        evidence: Object.fromEntries(evidence.map(row => [row.status, Number(row.c)])),
+        claims: claims.map(claim => ({ id: claim.id, status: claim.status, amountShannons: claim.amount_shannons, participant: claim.display_name, handle: claim.handle, paidAt: claim.paid_at, receipt: claim.fiber_payment_hash ?? null, failureReason: claim.failure_reason ?? null })),
+      };
+    });
+    return {
+      network: 'testnet', grant: grant ? { capShannons: grant.budget_cap_shannons, allocatedShannons: grant.allocated_shannons, availableShannons: (BigInt(grant.budget_cap_shannons) - BigInt(grant.allocated_shannons)).toString() } : null,
+      challenges, note: 'Testnet funds only. Funding a challenge means paying its invoice from your own Fiber node; Walk never holds a balance for you.',
+    };
   }
 
   async verifyChallengeFunding(user, challengeId) {

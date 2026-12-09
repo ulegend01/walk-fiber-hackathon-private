@@ -70,6 +70,7 @@ export function createHttpServer({ service, allowedOrigins = [], publicHtml = ''
       if (request.method === 'POST' && url.pathname === '/v1/social/relink') return send(response, 200, service.relinkSocialDevice(user, body));
       if (request.method === 'PUT' && url.pathname === '/v1/social/sharing') return send(response, 200, service.setSocialSharing(user, body));
       if (request.method === 'PUT' && url.pathname === '/v1/social/steps') return send(response, 200, service.submitSocialSteps(user, body));
+      if (request.method === 'GET' && url.pathname === '/v1/sponsor/dashboard') return send(response, 200, service.sponsorDashboard(user));
       if (request.method === 'GET' && url.pathname === '/v1/free-challenges') return send(response, 200, { challenges: service.listFreeChallenges(user) });
       if (request.method === 'POST' && url.pathname === '/v1/free-challenges') return send(response, 201, service.createFreeChallenge(user, body));
       if (request.method === 'POST' && url.pathname === '/v1/free-challenges/join-code') return send(response, 200, service.joinFreeChallengeByCode(user, body));

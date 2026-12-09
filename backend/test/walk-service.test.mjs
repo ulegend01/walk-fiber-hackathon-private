@@ -780,3 +780,62 @@ test('FREE CHALLENGES: ordinary users and organisers create, invite, join and tr
   assert.equal(database.prepare('SELECT COUNT(*) c FROM verified_activity').get().c + database.prepare('SELECT COUNT(*) c FROM reward_claims').get().c, 0);
   database.close();
 });
+
+test('REWARD SPRINT (isolated, mock network): 200 steps in a 60-minute window runs the whole sponsored lifecycle', async () => {
+  const database = openDatabase(':memory:');
+  const clock = { now: new Date('2026-12-08T12:00:00.000Z') };
+  const fiber = new MockFiber();
+  const service = new WalkService({ database, fiber, attestation: { async verify() { throw new Error('production verifier unavailable'); } }, rewardNetwork: 'testnet', networkVerifier: async () => true, now: () => clock.now });
+  const sponsorSession = register(service, 'rs_sponsor');
+  grantTestnetSponsor(database, sponsorSession.user.email, new Date('2026-12-08T12:00:00.000Z'));
+  const sponsor = service.authenticate(sponsorSession.token);
+  const walker = service.authenticate(register(service, 'rs_walker').token);
+
+  // Sponsor creation: a draft with a pending funding invoice. Nothing is funded or active.
+  const sprint = await service.createSponsoredChallenge(sponsor, { title: 'Reward Sprint (testnet)', targetSteps: 200, windowMinutes: 60, startsOn: '2026-12-08', endsOn: '2026-12-08', rewardPerUser: '100000000', budgetShannons: '100000000' });
+  assert.deepEqual([sprint.status, sprint.funding_status, sprint.window_minutes], ['draft', 'pending', 60]);
+  assert.equal(service.sponsorDashboard(sponsor).grant.availableShannons, '0', 'the whole grant is now allocated');
+  assert.throws(() => service.sponsorDashboard(walker), /Sponsor access/);
+  // Only after the sponsor's payment is confirmed is it active.
+  await service.verifyChallengeFunding(sponsor, sprint.id);
+  service.demoPolicy = { mode: 'human-review-v1', challengeIds: new Set([sprint.id]), participantIds: new Set([walker.id]), reviewerIds: new Set([sponsor.id]) };
+
+  // Participant joins at 12:00; walks 12:05-12:20; submits at 14:00 (late uploads are fine).
+  service.joinChallenge(walker, sprint.id);
+  clock.now = new Date('2026-12-08T14:00:00.000Z');
+  const submit = records => service.submitTestnetDemoActivity(walker, sprint.id, { nonce: service.issueTestnetDemoActivityNonce(walker, sprint.id).nonce, timezone: 'Africa/Lagos', deviceId: 'sprint-install-01', records });
+  const rec = (id, start, end, count) => ({ recordId: id, dataOrigin: 'com.android.healthconnect.phone.abc', recordingMethod: 2, startTime: start, endTime: end, count });
+  // activity ending after the 60-minute window is refused, nothing stored
+  assert.throws(() => submit([rec('late-1', '2026-12-08T13:50:00+01:00', '2026-12-08T14:20:00+01:00', 260)]), /60-minute sprint/);
+  assert.equal(database.prepare('SELECT COUNT(*) c FROM testnet_demo_activity_evidence').get().c, 0);
+  // before joining is refused too
+  assert.throws(() => submit([rec('early-1', '2026-12-08T12:30:00+01:00', '2026-12-08T12:50:00+01:00', 260)]), /before you joined/);
+  // too few steps is refused with the real number
+  assert.throws(() => submit([rec('few-1', '2026-12-08T13:05:00+01:00', '2026-12-08T13:20:00+01:00', 150)]), /needs 200/);
+  // genuine activity inside the window
+  const evidence = submit([rec('sprint-1', '2026-12-08T13:05:00+01:00', '2026-12-08T13:20:00+01:00', 260)]);
+  assert.equal(evidence.status, 'pending');
+
+  // Automated policy checks: every hard check passes, including the sprint window; not proof of movement.
+  const assessment = service.assessTestnetDemoEvidence(sponsor, evidence.id);
+  assert.ok(assessment.hardChecks.some(check => check.id === 'sprint-window' && check.pass));
+  assert.equal(assessment.hardChecks.every(check => check.pass), true);
+  assert.equal(service.rewardEligibility(walker, sprint.id).eligible, false, 'not eligible before human review');
+
+  // Human review -> eligibility -> claim -> settlement -> receipt
+  service.reviewTestnetDemoActivity(sponsor, evidence.id, { decision: 'approve', reviewedOnDevice: true });
+  assert.equal(service.rewardEligibility(walker, sprint.id).eligible, true);
+  const claim = await service.createRewardClaim(walker, sprint.id, { payoutInvoice: 'reward-invoice' });
+  assert.equal(claim.status, 'queued');
+  await assert.rejects(() => service.createRewardClaim(walker, sprint.id, { payoutInvoice: 'reward-invoice' }), /already claimed|already used/i);
+  assert.equal((await service.processQueuedClaims()).length, 1);
+  assert.equal(fiber.sent, 1);
+  assert.equal(service.listClaims(walker)[0].status, 'paid');
+  await service.processQueuedClaims();
+  assert.equal(fiber.sent, 1, 'settlement is not repeated');
+
+  const dashboard = service.sponsorDashboard(sponsor).challenges[0];
+  assert.deepEqual([dashboard.participants, dashboard.paidShannons, dashboard.remainingShannons, dashboard.rewardsLeft, dashboard.evidence.approved], [1, '100000000', '0', 0, 1]);
+  assert.equal(dashboard.claims[0].status, 'paid'); assert.ok(dashboard.claims[0].receipt);
+  database.close();
+});

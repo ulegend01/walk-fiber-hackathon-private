@@ -1,0 +1,35 @@
+# Reward Sprint (development, testnet only) — prepared, NOT created, NOT funded
+
+A sponsored challenge with a **[ACTIVITY GOAL VALUE REDACTED] target** that must be completed **within 60 minutes of joining**. It exercises: sponsor creation, joining, new genuine activity, evidence submission, automated policy checks, human review, eligibility, claim, settlement, receipt, and duplicate-claim prevention.
+
+## What exists
+- `windowMinutes` on sponsored challenges (migration adds `window_minutes`). Activity that ends after `joined_at + window` is refused at submission, and the review screen shows a hard check "Within 60 minutes of joining".
+- Sponsor dashboard (`GET /v1/sponsor/dashboard`, app screen *Sponsor dashboard*): allowance, required funding, reserved, paid, remaining, participants, evidence states, claims and settlement receipts.
+- Automated lifecycle test on the **mock network** (`REWARD SPRINT (isolated, mock network)`): passes. No live node, invoice or channel was touched.
+- No Reward Sprint challenge row exists in the live database, and the original funded challenge and its paid claim are unchanged.
+
+## Exact figures to decide (testnet only)
+| Item | Value |
+|---|---|
+| Budget (sponsor pays to Walk's node) | **100,000,000 shannons = 1 CKB** (one finisher) |
+| Reward per finisher | **100,000,000 shannons = 1 CKB** (matches the first challenge) |
+| Target / window | [ACTIVITY TOTAL REDACTED] within 60 minutes of joining; dates the same day |
+| Sponsor allowance (host-set cap) | **100,000,000 shannons, already 100% allocated to the first challenge** |
+
+**Blocker:** creating the sprint needs the host to raise the sponsor cap (`budget_cap_shannons`) by at least 1 CKB (to ≥ 200,000,000). I will not change the cap without your approval.
+
+## Existing channel implications (read-only `node_info` / `list_channels` on Walk's node, nothing changed)
+- Walk's node is Fiber **0.11.0-rc2** with one private channel in `ChannelReady`: about **2 CKB local (outbound) and 397 CKB remote (inbound)**.
+- Funding: the sponsor's payment of 1 CKB arrives as inbound capacity, which is plentiful, and raises the local balance to about 3 CKB.
+- Payout: sending 1 CKB to the participant is bounded by the local balance, so it is covered only after the funding payment is received. There is no headroom for a second 1 CKB finisher beyond that, which is why the budget is sized to one reward.
+- I did not inspect which peer the channel is with or whether it can route to a participant's node; the first payout already proved that route for the earlier participant.
+
+## Receiving-wallet requirements for the participant
+1. A Fiber node or wallet the participant controls, on **testnet** (`fibt` invoices), reachable from Walk's payer node by an existing channel path.
+2. An invoice for **exactly 100,000,000 shannons** with a valid payment hash, created by the participant, pasted into the claim screen. Walk never holds their keys or balance.
+3. Inbound liquidity on the participant's side for 1 CKB (see `WALLET_RESEARCH.md`; no consumer wallet exists that makes this automatic yet).
+
+## Needs your approval before anything live
+1. Raise the sponsor cap by ≥ 1 CKB.
+2. Create the Reward Sprint (this issues one funding invoice on Walk's node, and allocates 1 CKB of allowance).
+3. A sponsor payment of 1 CKB to that invoice and a participant invoice for 1 CKB.

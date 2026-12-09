@@ -53,7 +53,7 @@ export default function ChallengesRoute() {
   const results = sponsored.filter(challenge => challenge.phase === filter);
   const pendingFunding = account?.role === 'sponsor' ? sponsored.filter(challenge => challenge.phase === 'funding' && challenge.can_manage_funding) : [];
   const statusFor = (phase: Phase) => phase === 'active' ? 'IN PROGRESS' : phase === 'upcoming' ? 'COMING UP' : phase === 'completed' ? 'COMPLETED' : 'FUNDING';
-  const createLink = account?.role === 'sponsor' ? <Link href="/sponsor" style={styles.createLink}>Sponsor a challenge</Link> : undefined;
+  const createLink = account?.role === 'sponsor' ? <Link href="/sponsor-dashboard" style={styles.createLink}>Sponsor dashboard</Link> : undefined;
 
   return <SafeAreaView edges={['top']} style={styles.screen}>
     <ScrollView contentContainerStyle={styles.content} refreshControl={<RefreshControl refreshing={loading} onRefresh={() => void refresh()} tintColor={colors.forest} colors={[colors.forest]} />}>

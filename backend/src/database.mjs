@@ -333,6 +333,8 @@ export function openDatabase(path) {
       FOREIGN KEY (community_id) REFERENCES communities(id) ON DELETE CASCADE
     );
   `);
+  const challengeColumns = database.prepare('PRAGMA table_info(sponsored_challenges)').all().map(column => column.name);
+  if (!challengeColumns.includes('window_minutes')) database.exec('ALTER TABLE sponsored_challenges ADD COLUMN window_minutes INTEGER');
   const communityColumns = database.prepare('PRAGMA table_info(communities)').all().map(column => column.name);
   if (!communityColumns.includes('visibility')) {
     database.exec("ALTER TABLE communities ADD COLUMN visibility TEXT NOT NULL DEFAULT 'private' CHECK (visibility IN ('public','private'))");
