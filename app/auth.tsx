@@ -4,6 +4,7 @@ import { KeyboardAvoidingView, Platform, Pressable, StyleSheet, Text, TextInput,
 import { KeyboardAwareScrollView as ScrollView } from '../src/components/keyboard';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
+import { emitDataChanged } from '../src/data/refresh';
 import { authenticateSharedAccount, isSharedBackendConfigured } from '../src/api/client';
 import { ActionButton } from '../src/components/ui';
 import { colors } from '../src/theme';
@@ -12,7 +13,7 @@ export default function AuthRoute() {
   const [mode, setMode] = useState<'register' | 'login'>('register'); const [email, setEmail] = useState(''); const [password, setPassword] = useState(''); const [displayName, setDisplayName] = useState(''); const [handle, setHandle] = useState(''); const [error, setError] = useState(''); const [busy, setBusy] = useState(false);
   const configured = isSharedBackendConfigured();
   async function submit() {
-    try { setBusy(true); setError(''); await authenticateSharedAccount(mode, { email, password, ...(mode === 'register' ? { displayName, handle } : {}) }); router.replace('/(tabs)/profile'); }
+    try { setBusy(true); setError(''); await authenticateSharedAccount(mode, { email, password, ...(mode === 'register' ? { displayName, handle } : {}) }); emitDataChanged('account'); router.replace('/(tabs)/profile'); }
     catch (caught) { setError(caught instanceof Error ? caught.message : 'Could not sign in right now.'); }
     finally { setBusy(false); }
   }

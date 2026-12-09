@@ -1,4 +1,5 @@
-import { Link, useFocusEffect } from 'expo-router';
+import { Link } from 'expo-router';
+import { emitDataChanged, useRefreshOn } from '../../src/data/refresh';
 import { ChevronRight, Settings2, Trophy, WalletCards } from 'lucide-react-native';
 import { useCallback, useState } from 'react';
 import { Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
@@ -32,8 +33,8 @@ export default function ProfileRoute() {
     } catch (caught) { setSyncError(caught instanceof Error ? caught.message : 'Could not refresh your account.'); }
     finally { setLoading(false); }
   }, []);
-  useFocusEffect(useCallback(() => { void refresh(); }, [refresh]));
-  async function signOut() { await clearApiToken(); setSharedUser(null); }
+  useRefreshOn(refresh, { topics: ['wallet', 'friends'] });
+  async function signOut() { await clearApiToken(); setSharedUser(null); emitDataChanged('account'); }
   const fmtDate = (key: string) => new Date(`${key}T12:00:00`).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' });
   const earnedCount = achievementItems.filter(item => item.earned).length;
 

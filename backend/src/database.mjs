@@ -448,6 +448,8 @@ export function openDatabase(path) {
       database.exec('COMMIT');
     } catch (error) { database.exec('ROLLBACK'); throw error; }
   }
+  const depositColumns = database.prepare('PRAGMA table_info(wallet_deposits)').all().map(column => column.name);
+  if (!depositColumns.includes('dismissed_at')) database.exec('ALTER TABLE wallet_deposits ADD COLUMN dismissed_at TEXT');
   const rewardClaimColumns = database.prepare('PRAGMA table_info(reward_claims)').all().map(column => column.name);
   if (!rewardClaimColumns.includes('send_attempted')) {
     database.exec('ALTER TABLE reward_claims ADD COLUMN send_attempted INTEGER NOT NULL DEFAULT 0 CHECK (send_attempted IN (0,1))');

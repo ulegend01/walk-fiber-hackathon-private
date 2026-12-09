@@ -1,4 +1,5 @@
-import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
+import { router, useLocalSearchParams } from 'expo-router';
+import { emitDataChanged, useRefreshOn } from '../../src/data/refresh';
 import { ArrowLeft, CalendarDays, Footprints, Users } from 'lucide-react-native';
 import { useCallback, useEffect, useState } from 'react';
 import { Alert, Pressable, ScrollView, Share, StyleSheet, Text, View } from 'react-native';
@@ -87,11 +88,11 @@ export default function ChallengeDetailRoute() {
     } catch (caught) { setError(caught instanceof Error ? caught.message : 'Challenge details could not be loaded.'); }
     finally { setLoading(false); }
   }, [id]);
-  useFocusEffect(useCallback(() => { void refresh(); }, [refresh]));
+  useRefreshOn(refresh, { topics: ['challenges', 'claims'] });
 
   async function join() {
     if (!id) return;
-    try { setBusy(true); setError(''); if (local) await joinLocalChallenge(local.id); else await apiRequest(`/v1/challenges/${id}/join`, { method: 'POST', body: '{}' }); await refresh(); }
+    try { setBusy(true); setError(''); if (local) await joinLocalChallenge(local.id); else await apiRequest(`/v1/challenges/${id}/join`, { method: 'POST', body: '{}' }); emitDataChanged('challenges', 'community'); await refresh(); }
     catch (caught) { setError(caught instanceof Error ? caught.message : 'Could not join this challenge.'); }
     finally { setBusy(false); }
   }
@@ -106,7 +107,10 @@ export default function ChallengeDetailRoute() {
     try {
       setBusy(true); setError('');
       const submitted = await submitChallengeActivityForTestnetReview(detail.id, detail.starts_on, detail.ends_on, detail.joined_at ?? null);
-      setNotice(submitted.excludedCount ? `Shared ${submitted.totalSteps.toLocaleString()} recorded steps from ${submitted.sourceUsed}. ${submitted.excludedCount} unclear Health Connect ${submitted.excludedCount === 1 ? 'entry was' : 'entries were'} left out (manual, overlapping or spanning midnight), so they do not count.` : `Shared ${submitted.totalSteps.toLocaleString()} recorded steps from ${submitted.sourceUsed} for review.`);
+      const timing = submitted.serverExcluded && (submitted.serverExcluded.beforeJoin || submitted.serverExcluded.afterWindow) ? ` ${submitted.serverExcluded.beforeJoin ? `${submitted.serverExcluded.beforeJoin} earlier than your join time` : ''}${submitted.serverExcluded.beforeJoin && submitted.serverExcluded.afterWindow ? ' and ' : ''}${submitted.serverExcluded.afterWindow ? `${submitted.serverExcluded.afterWindow} after the time window` : ''} did not count.` : '';
+      const sharedNote = (submitted.excludedCount ? `Shared ${submitted.totalSteps.toLocaleString()} recorded steps from ${submitted.sourceUsed}. ${submitted.excludedCount} unclear Health Connect ${submitted.excludedCount === 1 ? 'entry was' : 'entries were'} left out (manual, overlapping or spanning midnight), so they do not count.` : `Shared ${submitted.totalSteps.toLocaleString()} recorded steps from ${submitted.sourceUsed} for review.`);
+      setNotice(sharedNote + timing);
+      emitDataChanged('challenges');
       await refresh();
     } catch (caught) { setError(caught instanceof Error ? caught.message : 'Could not prepare activity for review.'); }
     finally { setBusy(false); }

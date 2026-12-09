@@ -1,7 +1,7 @@
 import { execFileSync, spawn } from 'node:child_process';
 import { closeSync, existsSync, mkdirSync, openSync, readFileSync } from 'node:fs';
 import { dirname, isAbsolute, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const backendDirectory = dirname(fileURLToPath(import.meta.url));
 const projectRoot = resolve(backendDirectory, '..');
@@ -13,12 +13,9 @@ const namedTunnelSettings = resolve(runtimeDirectory, 'cloudflare-tunnel.json');
 const testnetDemoPolicyPath = resolve(runtimeDirectory, 'testnet-demo-policy.json');
 const cloudflared = resolve(projectRoot, 'tools', 'cloudflared.exe');
 const testnetDemoPolicy = existsSync(testnetDemoPolicyPath) ? JSON.parse(readFileSync(testnetDemoPolicyPath, 'utf8')) : null;
-if (testnetDemoPolicy && (testnetDemoPolicy.mode !== 'human-review-v1'
-  || !validList(testnetDemoPolicy.challengeIds, 1, 1, /^chl_[a-z0-9-]{8,80}$/)
-  || !validList(testnetDemoPolicy.participantIds, 1, 5, /^usr_[a-z0-9-]{8,80}$/)
-  || !validList(testnetDemoPolicy.reviewerIds, 1, 2, /^usr_[a-z0-9-]{8,80}$/)
-  || testnetDemoPolicy.participantIds.some(userId => testnetDemoPolicy.reviewerIds.includes(userId)))) {
-  throw new Error('The local testnet demo policy must contain a separate, explicit challenge, participant and sponsor-reviewer allowlist.');
+if (testnetDemoPolicy) {
+  const { parseDemoPolicy } = await import(pathToFileURL(resolve(backendDirectory, 'src', 'demo-policy.mjs')).href);
+  parseDemoPolicy(testnetDemoPolicy); // throws unless the allowlists are explicit, valid and disjoint
 }
 const serviceEnvironment = {
   PATH: process.env.PATH ?? '',
@@ -35,10 +32,7 @@ const serviceEnvironment = {
   WALK_ALLOWED_ORIGINS: '',
   WALK_ATTESTATION_VERIFY_URL: '',
   WALK_ATTESTATION_API_KEY: '',
-  WALK_TESTNET_DEMO_POLICY: testnetDemoPolicy?.mode ?? '',
-  WALK_TESTNET_DEMO_CHALLENGE_IDS: testnetDemoPolicy?.challengeIds.join(',') ?? '',
-  WALK_TESTNET_DEMO_PARTICIPANT_IDS: testnetDemoPolicy?.participantIds.join(',') ?? '',
-  WALK_TESTNET_DEMO_REVIEWER_IDS: testnetDemoPolicy?.reviewerIds.join(',') ?? '',
+  WALK_TESTNET_DEMO_POLICY_FILE: testnetDemoPolicy ? testnetDemoPolicyPath : '',
 };
 
 mkdirSync(runtimeDirectory, { recursive: true });

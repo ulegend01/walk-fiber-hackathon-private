@@ -110,6 +110,21 @@ export class WalkWallet {
 
   effectiveDepositStatus(row) { return row.status === 'pending' && row.expires_at <= this.iso() ? 'expired' : row.status; }
 
+  /** Hides an unused deposit request from the wallet. The invoice stays monitored: if it is paid before it expires the funds are still
+   *  credited (see dashboard), and nothing is deleted. Return-of-reward invoices cannot be dismissed. */
+  dismissDeposit(user, depositId) {
+    this.assertEnabled(user);
+    const row = this.db.prepare('SELECT * FROM wallet_deposits WHERE id=? AND user_id=?').get(depositId, user.id);
+    if (!row) throw notFound('Deposit not found.');
+    if (row.origin_claim_id) throw conflict('This is a prepared reward return and cannot be dismissed.');
+    if (row.status !== 'pending') throw conflict('Only an unpaid deposit request can be dismissed.');
+    if (!row.dismissed_at) {
+      this.db.prepare('UPDATE wallet_deposits SET dismissed_at=? WHERE id=? AND dismissed_at IS NULL').run(this.iso(), depositId);
+      this.service.audit(user.id, 'wallet.deposit_dismissed', 'wallet_deposit', depositId, { paymentHash: row.payment_hash });
+    }
+    return { id: depositId, dismissed: true, note: 'Removed from your wallet. If this invoice is still paid before it expires, the funds are credited and shown in your history.' };
+  }
+
   /** Credits a deposit only when the Fiber node reports the invoice Paid, once. Safe to call repeatedly. */
   async checkDeposit(user, depositId) {
     this.assertEnabled(user);
@@ -391,7 +406,9 @@ export class WalkWallet {
     if (!this.isAllowed(user.id)) return { enabled: false, custody: CUSTODY_DISCLOSURE, note: this.enabled ? 'The Walk Wallet is a limited testnet experiment for authorised demonstration accounts. Your account is not on the list, and you can still claim rewards to an external Fiber wallet.' : 'The Walk Wallet is not switched on for this server. Rewards can still be claimed to an external Fiber wallet.' };
     const uid = user.id;
     const now = this.iso();
-    const pendingDeposits = this.db.prepare("SELECT COALESCE(SUM(amount_shannons),0) s FROM wallet_deposits WHERE user_id=? AND status='pending' AND expires_at>?").get(uid, now).s;
+    // Dismissed requests are hidden but still monitored, so a late payment is never lost.
+    for (const hidden of this.db.prepare("SELECT id FROM wallet_deposits WHERE user_id=? AND status='pending' AND dismissed_at IS NOT NULL AND expires_at>?").all(uid, now)) await this.checkDeposit(user, hidden.id).catch(() => undefined);
+    const pendingDeposits = this.db.prepare("SELECT COALESCE(SUM(amount_shannons),0) s FROM wallet_deposits WHERE user_id=? AND status='pending' AND dismissed_at IS NULL AND expires_at>?").get(uid, now).s;
     const pendingWithdrawals = this.balance(`user:${uid}:withdrawing`);
     const reserved = this.db.prepare('SELECT id FROM sponsored_challenges WHERE sponsor_id=?').all(uid).reduce((sum, row) => sum + this.balance(`campaign:${row.id}:escrow`), 0n);
     const toClaim = [];
@@ -411,7 +428,7 @@ export class WalkWallet {
     };
     const history = this.db.prepare(`SELECT t.id,t.kind,t.ref,t.created_at,l.delta_shannons FROM wallet_ledger l JOIN wallet_txns t ON t.id=l.txn_id WHERE l.account=? ORDER BY l.created_at DESC,l.rowid DESC LIMIT 100`).all(`user:${uid}:available`)
       .map(row => ({ id: row.id, kind: row.kind === 'deposit' && this.db.prepare('SELECT origin_claim_id o FROM wallet_deposits WHERE id=?').get(row.ref)?.o ? 'recovered_reward' : row.kind, title: row.kind === 'deposit' && this.db.prepare('SELECT origin_claim_id o FROM wallet_deposits WHERE id=?').get(row.ref)?.o ? 'Original reward returned to wallet' : titleFor(row.kind, row.ref), status: 'completed', ref: row.ref, at: row.created_at, deltaShannons: String(row.delta_shannons) }));
-    const depositsOpen = this.db.prepare("SELECT id,amount_shannons,status,expires_at,origin_claim_id FROM wallet_deposits WHERE user_id=? AND status='pending' AND expires_at>? ORDER BY created_at DESC").all(uid, now).map(d => ({ id: d.id, amountShannons: String(d.amount_shannons), expiresAt: d.expires_at, returnOfOriginalReward: Boolean(d.origin_claim_id) }));
+    const depositsOpen = this.db.prepare("SELECT id,amount_shannons,status,expires_at,origin_claim_id FROM wallet_deposits WHERE user_id=? AND status='pending' AND dismissed_at IS NULL AND expires_at>? ORDER BY created_at DESC").all(uid, now).map(d => ({ id: d.id, amountShannons: String(d.amount_shannons), expiresAt: d.expires_at, returnOfOriginalReward: Boolean(d.origin_claim_id) }));
     const pendingWithdrawalList = this.db.prepare("SELECT id,amount_shannons,status,created_at FROM wallet_withdrawals WHERE user_id=? AND status IN ('requested','sending','uncertain') ORDER BY created_at DESC").all(uid).map(w => ({ id: w.id, amountShannons: String(w.amount_shannons), status: w.status === 'uncertain' ? 'uncertain' : 'sending', createdAt: w.created_at }));
     const awaitingFunding = this.db.prepare("SELECT id,title,budget_shannons,created_at FROM sponsored_challenges WHERE sponsor_id=? AND funding_status='pending'").all(uid).filter(c => new Date(c.created_at).getTime() + 86_400_000 > this.now().getTime()).map(c => ({ challengeId: c.id, title: c.title, amountShannons: c.budget_shannons }));
     const underReview = [];

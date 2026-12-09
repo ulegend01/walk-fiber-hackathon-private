@@ -24,6 +24,7 @@ export type EvidenceSubmission = {
   excludedCount: number;
   excludedReasons: Partial<Record<EvidenceExclusion, number>>;
   sourceUsed: string;
+  serverExcluded?: { beforeJoin: number; afterWindow: number };
 };
 
 export async function submitChallengeActivityForTestnetReview(

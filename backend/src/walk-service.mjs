@@ -303,7 +303,10 @@ export class WalkService {
       .get(challengeId, user.id).joined_at);
     // Entries that started before joining never count; they are left out and the rest is still reviewed.
     const early = records.find(record => record.startMs < joinedMs);
+    const submittedCount = records.length;
     records = records.filter(record => record.startMs >= joinedMs);
+    const excludedBeforeJoin = submittedCount - records.length;
+    let excludedAfterWindow = 0;
     if (!records.length) {
       const fmt = ms => new Date(ms).toISOString().slice(11, 16) + ' UTC';
       throw bad(`Some recorded activity started before you joined this challenge, so it does not qualify${early ? ` (an entry started ${fmt(early.startMs)}, you joined ${fmt(joinedMs)})` : ''}. Walk after joining, then share again. Nothing was submitted.`);
@@ -311,7 +314,9 @@ export class WalkService {
     if (challenge.window_minutes) {
       // Entries that end after the sprint window simply do not count; the rest of the evidence is still reviewed.
       const limit = joinedMs + challenge.window_minutes * 60_000;
-      records = records.filter(record => record.endMs <= limit);
+      const inWindow = records.filter(record => record.endMs <= limit);
+      excludedAfterWindow = records.length - inWindow.length;
+      records = inWindow;
       if (!records.length) throw bad(`This is a ${challenge.window_minutes}-minute sprint: only activity recorded within ${challenge.window_minutes} minutes of joining counts, and none was found. Nothing was submitted.`);
     }
     const nonceHash = sha256(String(input.nonce ?? ''));
@@ -366,7 +371,9 @@ export class WalkService {
       });
       this.audit(user.id, 'testnet_demo.activity_submitted', 'challenge', challengeId, { evidenceHash });
     });
-    return this.demoEvidence(evidenceId);
+    // Only time-window exclusions happen here. Replay, account or device binding, duplicate or consumed evidence and payload problems
+    // above never exclude: they reject the whole submission (see EVIDENCE_POLICY.md).
+    return { ...this.demoEvidence(evidenceId), serverExcluded: { beforeJoin: excludedBeforeJoin, afterWindow: excludedAfterWindow } };
   }
 
   listTestnetDemoActivityReviews(user, challengeId) {

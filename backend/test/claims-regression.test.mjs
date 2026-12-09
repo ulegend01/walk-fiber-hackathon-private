@@ -20,13 +20,14 @@ class Fiber {
     this.n = 0;
     this.own = new Map(); // payment hash -> invoice minted by Walk's node
     this.paid = new Set();
+    this.autoPay = true; // campaign funding invoices are paid immediately unless a test turns this off
   }
   async createFundingInvoice({ amountShannons }) {
     this.n += 1;
     const hash = `0x${String(this.n).padStart(64, '0')}`;
     const address = `inv-${this.n}`;
     this.own.set(hash, { address, amount: BigInt(amountShannons) });
-    this.paid.add(hash); // campaign funding is paid immediately in these tests
+    if (this.autoPay) this.paid.add(hash);
     return { invoice_address: address, invoice: { currency: 'Fibt', amount: `0x${BigInt(amountShannons).toString(16)}`, data: { payment_hash: hash } } };
   }
   async newDeposit(amount) { return this.createFundingInvoice({ amountShannons: amount }); }
@@ -256,4 +257,24 @@ test('WITHDRAWAL: insufficient balance, unauthorised accounts, definite failure 
   assert.equal(rig.wallet.available(rig.walker.id), 0n, 'funds stay reserved while the outcome is unknown');
   assert.equal(rig.wallet.balance(`user:${rig.walker.id}:withdrawing`), 100000000n);
   assert.equal(ledgerSum(rig), 0n);
+});
+
+test('DEPOSITS: an unused request can be dismissed, stays monitored, and a late payment is still credited', async () => {
+  const rig = await claimableSprint('c11');
+  rig.fiber.autoPay = false;
+  const deposit = await rig.wallet.createDeposit(rig.walker, { amountShannons: REWARD });
+  let dash = await rig.wallet.dashboard(rig.walker);
+  assert.equal(dash.pendingDeposits.length, 1);
+  rig.wallet.dismissDeposit(rig.walker, deposit.id);
+  dash = await rig.wallet.dashboard(rig.walker);
+  assert.deepEqual([dash.pendingDeposits.length, dash.pendingDepositShannons], [0, '0'], 'no longer shown or counted as pending');
+  assert.equal(rig.wallet.available(rig.walker.id), 0n, 'never represented as available funds');
+  assert.equal(rig.database.prepare('SELECT COUNT(*) c FROM wallet_deposits WHERE id=?').get(deposit.id).c, 1, 'the record is kept');
+  // the invoice is paid later: it is detected on the next dashboard load and credited exactly once
+  const hash = rig.database.prepare('SELECT payment_hash h FROM wallet_deposits WHERE id=?').get(deposit.id).h;
+  rig.fiber.paid.add(hash);
+  await rig.wallet.dashboard(rig.walker); await rig.wallet.dashboard(rig.walker);
+  assert.equal(rig.wallet.available(rig.walker.id), 100000000n);
+  assert.equal(rig.database.prepare("SELECT COUNT(*) c FROM wallet_txns WHERE kind='deposit'").get().c, 1);
+  assert.throws(() => rig.wallet.dismissDeposit(rig.walker, deposit.id), /Only an unpaid/);
 });

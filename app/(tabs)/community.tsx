@@ -1,4 +1,5 @@
-import { Link, router, useFocusEffect } from 'expo-router';
+import { Link, router } from 'expo-router';
+import { useRefreshOn } from '../../src/data/refresh';
 import { Compass, Plus, Ticket } from 'lucide-react-native';
 import { useCallback, useState } from 'react';
 import { Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
@@ -53,7 +54,8 @@ export default function SocialRoute() {
     } catch (caught) { setError(caught instanceof Error ? caught.message : 'Communities could not be refreshed.'); }
     finally { setLoading(false); }
   }, []);
-  useFocusEffect(useCallback(() => { void load(period); }, [load, period]));
+  const reload = useCallback(() => load(period), [load, period]);
+  useRefreshOn(reload, { topics: ['community', 'friends', 'activity'] });
 
   const cards = overview?.communities ?? [];
   const combined = overview?.unique_total_steps ?? 0;

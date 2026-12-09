@@ -7,6 +7,7 @@ import { FiberClient } from './fiber-client.mjs';
 import { verifyFiberTestnetNetwork } from './network-guard.mjs';
 import { createHttpServer } from './http-server.mjs';
 import { WalkService } from './walk-service.mjs';
+import { loadDemoPolicyFile, watchDemoPolicy } from './demo-policy.mjs';
 
 const port = Number(process.env.WALK_API_PORT ?? 8787);
 const host = process.env.WALK_API_HOST ?? '127.0.0.1';
@@ -20,18 +21,13 @@ const attestation = process.env.WALK_ATTESTATION_VERIFY_URL
     })
   : new DenyAllAttestationVerifier();
 const rewardNetwork = process.env.WALK_REWARD_NETWORK ?? 'disabled';
-const demoPolicy = process.env.WALK_TESTNET_DEMO_POLICY === 'human-review-v1'
-  ? {
-      mode: 'human-review-v1',
-      challengeIds: csv(process.env.WALK_TESTNET_DEMO_CHALLENGE_IDS),
-      participantIds: csv(process.env.WALK_TESTNET_DEMO_PARTICIPANT_IDS),
-      reviewerIds: csv(process.env.WALK_TESTNET_DEMO_REVIEWER_IDS),
-    }
-  : null;
+const demoPolicyFile = process.env.WALK_TESTNET_DEMO_POLICY_FILE ?? '';
+const demoPolicy = demoPolicyFile ? loadDemoPolicyFile(demoPolicyFile) : null;
 const networkVerifier = () => verifyFiberTestnetNetwork(fiber, {
   rpcUrl: process.env.WALK_CKB_TESTNET_RPC_URL ?? 'https://testnet.ckb.dev/',
 });
 const service = new WalkService({ walletEnabled: process.env.WALK_WALLET === 'testnet-custodial', database, fiber, attestation, rewardNetwork, demoPolicy, networkVerifier });
+if (demoPolicyFile && demoPolicy) watchDemoPolicy(demoPolicyFile, service);
 const allowedOrigins = String(process.env.WALK_ALLOWED_ORIGINS ?? '').split(',').map(value => value.trim()).filter(Boolean);
 const publicHtml = readFileSync(resolve('backend', 'public', 'index.html'), 'utf8');
 const publicScript = readFileSync(resolve('backend', 'public', 'app.js'), 'utf8');
@@ -72,7 +68,6 @@ function shutdown(signal) {
 process.on('SIGINT', () => shutdown('SIGINT'));
 process.on('SIGTERM', () => shutdown('SIGTERM'));
 
-function csv(value) { return String(value ?? '').split(',').map(item => item.trim()).filter(Boolean); }
 
 function logPayoutWorkerFailure(stage, error) {
   // Message only: never log invoices, payment preimages, keys or request bodies.

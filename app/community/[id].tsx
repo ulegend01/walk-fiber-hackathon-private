@@ -1,4 +1,5 @@
-import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
+import { router, useLocalSearchParams } from 'expo-router';
+import { useRefreshOn } from '../../src/data/refresh';
 import { ArrowLeft, Share2, UsersRound } from 'lucide-react-native';
 import { useCallback, useState } from 'react';
 import { Pressable, Share, StyleSheet, Text, View } from 'react-native';
@@ -43,7 +44,7 @@ export default function CommunityDetailRoute() {
     } catch (caught) { setError(caught instanceof Error ? caught.message : 'This community could not be opened.'); }
     finally { setLoading(false); }
   }, [id]);
-  useFocusEffect(useCallback(() => { void refresh(); }, [refresh]));
+  useRefreshOn(refresh, { topics: ['community', 'friends', 'activity'] });
 
   async function joinPublic() {
     if (!community) return;

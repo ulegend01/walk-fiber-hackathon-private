@@ -1,7 +1,8 @@
-import { router, useFocusEffect } from 'expo-router';
+import { router } from 'expo-router';
+import { emitDataChanged, useRefreshOn } from '../src/data/refresh';
 import { ArrowDownLeft, ArrowLeft, ArrowUpRight, ChevronRight, Clock, Eye, EyeOff, Gift, Info, Megaphone } from 'lucide-react-native';
 import { useCallback, useMemo, useState } from 'react';
-import { Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Alert, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { apiRequest } from '../src/api/client';
@@ -27,13 +28,17 @@ const number = (shannons = '0') => ckb(shannons).replace(' CKB', '');
 export default function Wallet() {
   const [data, setData] = useState<Dashboard | null>(null); const [error, setError] = useState(''); const [hidden, setHidden] = useState(false); const [filter, setFilter] = useState<(typeof FILTERS)[number]['id']>('all'); const [busy, setBusy] = useState(false);
   const load = useCallback(async () => { try { setData(await apiRequest<Dashboard>('/v1/wallet')); setError(''); } catch (caught) { setError(caught instanceof Error ? caught.message : 'Could not load the wallet.'); } }, []);
-  useFocusEffect(useCallback(() => { void load(); }, [load]));
+  useRefreshOn(load, { topics: ['wallet', 'claims'], poll: Boolean(data?.pendingDeposits?.length || data?.pendingWithdrawals?.length) });
   const mask = (text: string) => (hidden ? '••••' : text);
   const groups = useMemo(() => {
     const kinds = FILTERS.find(f => f.id === filter)?.kinds; const items = (data?.history ?? []).filter(t => !kinds || (kinds as readonly string[]).includes(t.kind));
     return groupByDay(items);
   }, [data, filter]);
-  async function claim(challengeId: string) { setBusy(true); try { await apiRequest(`/v1/wallet/claim/${challengeId}`, { method: 'POST', body: '{}' }); await load(); } catch (caught) { setError(caught instanceof Error ? caught.message : 'Could not claim this reward.'); } finally { setBusy(false); } }
+  function dismissDeposit(id: string) {
+    Alert.alert('Remove this deposit request?', 'It has not been paid, so no funds are involved. If someone still pays this invoice before it expires, the funds are credited and appear in your history.',
+      [{ text: 'Keep', style: 'cancel' }, { text: 'Remove', style: 'destructive', onPress: () => { void apiRequest(`/v1/wallet/deposits/${id}/dismiss`, { method: 'POST', body: '{}' }).then(() => load()).catch(caught => setError(caught instanceof Error ? caught.message : 'Could not remove the request.')); } }]);
+  }
+  async function claim(challengeId: string) { setBusy(true); try { await apiRequest(`/v1/wallet/claim/${challengeId}`, { method: 'POST', body: '{}' }); emitDataChanged('claims', 'challenges'); await load(); } catch (caught) { setError(caught instanceof Error ? caught.message : 'Could not claim this reward.'); } finally { setBusy(false); } }
 
   const action = (label: string, Icon: typeof ArrowUpRight, onPress: () => void) => <Pressable accessibilityRole="button" accessibilityLabel={label} key={label} onPress={onPress} style={styles.action}><View style={styles.actionIcon}><Icon color={colors.forest} size={22} strokeWidth={2.2} /></View><Text style={styles.actionLabel}>{label}</Text></Pressable>;
   const pending = (data?.pendingDeposits?.length ?? 0) + (data?.pendingWithdrawals?.length ?? 0) + (data?.awaitingFunding?.length ?? 0);
@@ -71,7 +76,7 @@ export default function Wallet() {
         {pending ? <View style={styles.section}>
           <Text style={styles.sectionTitle}>Pending</Text>
           {data.pendingWithdrawals?.map(w => <Pressable key={w.id} style={styles.row} onPress={() => router.push('/wallet-withdraw')}><View style={styles.pendIcon}><Clock color="#8A5D12" size={18} /></View><View style={{ flex: 1 }}><Text style={styles.rowTitle}>{w.status === 'uncertain' ? 'Withdrawal being confirmed' : 'Withdrawal in progress'}</Text><Text style={styles.rowSub}>{w.status === 'uncertain' ? 'Held until Fiber confirms the result' : 'Sending over Fiber'}</Text></View><Text style={styles.rowAmount}>{mask(ckb(w.amountShannons))}</Text></Pressable>)}
-          {data.pendingDeposits?.map(d => <Pressable key={d.id} style={styles.row} onPress={() => router.push('/wallet-deposit')}><View style={styles.pendIcon}><Clock color="#8A5D12" size={18} /></View><View style={{ flex: 1 }}><Text style={styles.rowTitle}>{d.returnOfOriginalReward ? 'Original reward return' : 'Deposit request'}</Text><Text style={styles.rowSub}>Waiting for payment. Not received yet.</Text></View><Text style={[styles.rowAmount, { color: colors.muted }]}>{ckb(d.amountShannons)}</Text></Pressable>)}
+          {data.pendingDeposits?.map(d => <Pressable key={d.id} style={styles.row} onPress={() => router.push('/wallet-deposit')}><View style={styles.pendIcon}><Clock color="#8A5D12" size={18} /></View><View style={{ flex: 1 }}><Text style={styles.rowTitle}>{d.returnOfOriginalReward ? 'Original reward return' : 'Deposit request'}</Text><Text style={styles.rowSub}>Waiting for payment. Not received yet.</Text></View><View style={{ alignItems: 'flex-end' }}><Text style={[styles.rowAmount, { color: colors.muted }]}>{ckb(d.amountShannons)}</Text>{d.returnOfOriginalReward ? null : <Pressable accessibilityRole="button" accessibilityLabel="Remove deposit request" hitSlop={10} onPress={() => dismissDeposit(d.id)}><Text style={styles.dismiss}>Remove</Text></Pressable>}</View></Pressable>)}
           {data.awaitingFunding?.map(c => <Pressable key={c.challengeId} style={styles.row} onPress={() => router.push({ pathname: '/campaign-funding', params: { id: c.challengeId } })}><View style={styles.pendIcon}><Megaphone color="#8A5D12" size={18} /></View><View style={{ flex: 1 }}><Text style={styles.rowTitle} numberOfLines={1}>{c.title}</Text><Text style={styles.rowSub}>Campaign awaiting funding</Text></View><Text style={[styles.rowAmount, { color: colors.muted }]}>{ckb(c.amountShannons)}</Text></Pressable>)}
         </View> : null}
 
@@ -108,6 +113,7 @@ const styles = StyleSheet.create({
   statValue: { color: '#fff', fontSize: 15, fontWeight: '800' }, statLabel: { color: '#B9CDB5', fontSize: 11, marginTop: 2 },
   actions: { flexDirection: 'row', justifyContent: 'space-between' }, action: { alignItems: 'center', flex: 1, gap: 6 }, actionIcon: { alignItems: 'center', backgroundColor: '#E3EBDD', borderRadius: 18, height: 52, justifyContent: 'center', width: 52 }, actionLabel: { color: colors.ink, fontSize: 12, fontWeight: '700' },
   section: { gap: 2 }, sectionTitle: { color: colors.ink, fontSize: 17, fontWeight: '800', marginBottom: 6 }, dateHead: { color: colors.muted, fontSize: 12, fontWeight: '800', letterSpacing: 0.4, marginTop: 10, textTransform: 'uppercase' },
+  dismiss: { color: colors.muted, fontSize: 12, fontWeight: '700', paddingTop: 4, textDecorationLine: 'underline' },
   row: { alignItems: 'center', flexDirection: 'row', gap: 12, paddingVertical: 11 }, rowTitle: { color: colors.ink, fontSize: 15, fontWeight: '700' }, rowSub: { color: colors.muted, fontSize: 12, marginTop: 1 }, rowAmount: { color: colors.ink, fontSize: 15, fontWeight: '800' },
   pendIcon: { alignItems: 'center', backgroundColor: '#FFF0CC', borderRadius: 20, height: 40, justifyContent: 'center', width: 40 },
   claim: { backgroundColor: colors.forest, borderRadius: 999, paddingHorizontal: 16, paddingVertical: 8 }, claimText: { color: '#fff', fontSize: 13, fontWeight: '800' }, claimLight: { borderColor: '#CBD3C6', borderRadius: 999, borderWidth: 1, paddingHorizontal: 16, paddingVertical: 8 }, claimLightText: { color: colors.forest, fontSize: 13, fontWeight: '800' },

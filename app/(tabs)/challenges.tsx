@@ -1,4 +1,5 @@
-import { Link, router, useFocusEffect } from 'expo-router';
+import { Link, router } from 'expo-router';
+import { useRefreshOn } from '../../src/data/refresh';
 import { Award, ChevronRight, Users } from 'lucide-react-native';
 import { useCallback, useState } from 'react';
 import { Pressable, RefreshControl, StyleSheet, Text, TextInput, View } from 'react-native';
@@ -48,7 +49,7 @@ export default function ChallengesRoute() {
       setError(caught instanceof Error ? caught.message : 'Challenges could not be refreshed.');
     } finally { setLoading(false); }
   }, []);
-  useFocusEffect(useCallback(() => { void refresh(); }, [refresh]));
+  useRefreshOn(refresh, { topics: ['challenges', 'friends'] });
 
   const results = sponsored.filter(challenge => challenge.phase === filter);
   const pendingFunding = account?.role === 'sponsor' ? sponsored.filter(challenge => challenge.phase === 'funding' && challenge.can_manage_funding) : [];
