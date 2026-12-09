@@ -177,6 +177,7 @@ export class WalkWallet {
     const reward = BigInt(challenge.reward_per_user);
     const claimId = id('clm');
     transaction(this.db, () => {
+      this.service.supersedeFailedClaim(user.id, challengeId);
       const fresh = this.service.getChallenge(challengeId);
       if (BigInt(fresh.budget_shannons) - BigInt(fresh.reserved_shannons) - BigInt(fresh.paid_shannons) < reward) throw conflict('Challenge reward budget is exhausted.');
       if (this.balance(`campaign:${challengeId}:escrow`) < reward) throw conflict('This campaign’s funds are held outside the Walk Wallet ledger, so it cannot be credited to a wallet. Use an external invoice.');

@@ -50,3 +50,17 @@ A sponsored challenge with a **[ACTIVITY GOAL VALUE REDACTED] target** that must
 | Payout | [ACCOUNT IDENTIFIER REDACTED] claims into the wallet (internal entry, no hash), then withdraws 1 CKB to a Fiber invoice from Node A: a genuine Fiber payment from Node B. Needs Node B outbound at least 1 CKB: available |
 
 Sequence after approval: raise cap, create sprint, fund (you confirm the exact invoice and payer), add policy allowlist entry and restart, [ACCOUNT IDENTIFIER REDACTED] joins, walks [ACTIVITY TOTAL REDACTED] in 60 minutes, evidence assessment, human review, claim into wallet, duplicate-claim attempt, withdrawal (you confirm the exact invoice).
+
+## Execution record (2026-12-09, real devices and live testnet)
+
+| Step | Result | Evidence |
+|---|---|---|
+| Original reward recovery | 1 CKB, Node A to Node B deposit invoice, credited to [ACCOUNT IDENTIFIER REDACTED]'s wallet, labelled "Recovered reward" | invoice hash `0x4a2ce969…064a`; ledger `deposit` txn 16:01Z |
+| Sprint funding | 1 CKB over Fiber, fee 0, campaign active/confirmed | payment hash `0xdcae1f98891679c9e9f30bd4289c58f8cce232578a8b1775d55f5b36aa48eddc` |
+| Joined | [ACCOUNT IDENTIFIER REDACTED] at 16:27:20Z | `challenge_participations` |
+| Evidence | [ACTIVITY TOTAL REDACTED] submitted 17:40:18Z (evd_16defa41…) after three server-side corrections (join time returned to the app, pre-join and post-window entries excluded, claim retry) | phone screenshots |
+| Human review | approved by [ACCOUNT IDENTIFIER REDACTED] on the device 17:43:40Z | `reviewed_at` |
+| First claim attempt | external invoice = the wallet's own deposit invoice. Fiber refused (`allow_self_payment is not enabled`); no money moved. Claim `clm_51b5c174…` was stuck at "paying" until definitive-failure handling was added, then marked failed with the reservation released | Node B `get_payment` Failed, fee 0 |
+| Wallet claim | `clm_7394dbde…` paid 17:58:46Z, internal credit (no Fiber hash, by design) | ledger: escrow 0, [ACCOUNT IDENTIFIER REDACTED] available 2 CKB, external:fiber -2 CKB |
+
+Internal credits are custodial ledger entries and are never presented as blockchain settlement.

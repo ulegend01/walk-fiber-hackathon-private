@@ -296,16 +296,23 @@ export class WalkService {
     const timezone = requiredText(input.timezone, 1, 100, 'timezone');
     try { new Intl.DateTimeFormat('en-US', { timeZone: timezone }).format(this.now()); }
     catch { throw bad('The device time zone is invalid.'); }
-    const records = validateDemoRecords(input.records, timezone, challenge, this.now());
+    let records = validateDemoRecords(input.records, timezone, challenge, this.now());
     // Policy: activity must be performed after joining unless a challenge states otherwise. Late uploads are fine;
     // activity that started before the participant joined is not.
     const joinedMs = Date.parse(this.db.prepare('SELECT joined_at FROM challenge_participations WHERE challenge_id=? AND user_id=?')
       .get(challengeId, user.id).joined_at);
-    if (records.some(record => record.startMs < joinedMs)) {
-      throw bad('Some recorded activity started before you joined this challenge, so it does not qualify. Walk after joining, then share again. Nothing was submitted.');
+    // Entries that started before joining never count; they are left out and the rest is still reviewed.
+    const early = records.find(record => record.startMs < joinedMs);
+    records = records.filter(record => record.startMs >= joinedMs);
+    if (!records.length) {
+      const fmt = ms => new Date(ms).toISOString().slice(11, 16) + ' UTC';
+      throw bad(`Some recorded activity started before you joined this challenge, so it does not qualify${early ? ` (an entry started ${fmt(early.startMs)}, you joined ${fmt(joinedMs)})` : ''}. Walk after joining, then share again. Nothing was submitted.`);
     }
-    if (challenge.window_minutes && records.some(record => record.endMs > joinedMs + challenge.window_minutes * 60_000)) {
-      throw bad(`This is a ${challenge.window_minutes}-minute sprint: only activity recorded within ${challenge.window_minutes} minutes of joining counts. Nothing was submitted.`);
+    if (challenge.window_minutes) {
+      // Entries that end after the sprint window simply do not count; the rest of the evidence is still reviewed.
+      const limit = joinedMs + challenge.window_minutes * 60_000;
+      records = records.filter(record => record.endMs <= limit);
+      if (!records.length) throw bad(`This is a ${challenge.window_minutes}-minute sprint: only activity recorded within ${challenge.window_minutes} minutes of joining counts, and none was found. Nothing was submitted.`);
     }
     const nonceHash = sha256(String(input.nonce ?? ''));
     const nonceRow = this.db.prepare(`SELECT * FROM testnet_demo_activity_nonces
@@ -1367,6 +1374,8 @@ export class WalkService {
       sponsor_name: this.db.prepare('SELECT display_name FROM users WHERE id=?').get(challenge.sponsor_id).display_name,
       participant_count: participantCount, joined: Number(joined), claimed: Number(claimed),
       verified_steps: verifiedSteps,
+      joined_at: joined ? (this.db.prepare('SELECT joined_at FROM challenge_participations WHERE challenge_id=? AND user_id=?').get(challenge.id, user.id)?.joined_at ?? null) : null,
+      window_minutes: challenge.window_minutes ?? null,
       ...(demoPolicyVisible ? { activity_review_status: demoReview?.status ?? null, activity_policy: 'testnet-demo-human-review' } : {}),
       funded: challenge.funding_status === 'confirmed',
       can_manage_funding: challenge.sponsor_id === user.id,
@@ -1381,7 +1390,8 @@ export class WalkService {
     const joined = Boolean(this.db.prepare('SELECT 1 FROM challenge_participations WHERE challenge_id=? AND user_id=?').get(challengeId, user.id));
     const verifiedSteps = this.activityStepsForChallenge(user.id, challenge);
     const demoReview = this.demoReviewStatus(user, challenge);
-    const existingClaim = this.db.prepare('SELECT status FROM reward_claims WHERE challenge_id=? AND user_id=?').get(challengeId, user.id);
+    const lastClaim = this.db.prepare('SELECT status FROM reward_claims WHERE challenge_id=? AND user_id=?').get(challengeId, user.id);
+    const existingClaim = lastClaim && lastClaim.status !== 'failed' ? lastClaim : null; // a failed payment moved no money and can be claimed again
     const funded = challenge.funding_status === 'confirmed' && challenge.status === 'active';
     return { challengeId, eligible: funded && joined && verifiedSteps >= challenge.target_steps && !existingClaim, funded, joined, verifiedSteps, targetSteps: challenge.target_steps, claimStatus: existingClaim?.status ?? null, ...(demoReview ? { activityReviewStatus: demoReview.status, activityPolicy: 'testnet-demo-human-review' } : {}), reason: !funded ? 'Challenge funding is not confirmed.' : !joined ? 'Join the challenge first.' : verifiedSteps < challenge.target_steps && demoReview?.status === 'pending' ? 'Activity evidence is awaiting the authorized testnet sponsor’s review.' : verifiedSteps < challenge.target_steps ? 'More approved walking activity is needed.' : existingClaim ? 'A claim already exists.' : null };
   }
@@ -1423,10 +1433,20 @@ export class WalkService {
     }
     const total = this.activityStepsForChallenge(user.id, challenge);
     if (Number(total) < challenge.target_steps) throw bad('Verified Health Connect activity has not reached the target.');
-    if (this.db.prepare('SELECT 1 FROM reward_claims WHERE challenge_id=? AND user_id=?').get(challengeId, user.id)) {
+    const prior = this.db.prepare('SELECT status FROM reward_claims WHERE challenge_id=? AND user_id=?').get(challengeId, user.id);
+    if (prior && prior.status !== 'failed') {
       throw conflict('Reward was already claimed.');
     }
     return challenge;
+  }
+
+  /** A claim whose Fiber payment definitively failed has moved no money; it is archived in the audit log so the reward can be claimed again.
+   *  Must run inside the caller's transaction. */
+  supersedeFailedClaim(userId, challengeId) {
+    const failed = this.db.prepare("SELECT * FROM reward_claims WHERE challenge_id=? AND user_id=? AND status='failed'").get(challengeId, userId);
+    if (!failed) return;
+    this.audit(userId, 'reward.failed_claim_archived', 'claim', failed.id, { challengeId, payoutHash: failed.payout_payment_hash, reason: failed.failure_reason });
+    this.db.prepare("DELETE FROM reward_claims WHERE id=? AND status='failed'").run(failed.id);
   }
 
   async createRewardClaim(user, challengeId, input) {
@@ -1439,6 +1459,7 @@ export class WalkService {
     if (!/^0x[0-9a-fA-F]{64}$/.test(String(payoutHash))) throw bad('Payout invoice has no valid payment hash.');
     const claimId = id('clm');
     transaction(this.db, () => {
+      this.supersedeFailedClaim(user.id, challengeId);
       const fresh = this.getChallenge(challengeId);
       const remaining = BigInt(fresh.budget_shannons) - BigInt(fresh.reserved_shannons) - BigInt(fresh.paid_shannons);
       if (remaining < BigInt(fresh.reward_per_user)) throw conflict('Challenge reward budget is exhausted.');
@@ -1503,6 +1524,19 @@ export class WalkService {
       } catch {
         return this.getClaim(claim.id);
       }
+    }
+    if (payment.status === 'Failed') {
+      // Fiber reports this payment definitively failed, so no funds left the node: release the reservation.
+      return transaction(this.db, () => {
+        const current = this.getClaim(claim.id);
+        if (current.status !== 'paying') return current;
+        const challenge = this.getChallenge(current.challenge_id);
+        const reason = String(payment.failed_error ?? 'Fiber could not complete the payment.').slice(0, 300);
+        this.db.prepare("UPDATE reward_claims SET status='failed',failure_reason=? WHERE id=? AND status='paying'").run(reason, current.id);
+        this.db.prepare('UPDATE sponsored_challenges SET reserved_shannons=? WHERE id=?').run((BigInt(challenge.reserved_shannons) - BigInt(current.amount_shannons)).toString(), challenge.id);
+        this.audit(null, 'reward.payment_failed', 'claim', current.id, { paymentHash: current.payout_payment_hash, reason });
+        return this.getClaim(current.id);
+      });
     }
     if (payment.status !== 'Success') {
       this.db.prepare(`UPDATE reward_claims SET failure_reason='Payment is pending Fiber confirmation.' WHERE id=? AND status='paying'`)

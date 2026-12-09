@@ -816,6 +816,15 @@ test('REWARD SPRINT (isolated, mock network): 200 steps in a 60-minute window ru
   assert.throws(() => submit([rec('early-1', '2026-12-08T12:30:00+01:00', '2026-12-08T12:50:00+01:00', 260)]), /before you joined/);
   // too few steps is refused with the real number
   assert.throws(() => submit([rec('few-1', '2026-12-08T13:05:00+01:00', '2026-12-08T13:20:00+01:00', 150)]), /needs 200/);
+  // the detail returns the join time and window so the app never sends earlier records
+  const detailNow = service.challengeDetail(walker, sprint.id);
+  assert.equal(detailNow.window_minutes, 60);
+  assert.ok(Date.parse(detailNow.joined_at) > 0);
+  // a good in-window entry plus a later one: the later entry is simply left out, the rest is stored
+  const mixed = submit([rec('mix-1', '2026-12-08T13:05:00+01:00', '2026-12-08T13:20:00+01:00', 260), rec('mix-2', '2026-12-08T13:50:00+01:00', '2026-12-08T14:20:00+01:00', 260)]);
+  assert.equal(mixed.totalSteps, 260);
+  database.prepare("DELETE FROM testnet_demo_activity_evidence").run();
+
   // genuine activity inside the window
   const evidence = submit([rec('sprint-1', '2026-12-08T13:05:00+01:00', '2026-12-08T13:20:00+01:00', 260)]);
   assert.equal(evidence.status, 'pending');
