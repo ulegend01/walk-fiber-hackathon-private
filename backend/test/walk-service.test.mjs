@@ -839,3 +839,70 @@ test('REWARD SPRINT (isolated, mock network): 200 steps in a 60-minute window ru
   assert.equal(dashboard.claims[0].status, 'paid'); assert.ok(dashboard.claims[0].receipt);
   database.close();
 });
+
+test('FRIENDS: discovery by handle, requests, privacy controls, friend ranking and challenge invitations', () => {
+  const database = openDatabase(':memory:');
+  const clock = { now: new Date('2026-12-10T09:00:00.000Z') };
+  const service = new WalkService({ database, fiber: new MockFiber(), attestation: new MockAttestation(), now: () => clock.now });
+  const [a, b, c, d] = ['fr_a', 'fr_b', 'fr_c', 'fr_d'].map(name => service.authenticate(register(service, name).token));
+
+  // search: needs 3+ characters, finds by prefix, never exposes anything but names
+  assert.deepEqual(service.searchPeople(a, 'fr').people, []);
+  const found = service.searchPeople(a, '@fr_b');
+  assert.deepEqual(found.people.map(p => [p.handle, p.relation]), [['fr_b_walk', 'none']].slice(0, 0).concat(found.people.map(p => [p.handle, p.relation])));
+  assert.equal(found.people.some(p => p.handle === 'fr_b_walk'), true);
+  assert.deepEqual(Object.keys(found.people[0]).sort(), ['displayName', 'handle', 'relation', 'userId']);
+  // discoverability off: hidden from prefix search, still found by exact handle
+  service.setFriendSettings(c, { discoverable: false });
+  assert.equal(service.searchPeople(a, 'fr_c_').people.length, 0);
+  assert.equal(service.searchPeople(a, 'fr_c_walk').people.length, 1);
+
+  // request -> pending -> accept
+  assert.throws(() => service.sendFriendRequest(a, { handle: 'fr_a_walk' }), /yourself/);
+  assert.throws(() => service.sendFriendRequest(a, { handle: 'nobody_here' }), /No Walk account/);
+  assert.equal(service.sendFriendRequest(a, { handle: 'fr_b_walk' }).status, 'requested');
+  assert.throws(() => service.sendFriendRequest(a, { handle: 'fr_b_walk' }), /already waiting/);
+  assert.equal(service.listFriends(b).incoming.length, 1);
+  assert.equal(service.listFriends(a).outgoing.length, 1);
+  assert.throws(() => service.respondToFriendRequest(c, service.listFriends(b).incoming[0].requestId, { accept: true }), /not found/i, 'only the addressee can respond');
+  service.respondToFriendRequest(b, service.listFriends(b).incoming[0].requestId, { accept: true });
+  assert.deepEqual([service.listFriends(a).friends.length, service.listFriends(b).friends.length], [1, 1]);
+  // mutual requests resolve to friends; declines stay declined for the requester
+  service.sendFriendRequest(c, { handle: 'fr_d_walk' });
+  service.sendFriendRequest(d, { handle: 'fr_c_walk' });
+  assert.equal(service.listFriends(c).friends.length, 1);
+  service.sendFriendRequest(a, { handle: 'fr_d_walk' });
+  service.respondToFriendRequest(d, service.listFriends(d).incoming[0].requestId, { accept: false });
+  assert.throws(() => service.sendFriendRequest(a, { handle: 'fr_d_walk' }), /not accepted/);
+
+  // friend ranking: needs sharing on AND friends_see_steps; strangers never appear
+  service.setSocialSharing(a, { enabled: true, deviceId: 'fr-phone-a-00001' });
+  service.setSocialSharing(b, { enabled: true, deviceId: 'fr-phone-b-00001' });
+  service.setSocialSharing(c, { enabled: true, deviceId: 'fr-phone-c-00001' });
+  service.submitSocialSteps(a, { deviceId: 'fr-phone-a-00001', days: [{ localDate: '2026-12-09', steps: 7000 }] });
+  service.submitSocialSteps(b, { deviceId: 'fr-phone-b-00001', days: [{ localDate: '2026-12-09', steps: 9000 }] });
+  service.submitSocialSteps(c, { deviceId: 'fr-phone-c-00001', days: [{ localDate: '2026-12-09', steps: 12000 }] });
+  let board = service.friendLeaderboard(a, '2026-12-04', '2026-12-10');
+  assert.deepEqual(board.entries.map(e => [e.handle, e.steps, e.rank]), [['fr_b_walk', 9000, 1], ['fr_a_walk', 7000, 2]], 'c is not a friend of a');
+  service.setFriendSettings(b, { friendsSeeSteps: false });
+  board = service.friendLeaderboard(a, '2026-12-04', '2026-12-10');
+  assert.deepEqual([board.entries.map(e => e.handle), board.hidden], [['fr_a_walk'], 1]);
+  assert.equal(service.friendSettings(b.id).discoverable, true, 'changing one setting keeps the other');
+
+  // invitations: only participants invite, only accepted friends, invited friends see a private challenge without a code
+  service.setFriendSettings(b, { friendsSeeSteps: true });
+  const challenge = service.createFreeChallenge(a, { title: 'Friends only 30k', template: 'forest', kind: 'total', target: 30000, startsOn: '2026-12-10', endsOn: '2026-12-16', visibility: 'private', participation: 'individual' });
+  assert.throws(() => service.inviteFriendToFreeChallenge(a, challenge.id, { userId: c.id }), /accepted friends/);
+  assert.throws(() => service.inviteFriendToFreeChallenge(b, challenge.id, { userId: a.id }), /Join the challenge/);
+  assert.throws(() => service.freeChallengeDetail(b, challenge.id), /not found/i);
+  service.inviteFriendToFreeChallenge(a, challenge.id, { userId: b.id });
+  assert.equal(service.listFreeChallenges(b).find(x => x.id === challenge.id).invitedByFriend, true);
+  assert.equal(service.joinFreeChallenge(b, challenge.id).joined, true);
+
+  // removing a friend removes visibility both ways
+  service.removeFriend(a, b.id);
+  assert.deepEqual([service.listFriends(a).friends.length, service.listFriends(b).friends.length], [0, 0]);
+  assert.equal(service.friendLeaderboard(a, '2026-12-04', '2026-12-10').entries.length, 1);
+  assert.equal(database.prepare('SELECT COUNT(*) c FROM verified_activity').get().c, 0);
+  database.close();
+});

@@ -325,6 +325,32 @@ export function openDatabase(path) {
       PRIMARY KEY (challenge_id, user_id),
       FOREIGN KEY (challenge_id) REFERENCES free_challenges(id) ON DELETE CASCADE
     );
+    CREATE TABLE IF NOT EXISTS friendships (
+      id TEXT PRIMARY KEY,
+      requester_id TEXT NOT NULL,
+      addressee_id TEXT NOT NULL,
+      status TEXT NOT NULL CHECK (status IN ('pending','accepted','declined')),
+      created_at TEXT NOT NULL,
+      responded_at TEXT,
+      CHECK (requester_id <> addressee_id),
+      FOREIGN KEY (requester_id) REFERENCES users(id) ON DELETE CASCADE,
+      FOREIGN KEY (addressee_id) REFERENCES users(id) ON DELETE CASCADE
+    );
+    CREATE UNIQUE INDEX IF NOT EXISTS idx_friend_pair ON friendships(min(requester_id,addressee_id), max(requester_id,addressee_id));
+    CREATE TABLE IF NOT EXISTS friend_settings (
+      user_id TEXT PRIMARY KEY,
+      discoverable INTEGER NOT NULL DEFAULT 1,
+      friends_see_steps INTEGER NOT NULL DEFAULT 1,
+      FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+    );
+    CREATE TABLE IF NOT EXISTS free_challenge_invites (
+      challenge_id TEXT NOT NULL,
+      user_id TEXT NOT NULL,
+      invited_by TEXT NOT NULL,
+      created_at TEXT NOT NULL,
+      PRIMARY KEY (challenge_id, user_id),
+      FOREIGN KEY (challenge_id) REFERENCES free_challenges(id) ON DELETE CASCADE
+    );
     CREATE TABLE IF NOT EXISTS community_goals (
       community_id TEXT PRIMARY KEY,
       weekly_steps INTEGER NOT NULL CHECK (weekly_steps BETWEEN 1000 AND 10000000),

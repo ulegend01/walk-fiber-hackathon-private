@@ -760,6 +760,113 @@ export class WalkService {
 
   // ---------- development-only multi-user test challenges (no funding, no rewards, no achievements) ----------
 
+  // ---- Friends: requests, privacy controls, friend ranking. Social only. ----
+  areFriends(a, b) {
+    return Boolean(this.db.prepare("SELECT 1 FROM friendships WHERE status='accepted' AND ((requester_id=? AND addressee_id=?) OR (requester_id=? AND addressee_id=?))").get(a, b, b, a));
+  }
+
+  friendSettings(userId) {
+    const row = this.db.prepare('SELECT discoverable,friends_see_steps FROM friend_settings WHERE user_id=?').get(userId);
+    return { discoverable: row ? Boolean(row.discoverable) : true, friendsSeeSteps: row ? Boolean(row.friends_see_steps) : true };
+  }
+
+  setFriendSettings(user, input) {
+    const current = this.friendSettings(user.id);
+    const next = { discoverable: input.discoverable === undefined ? current.discoverable : input.discoverable === true, friendsSeeSteps: input.friendsSeeSteps === undefined ? current.friendsSeeSteps : input.friendsSeeSteps === true };
+    this.db.prepare(`INSERT INTO friend_settings (user_id,discoverable,friends_see_steps) VALUES (?,?,?)
+      ON CONFLICT(user_id) DO UPDATE SET discoverable=excluded.discoverable,friends_see_steps=excluded.friends_see_steps`).run(user.id, Number(next.discoverable), Number(next.friendsSeeSteps));
+    this.audit(user.id, 'friends.settings_changed', 'user', user.id, next);
+    return next;
+  }
+
+  listFriends(user) {
+    const rows = this.db.prepare(`SELECT f.id,f.status,f.requester_id,f.addressee_id,f.created_at,u.id other_id,u.display_name,u.handle
+      FROM friendships f JOIN users u ON u.id=CASE WHEN f.requester_id=? THEN f.addressee_id ELSE f.requester_id END
+      WHERE (f.requester_id=? OR f.addressee_id=?) AND f.status<>'declined' ORDER BY u.handle`).all(user.id, user.id, user.id);
+    const person = row => ({ requestId: row.id, userId: row.other_id, displayName: row.display_name, handle: row.handle });
+    return {
+      friends: rows.filter(r => r.status === 'accepted').map(person),
+      incoming: rows.filter(r => r.status === 'pending' && r.addressee_id === user.id).map(person),
+      outgoing: rows.filter(r => r.status === 'pending' && r.requester_id === user.id).map(person),
+      settings: this.friendSettings(user.id),
+    };
+  }
+
+  /** Handle search needs at least 3 characters and returns names only. People who turned discoverability off are found by their exact handle only. */
+  searchPeople(user, query) {
+    const q = String(query ?? '').trim().toLowerCase().replace(/^@/, '');
+    if (q.length < 3) return { people: [] };
+    const rows = this.db.prepare("SELECT id,display_name,handle FROM users WHERE id<>? AND (handle=? OR handle LIKE ? ESCAPE '\\') ORDER BY handle LIMIT 10").all(user.id, q, `${q.replace(/[%_\\]/g, match => `\\${match}`)}%`);
+    const people = rows.filter(row => row.handle === q || this.friendSettings(row.id).discoverable).map(row => {
+      const link = this.db.prepare("SELECT status,requester_id FROM friendships WHERE (requester_id=? AND addressee_id=?) OR (requester_id=? AND addressee_id=?)").get(user.id, row.id, row.id, user.id);
+      return { userId: row.id, displayName: row.display_name, handle: row.handle, relation: !link ? 'none' : link.status === 'accepted' ? 'friends' : link.status === 'declined' ? (link.requester_id === user.id ? 'declined' : 'none') : link.requester_id === user.id ? 'requested' : 'incoming' };
+    });
+    return { people };
+  }
+
+  sendFriendRequest(user, input) {
+    const handle = String(input.handle ?? '').trim().toLowerCase().replace(/^@/, '');
+    const target = this.db.prepare('SELECT id,display_name,handle FROM users WHERE handle=?').get(handle);
+    if (!target) throw notFound('No Walk account has that handle.');
+    if (target.id === user.id) throw bad('You cannot add yourself.');
+    const existing = this.db.prepare("SELECT * FROM friendships WHERE (requester_id=? AND addressee_id=?) OR (requester_id=? AND addressee_id=?)").get(user.id, target.id, target.id, user.id);
+    if (existing) {
+      if (existing.status === 'accepted') throw conflict('You are already friends.');
+      if (existing.status === 'pending' && existing.requester_id === target.id) { // they asked first: accepting is the natural result
+        this.db.prepare("UPDATE friendships SET status='accepted',responded_at=? WHERE id=?").run(this.iso(), existing.id);
+        this.audit(user.id, 'friends.accepted', 'friendship', existing.id, {});
+        return { status: 'accepted' };
+      }
+      if (existing.status === 'pending') throw conflict('Your request is already waiting for a reply.');
+      if (existing.requester_id === user.id) throw conflict('This person has not accepted your earlier request.');
+      this.db.prepare("UPDATE friendships SET requester_id=?,addressee_id=?,status='pending',created_at=?,responded_at=NULL WHERE id=?").run(user.id, target.id, this.iso(), existing.id);
+      return { status: 'requested' };
+    }
+    const outgoing = this.db.prepare("SELECT COUNT(*) c FROM friendships WHERE requester_id=? AND status='pending'").get(user.id).c;
+    if (outgoing >= 20) throw conflict('You have 20 requests waiting. Wait for replies before sending more.');
+    const requestId = id('frd');
+    this.db.prepare("INSERT INTO friendships (id,requester_id,addressee_id,status,created_at) VALUES (?,?,?,'pending',?)").run(requestId, user.id, target.id, this.iso());
+    this.audit(user.id, 'friends.requested', 'friendship', requestId, {});
+    return { status: 'requested' };
+  }
+
+  respondToFriendRequest(user, requestId, input) {
+    const row = this.db.prepare('SELECT * FROM friendships WHERE id=?').get(requestId);
+    if (!row || row.addressee_id !== user.id || row.status !== 'pending') throw notFound('Friend request not found.');
+    const status = input.accept === true ? 'accepted' : 'declined';
+    this.db.prepare('UPDATE friendships SET status=?,responded_at=? WHERE id=?').run(status, this.iso(), requestId);
+    this.audit(user.id, `friends.${status}`, 'friendship', requestId, {});
+    return { status };
+  }
+
+  removeFriend(user, friendId) {
+    this.db.prepare("DELETE FROM friendships WHERE (requester_id=? AND addressee_id=?) OR (requester_id=? AND addressee_id=?)").run(user.id, friendId, friendId, user.id);
+    this.audit(user.id, 'friends.removed', 'user', user.id, { friendId });
+    return { removed: true };
+  }
+
+  /** You plus accepted friends who share steps AND allow friends to see them. Same social ledger as communities; never rewards. */
+  friendLeaderboard(user, from, to) {
+    const end = isValidDay(to ?? '') ? to : this.now().toISOString().slice(0, 10);
+    const start = isValidDay(from ?? '') ? from : new Date(new Date(`${end}T12:00:00Z`).getTime() - 6 * 86400_000).toISOString().slice(0, 10);
+    if (start > end || (new Date(`${end}T12:00:00Z`) - new Date(`${start}T12:00:00Z`)) / 86400_000 > 31) throw bad('Choose a range of at most 31 days.');
+    const friendIds = this.listFriends(user).friends.map(f => f.userId);
+    const candidates = [user.id, ...friendIds];
+    const entries = [];
+    let hidden = 0;
+    for (const userId of candidates) {
+      const isMe = userId === user.id;
+      const shares = Boolean(this.db.prepare('SELECT 1 FROM social_sharing WHERE user_id=? AND enabled=1').get(userId));
+      if (!isMe && (!shares || !this.friendSettings(userId).friendsSeeSteps)) { hidden += 1; continue; }
+      const person = this.db.prepare('SELECT display_name,handle FROM users WHERE id=?').get(userId);
+      const row = this.db.prepare('SELECT COALESCE(SUM(steps),0) steps,COUNT(*) days FROM social_daily_steps WHERE user_id=? AND local_date BETWEEN ? AND ?').get(userId, start, end);
+      entries.push({ userId, displayName: person.display_name, handle: person.handle, steps: Number(row.steps), days: Number(row.days), isYou: isMe, hasData: Number(row.days) > 0 });
+    }
+    entries.sort((a, b) => b.steps - a.steps || a.handle.localeCompare(b.handle));
+    const ranked = entries.reduce((list, entry, index) => { list.push({ ...entry, rank: index > 0 && entry.steps === list[index - 1].steps ? list[index - 1].rank : index + 1 }); return list; }, []);
+    return { from: start, to: end, entries: ranked, hidden, friendCount: friendIds.length, source: 'self-reported daily totals from friends who share steps and allow friends to see them; social only' };
+  }
+
   // ---- Free challenges: created by ordinary users and community organisers. Social only: no money, no rewards, self-reported daily totals. ----
   createFreeChallenge(user, input) {
     const title = requiredText(input.title, 3, 60, 'title');
@@ -801,6 +908,7 @@ export class WalkService {
 
   canSeeFreeChallenge(user, challenge, joined) {
     if (challenge.creator_id === user.id || joined) return true;
+    if (this.db.prepare('SELECT 1 FROM free_challenge_invites WHERE challenge_id=? AND user_id=?').get(challenge.id, user.id)) return true;
     if (challenge.participation === 'community') return Boolean(this.membership(challenge.community_id, user.id));
     return challenge.visibility === 'public';
   }
@@ -830,7 +938,8 @@ export class WalkService {
     return {
       id: challenge.id, title: challenge.title, description: challenge.description, template: challenge.template, kind: challenge.kind, target: challenge.target, dailySteps: challenge.daily_steps,
       startsOn: challenge.starts_on, endsOn: challenge.ends_on, visibility: challenge.visibility, participation: challenge.participation, communityId: challenge.community_id,
-      state: this.freeChallengeState(challenge), participantCount: participants.length, joined: Boolean(mine), createdByYou: challenge.creator_id === user.id,
+      state: this.freeChallengeState(challenge), participantCount: participants.length, joined: Boolean(mine),
+      invitedByFriend: !mine && Boolean(this.db.prepare('SELECT 1 FROM free_challenge_invites WHERE challenge_id=? AND user_id=?').get(challenge.id, user.id)), createdByYou: challenge.creator_id === user.id,
       progress, completed: progress >= challenge.target, entries, source: 'self-reported daily totals from participants who turned sharing on; social only, no rewards',
     };
   }
@@ -858,13 +967,28 @@ export class WalkService {
     const code = String(input.inviteCode ?? '');
     const invited = code && code === challenge.invite_code;
     if (!invited && !this.canSeeFreeChallenge(user, challenge, false)) throw notFound('Challenge not found.');
-    if (challenge.visibility === 'private' && !invited && challenge.creator_id !== user.id && challenge.participation !== 'community') throw forbidden('This challenge is private. Ask the organiser for the invite code.');
+    const invitedByFriend = Boolean(this.db.prepare('SELECT 1 FROM free_challenge_invites WHERE challenge_id=? AND user_id=?').get(challengeId, user.id));
+    if (challenge.visibility === 'private' && !invited && !invitedByFriend && challenge.creator_id !== user.id && challenge.participation !== 'community') throw forbidden('This challenge is private. Ask the organiser for the invite code.');
     if (challenge.participation === 'community' && !this.membership(challenge.community_id, user.id)) throw forbidden('Join the community to take part in this challenge.');
     const state = this.freeChallengeState(challenge);
     if (state === 'ended' || state === 'cancelled') throw conflict(`This challenge is ${state}.`);
     this.db.prepare('INSERT OR IGNORE INTO free_challenge_participants (challenge_id,user_id,joined_on,joined_at) VALUES (?,?,?,?)').run(challengeId, user.id, this.now().toISOString().slice(0, 10), this.iso());
     this.audit(user.id, 'free_challenge.joined', 'free_challenge', challengeId, {});
     return this.freeChallengeDetail(user, challengeId);
+  }
+
+  /** A participant can invite one of their accepted friends; the friend then sees it and can join without a code. */
+  inviteFriendToFreeChallenge(user, challengeId, input) {
+    const challenge = this.db.prepare('SELECT * FROM free_challenges WHERE id=?').get(challengeId);
+    if (!challenge) throw notFound('Challenge not found.');
+    if (!this.db.prepare('SELECT 1 FROM free_challenge_participants WHERE challenge_id=? AND user_id=?').get(challengeId, user.id)) throw forbidden('Join the challenge before inviting friends.');
+    const state = this.freeChallengeState(challenge);
+    if (state === 'ended' || state === 'cancelled') throw conflict(`This challenge is ${state}.`);
+    const friendId = String(input.userId ?? '');
+    if (!this.areFriends(user.id, friendId)) throw forbidden('You can only invite accepted friends.');
+    this.db.prepare('INSERT OR IGNORE INTO free_challenge_invites (challenge_id,user_id,invited_by,created_at) VALUES (?,?,?,?)').run(challengeId, friendId, user.id, this.iso());
+    this.audit(user.id, 'free_challenge.friend_invited', 'free_challenge', challengeId, { friendId });
+    return { invited: true };
   }
 
   /** Invite codes let a person find a private challenge. */

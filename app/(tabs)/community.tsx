@@ -7,7 +7,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { apiRequest, getSharedUser, type SharedUser } from '../../src/api/client';
 import { formatSteps } from '../../src/components/charts';
 import { SharingPanel } from '../../src/components/social';
-import { Avatar, SectionTitle, StatePanel, StatusPill } from '../../src/components/ui';
+import { ActionButton, Avatar, SectionTitle, StatePanel, StatusPill } from '../../src/components/ui';
 import { getProfile, listUserCommunities, type LocalCommunity } from '../../src/data/database';
 import { getOrCreateLocalSubjectId } from '../../src/data/session';
 import { useActivity } from '../../src/data/useActivity';
@@ -102,7 +102,7 @@ export default function SocialRoute() {
         {discover.length ? discover.map(item => <Link key={item.id} href={{ pathname: '/community/[id]', params: { id: item.id } }} asChild><Pressable accessibilityRole="button" style={styles.card}><View style={styles.cardTop}><Avatar name={item.name} size={38} /><View style={styles.cardCopy}><Text style={styles.cardName}>{item.name}</Text><Text style={styles.cardSub}>{item.member_count} members · open to join</Text></View></View>{item.description ? <Text style={styles.empty}>{item.description}</Text> : null}</Pressable></Link>) : <StatePanel title="No open groups yet" body="Public communities appear here when they exist." />}
 
         <SectionTitle>Friends</SectionTitle>
-        <StatePanel title="Friends are not built yet" body="Adding friends and seeing their activity is planned. Until then, walk together through communities." />
+        <StatePanel title="Walk with friends" body="Add friends by handle, compare weekly steps, and invite them to challenges. You choose what friends can see." action={<ActionButton label="Open friends" onPress={() => router.push('/friends')} />} />
       </>}
 
       {account === null && local.length ? <><SectionTitle>On this phone</SectionTitle>{local.map(item => <View key={item.id} style={styles.card}><Text style={styles.cardName}>{item.name}</Text><Text style={styles.cardSub}>{item.memberCount} member{item.memberCount === 1 ? '' : 's'} · local only</Text></View>)}</> : null}

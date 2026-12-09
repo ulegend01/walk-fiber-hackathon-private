@@ -70,6 +70,17 @@ export function createHttpServer({ service, allowedOrigins = [], publicHtml = ''
       if (request.method === 'POST' && url.pathname === '/v1/social/relink') return send(response, 200, service.relinkSocialDevice(user, body));
       if (request.method === 'PUT' && url.pathname === '/v1/social/sharing') return send(response, 200, service.setSocialSharing(user, body));
       if (request.method === 'PUT' && url.pathname === '/v1/social/steps') return send(response, 200, service.submitSocialSteps(user, body));
+      if (request.method === 'GET' && url.pathname === '/v1/friends') return send(response, 200, service.listFriends(user));
+      if (request.method === 'GET' && url.pathname === '/v1/friends/search') return send(response, 200, service.searchPeople(user, url.searchParams.get('q')));
+      if (request.method === 'GET' && url.pathname === '/v1/friends/leaderboard') return send(response, 200, service.friendLeaderboard(user, url.searchParams.get('from'), url.searchParams.get('to')));
+      if (request.method === 'PUT' && url.pathname === '/v1/friends/settings') return send(response, 200, service.setFriendSettings(user, body));
+      if (request.method === 'POST' && url.pathname === '/v1/friends/requests') return send(response, 201, service.sendFriendRequest(user, body));
+      match = url.pathname.match(/^\/v1\/friends\/requests\/([^/]+)\/respond$/);
+      if (request.method === 'POST' && match) return send(response, 200, service.respondToFriendRequest(user, match[1], body));
+      match = url.pathname.match(/^\/v1\/friends\/([^/]+)$/);
+      if (request.method === 'DELETE' && match) return send(response, 200, service.removeFriend(user, match[1]));
+      match = url.pathname.match(/^\/v1\/free-challenges\/([^/]+)\/invite$/);
+      if (request.method === 'POST' && match) return send(response, 200, service.inviteFriendToFreeChallenge(user, match[1], body));
       if (request.method === 'GET' && url.pathname === '/v1/sponsor/dashboard') return send(response, 200, service.sponsorDashboard(user));
       if (request.method === 'GET' && url.pathname === '/v1/free-challenges') return send(response, 200, { challenges: service.listFreeChallenges(user) });
       if (request.method === 'POST' && url.pathname === '/v1/free-challenges') return send(response, 201, service.createFreeChallenge(user, body));
