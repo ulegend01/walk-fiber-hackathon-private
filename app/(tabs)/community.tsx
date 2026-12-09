@@ -16,7 +16,7 @@ import { dateKey, monthStart, weekStart } from '../../src/domain';
 import { colors } from '../../src/theme';
 
 type Card = {
-  id: string; name: string; role: string; member_count: number; sharing_count: number; total_steps: number; today_steps: number;
+  id: string; name: string; role: string; member_count: number; sharing_count: number; consenting_count?: number; no_data_count?: number; my_state?: 'not-sharing' | 'no-data' | 'recorded'; total_steps: number; today_steps: number;
   my_steps: number | null; my_rank: number | null; goal_steps: number | null;
   test_challenges: { id: string; title: string; kind: string; state: string; participantCount: number; joined: boolean }[];
   active_challenges: { id: string; title: string; target_steps: number; ends_on: string; participant_count: number }[];
@@ -91,10 +91,10 @@ export default function SocialRoute() {
           const goalFraction = card.goal_steps ? Math.min(card.total_steps / card.goal_steps, 1) : null;
           return <Link key={card.id} href={{ pathname: '/community/[id]', params: { id: card.id } }} asChild>
             <Pressable accessibilityRole="button" style={styles.card}>
-              <View style={styles.cardTop}><Avatar name={card.name} size={42} /><View style={styles.cardCopy}><Text style={styles.cardName}>{card.name}</Text><Text style={styles.cardSub}>{card.member_count} member{card.member_count === 1 ? '' : 's'} · {card.sharing_count} sharing</Text></View>{card.my_rank ? <StatusPill label={`YOU’RE #${card.my_rank}`} tone="success" /> : null}</View>
-              {card.sharing_count === 0 ? <Text style={styles.empty}>Nobody is sharing steps here yet, so there are no totals to show.</Text> : <View style={styles.numbers}>
+              <View style={styles.cardTop}><Avatar name={card.name} size={42} /><View style={styles.cardCopy}><Text style={styles.cardName}>{card.name}</Text><Text style={styles.cardSub}>{card.member_count} member{card.member_count === 1 ? '' : 's'} · {card.sharing_count} with steps this period{card.no_data_count ? ` · ${card.no_data_count} sharing, no steps yet` : ''}</Text></View>{card.my_rank ? <StatusPill label={`YOU’RE #${card.my_rank}`} tone="success" /> : null}</View>
+              {card.sharing_count === 0 ? <Text style={styles.empty}>{card.consenting_count ? 'Sharing is on for some members, but no steps have arrived for this period yet.' : 'Nobody is sharing steps here yet, so there are no totals to show.'}</Text> : <View style={styles.numbers}>
                 <View><Text style={styles.big}>{formatSteps(card.total_steps)}</Text><Text style={styles.label}>combined steps</Text></View>
-                <View><Text style={styles.big}>{card.my_steps === null ? '—' : formatSteps(card.my_steps)}</Text><Text style={styles.label}>{card.my_steps === null ? 'you’re not sharing' : 'your contribution'}</Text></View>
+                <View><Text style={styles.big}>{card.my_steps === null ? '—' : formatSteps(card.my_steps)}</Text><Text style={styles.label}>{card.my_steps !== null ? 'your contribution' : card.my_state === 'no-data' ? 'you’re sharing, no steps arrived yet' : 'you’re not sharing'}</Text></View>
               </View>}
               {goalFraction !== null && period === 'week' ? <><View style={styles.track}><View style={[styles.fill, { width: `${Math.round(goalFraction * 100)}%` }]} /></View><Text style={styles.label}>Community goal: {formatSteps(card.total_steps)} of {formatSteps(card.goal_steps!)} steps this week</Text></> : null}
               {card.test_challenges.map(race => <Pressable key={race.id} accessibilityRole="button" onPress={() => router.push({ pathname: '/test-races/[id]', params: { id: race.id } })}><Text style={styles.challengeLine}>Test challenge · {race.title} · {race.participantCount} joined{race.joined ? ' · you’re in' : ''}</Text></Pressable>)}

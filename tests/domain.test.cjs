@@ -290,3 +290,15 @@ console.log('Walk domain tests: 25 assertions passed');
   assert.equal(dates['lifetime-100k'], undefined);
   console.log('Achievement date assertions passed');
 }
+
+{
+  const epoch = domain.createAccountEpoch();
+  const started = epoch.current();
+  assert.equal(epoch.isStale(started), false);
+  epoch.bump(); // account switched while a read was in flight
+  assert.equal(epoch.isStale(started), true, 'a response that began under the previous account is stale');
+  const second = epoch.current(); epoch.bump(); epoch.bump();
+  assert.equal(epoch.isStale(second), true, 'rapid switching keeps invalidating older requests');
+  assert.equal(epoch.isStale(epoch.current()), false, 'a request started after the last switch is valid');
+  console.log('Account epoch assertions passed');
+}

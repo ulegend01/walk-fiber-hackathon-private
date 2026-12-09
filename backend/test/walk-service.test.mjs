@@ -127,17 +127,17 @@ test('secure shared challenge and payout lifecycle', async () => {
   const sponsorChallenge = service.challengeDetail(sponsor, challenge.id);
   assert.equal(sponsorChallenge.funding_invoice, 'funding-invoice');
   service.joinChallenge(walker, challenge.id);
-  service.joinChallenge(second, challenge.id);
+  assert.throws(() => service.joinChallenge(second, challenge.id), /places for this campaign are taken/, 'the single funded reward place is already reserved for the first joiner');
   const walkerChallenge = service.listChallenges(walker).find(item => item.id === challenge.id);
   assert.equal(walkerChallenge.joined, 1);
-  assert.equal(walkerChallenge.participant_count, 2);
+  assert.equal(walkerChallenge.participant_count, 1);
   assert.equal(service.rewardEligibility(walker, challenge.id).eligible, true);
 
   const claim = await service.createRewardClaim(walker, challenge.id, { payoutInvoice: 'reward-invoice' });
   assert.equal(claim.status, 'queued');
   assert.equal(service.rewardEligibility(walker, challenge.id).claimStatus, 'queued');
   await assert.rejects(() => service.createRewardClaim(walker, challenge.id, { payoutInvoice: 'reward-invoice' }), /already claimed|already used/i);
-  await assert.rejects(() => service.createRewardClaim(second, challenge.id, { payoutInvoice: 'reward-invoice' }), /budget is exhausted/i);
+  await assert.rejects(() => service.createRewardClaim(second, challenge.id, { payoutInvoice: 'reward-invoice' }), /participation is required/i);
   assert.equal((await service.processQueuedClaims()).length, 1);
   const paid = service.listClaims(walker);
   assert.equal(paid[0].status, 'paid');
@@ -283,7 +283,7 @@ test('isolated testnet human review rejects weak evidence and cannot unlock prod
   assert.equal(service.challengeDetail(participant, challenge.id).verified_steps, 10000);
   // Approved records stay consumed: the same activity cannot be submitted again.
   nonce = service.issueTestnetDemoActivityNonce(participant, challenge.id).nonce;
-  assert.throws(() => service.submitTestnetDemoActivity(participant, challenge.id, { nonce, timezone: 'Africa/Lagos', deviceId: 'test-install-0001', records: [record] }), /already awaiting review or has been approved/i);
+  assert.throws(() => service.submitTestnetDemoActivity(participant, challenge.id, { nonce, timezone: 'Africa/Lagos', deviceId: 'test-install-0001', records: [record] }), /already awaiting review or has been approved|already submitted/i);
 
   const productionNonce = service.issueActivityNonce(participant).nonce;
   await assert.rejects(() => service.syncActivity(participant, {
@@ -349,7 +349,7 @@ async function demoSetup(participantCount = 2, backdateJoin = true) {
   const participants = Array.from({ length: participantCount }, (_, index) => service.authenticate(register(service, `adv_walker${index}`).token));
   const challenge = await service.createSponsoredChallenge(sponsor, {
     title: 'Adversarial test', targetSteps: 10000, startsOn: '2026-12-08', endsOn: '2026-12-22',
-    rewardPerUser: '50000000', budgetShannons: '100000000',
+    rewardPerUser: '10000000', budgetShannons: '100000000',
   });
   await service.verifyChallengeFunding(sponsor, challenge.id);
   service.demoPolicy = { mode: 'human-review-v1', challengeIds: new Set([challenge.id]), participantIds: new Set(participants.map(p => p.id)), reviewerIds: new Set([sponsor.id]) };
@@ -682,7 +682,11 @@ test('WEEKLY MOVEMENT: reads consented social totals (not the reward ledger), wi
   service.setSocialSharing(b, { enabled: true, deviceId: 'mv-phone-b-1' });
   view = service.communityMovement(a, community.id, '2026-12-07', '2026-12-09');
   assert.deepEqual([view.weekStart, view.weekEnd, view.elapsedDays, view.weekComplete], ['2026-12-07', '2026-12-13', 3, false]);
-  assert.deepEqual([view.total, view.sharingCount, view.notSharing, view.memberCount], [16000, 2, 1, 3]);
+  assert.deepEqual([view.total, view.sharingCount, view.consentingCount, view.noDataCount, view.notSharing, view.memberCount], [16000, 1, 2, 1, 1, 3], 'one member with data, one consenting without data, one not sharing');
+  assert.equal(view.entries.find(e => e.handle === 'mv_b_walk').rank, null, 'a member with no data is not ranked');
+  const overview = service.socialOverview(b, '2026-12-07', '2026-12-09').communities[0];
+  assert.deepEqual([overview.member_count, overview.sharing_count, overview.consenting_count, overview.no_data_count, overview.my_steps, overview.my_rank, overview.my_state], [3, 1, 2, 1, null, null, 'no-data'], 'the consenting member with no shared days sees no-data, not 0 steps and not a rank');
+  assert.deepEqual([service.socialOverview(a, '2026-12-07', '2026-12-09').communities[0].my_rank, service.socialOverview(a, '2026-12-07', '2026-12-09').communities[0].my_state], [1, 'recorded']);
   assert.deepEqual(view.previousComparable, { from: '2026-11-30', to: '2026-12-02' }, 'compares the same three days of last week');
   assert.deepEqual([view.previousTotal, view.changePercent], [12000, 33]);
   assert.equal(view.myEntry.steps, 16000); assert.equal(view.myEntry.rank, 1);

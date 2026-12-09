@@ -63,10 +63,10 @@ export function GoalEditor({ communityId }: { communityId: string }) {
 
 type Movement = {
   weekStart: string; weekEnd: string; through: string; elapsedDays: number; weekComplete: boolean; previousComparable: { from: string; to: string };
-  memberCount: number; sharingCount: number; notSharing: number; dataState: 'nobody-sharing' | 'sharing-but-no-data-yet' | 'ok';
+  memberCount: number; sharingCount: number; consentingCount?: number; noDataCount?: number; notSharing: number; dataState: 'nobody-sharing' | 'sharing-but-no-data-yet' | 'ok';
   total: number; previousTotal: number | null; changePercent: number | null; goalSteps: number | null;
-  entries: { user_id: string; display_name: string; handle: string; steps: number; active_days: number; state: 'recorded' | 'no-data-yet'; is_you: boolean; rank: number }[];
-  myEntry: { steps: number; rank: number } | null;
+  entries: { user_id: string; display_name: string; handle: string; steps: number; active_days: number; state: 'recorded' | 'no-data-yet'; is_you: boolean; rank: number | null }[];
+  myEntry: { steps: number; rank: number | null; state: 'recorded' | 'no-data-yet' } | null;
   milestones: { lifetimeSteps: number; reached: number[]; next: number | null; goalReachedThisWeek: boolean; completedChallenges: { id: string; title: string }[] };
   testChallenges: { id: string; title: string; kind: 'race' | 'team'; state: string; participantCount: number; targetSteps: number; teamSteps?: number; durationMinutes: number }[];
 };
@@ -99,7 +99,7 @@ export function CommunityMovement({ communityId, today, canSetGoal }: { communit
     {data ? <>
       <View style={styles.hero}>
         <Text style={styles.heroNumber}>{formatSteps(data.total)}</Text>
-        <Text style={styles.heroLabel}>combined steps · {data.sharingCount} of {data.memberCount} member{data.memberCount === 1 ? '' : 's'} sharing</Text>
+        <Text style={styles.heroLabel}>combined steps · {data.sharingCount} of {data.memberCount} member{data.memberCount === 1 ? '' : 's'} with steps{data.noDataCount ? ` (${data.noDataCount} sharing, none yet)` : ''}</Text>
         {data.changePercent !== null && data.previousTotal !== null
           ? <Text style={styles.heroNote}>{data.changePercent >= 0 ? '+' : ''}{data.changePercent}% vs {data.weekComplete ? 'the week before' : `the same ${data.elapsedDays} day${data.elapsedDays === 1 ? '' : 's'} last week`} ({formatSteps(data.previousTotal)})</Text>
           : <Text style={styles.heroNote}>No shared steps from last week to compare with.</Text>}
@@ -107,7 +107,7 @@ export function CommunityMovement({ communityId, today, canSetGoal }: { communit
       </View>
       {data.dataState === 'nobody-sharing' ? <StatePanel title="Nobody is sharing steps yet" body="Nothing is hidden or zero here: no member has turned on step sharing. Members can do it in the Social tab." /> : null}
       {data.dataState === 'sharing-but-no-data-yet' ? <StatePanel title="Sharing is on, but no steps have arrived for this week" body="Open Walk on a phone with step access so it can sync. This is missing data, not zero steps." /> : null}
-      {data.myEntry ? <Text style={styles.mine}>Your contribution: {formatSteps(data.myEntry.steps)} steps · rank {data.myEntry.rank}</Text> : <Text style={styles.sub}>You’re not counted yet. Turn on step sharing in the Social tab to contribute.</Text>}
+      {data.myEntry && data.myEntry.state === 'recorded' ? <Text style={styles.mine}>Your contribution: {formatSteps(data.myEntry.steps)} steps · rank {data.myEntry.rank}</Text> : data.myEntry ? <Text style={styles.sub}>Sharing is on, but no steps from this phone have arrived for this week, so you aren’t ranked.</Text> : <Text style={styles.sub}>You’re not counted yet. Turn on step sharing in the Social tab to contribute.</Text>}
       {data.entries.map(entry => <View key={entry.user_id} style={[styles.row, entry.is_you && styles.rowYou]} accessible accessibilityLabel={`Rank ${entry.rank}, ${entry.display_name}, ${entry.state === 'recorded' ? `${formatSteps(entry.steps)} steps` : 'no data yet'}`}>
         <Text style={styles.rank}>{entry.state === 'recorded' ? entry.rank : '–'}</Text><Avatar name={entry.display_name} size={34} />
         <View style={styles.rowCopy}><Text style={styles.name}>{entry.display_name}{entry.is_you ? ' (you)' : ''}</Text><Text style={styles.sub}>@{entry.handle} · {entry.state === 'recorded' ? `${entry.active_days} day${entry.active_days === 1 ? '' : 's'} shared` : 'no data yet this week'}</Text></View>

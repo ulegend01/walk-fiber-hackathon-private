@@ -17,7 +17,7 @@ export type FreeChallenge = {
   id: string; title: string; description: string; template: string; kind: 'total' | 'days'; target: number; dailySteps: number | null; startsOn: string; endsOn: string;
   visibility: 'public' | 'private'; participation: 'individual' | 'community'; communityId: string | null; state: 'upcoming' | 'active' | 'ended' | 'cancelled';
   participantCount: number; joined: boolean; createdByYou: boolean; progress: number; completed: boolean; notSharing?: number; inviteCode?: string;
-  entries: { user_id: string; display_name: string; handle: string; value: number; rank: number; is_you: boolean; hasData: boolean }[]; source: string;
+  entries: { user_id: string; display_name: string; handle: string; value: number; rank: number | null; state?: 'recorded' | 'no-data-yet'; is_you: boolean; hasData: boolean }[]; source: string;
 };
 
 export function ruleText(c: Pick<FreeChallenge, 'kind' | 'target' | 'dailySteps' | 'startsOn' | 'endsOn' | 'participation'>) {
@@ -73,8 +73,8 @@ export default function CommunityChallenge() {
             <ActionButton label={invited.includes(friend.userId) ? 'Invited' : 'Invite'} tone="light" disabled={invited.includes(friend.userId)} onPress={async () => { try { await apiRequest(`/v1/free-challenges/${id}/invite`, { method: 'POST', body: JSON.stringify({ userId: friend.userId }) }); setInvited(list => [...list, friend.userId]); } catch (caught) { setError(caught instanceof Error ? caught.message : 'Could not invite.'); } }} /></View>)
             : <><Text style={styles.small}>Add friends to invite them directly.</Text><ActionButton label="Find friends" tone="light" onPress={() => router.push('/friends')} /></>}</View> : null}
         <Text style={styles.section}>{challenge.participantCount} taking part</Text>
-        {challenge.entries.length ? challenge.entries.map(entry => <View key={entry.user_id} style={[styles.row, entry.is_you && styles.rowYou]} accessible accessibilityLabel={`Rank ${entry.rank}, ${entry.display_name}, ${entry.value} ${unit(challenge)}`}>
-          <Text style={styles.rank}>{entry.rank}</Text><Avatar name={entry.display_name} size={34} /><View style={{ flex: 1 }}><Text style={styles.name}>{entry.display_name}{entry.is_you ? ' (you)' : ''}</Text><Text style={styles.small}>@{entry.handle}</Text></View><Text style={styles.value}>{formatSteps(entry.value)}</Text></View>)
+        {challenge.entries.length ? challenge.entries.map(entry => <View key={entry.user_id} style={[styles.row, entry.is_you && styles.rowYou]} accessible accessibilityLabel={entry.rank === null ? `${entry.display_name}, no steps shared yet` : `Rank ${entry.rank}, ${entry.display_name}, ${entry.value} ${unit(challenge)}`}>
+          <Text style={styles.rank}>{entry.rank ?? '–'}</Text><Avatar name={entry.display_name} size={34} /><View style={{ flex: 1 }}><Text style={styles.name}>{entry.display_name}{entry.is_you ? ' (you)' : ''}</Text><Text style={styles.small}>@{entry.handle}</Text></View><Text style={styles.value}>{entry.rank === null ? 'no steps yet' : formatSteps(entry.value)}</Text></View>)
           : <Text style={styles.small}>Nobody taking part has shared steps yet. That is missing data, not zero steps.</Text>}
         {challenge.notSharing ? <Text style={styles.small}>{challenge.notSharing} participant{challenge.notSharing === 1 ? ' is' : 's are'} not sharing steps and not shown.</Text> : null}
         <Text style={styles.small}>Rule: whole days count. A person’s join day counts in full (including steps earlier that day); days before joining do not. {challenge.source}.</Text>

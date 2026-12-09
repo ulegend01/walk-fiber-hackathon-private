@@ -195,8 +195,14 @@ export class WalkWallet {
     transaction(this.db, () => {
       this.service.supersedeFailedClaim(user.id, challengeId);
       const fresh = this.service.getChallenge(challengeId);
-      if (BigInt(fresh.budget_shannons) - BigInt(fresh.reserved_shannons) - BigInt(fresh.paid_shannons) < reward) throw conflict('Challenge reward budget is exhausted.');
-      this.service.assertRewardPlaceAvailable(fresh);
+      const reservedMode = fresh.allocation_mode === 'reserved-at-join';
+      if (reservedMode) {
+        // The place and amount were reserved when this person joined: claiming collects it, and nobody else can take it by claiming faster.
+        if (!this.db.prepare('SELECT 1 FROM reward_places WHERE challenge_id=? AND user_id=?').get(challengeId, user.id)) throw conflict('No reward place is reserved for you in this campaign.');
+      } else {
+        if (BigInt(fresh.budget_shannons) - BigInt(fresh.reserved_shannons) - BigInt(fresh.paid_shannons) < reward) throw conflict('Challenge reward budget is exhausted.');
+        this.service.assertRewardPlaceAvailable(fresh);
+      }
       if (this.balance(`campaign:${challengeId}:escrow`) < reward) throw conflict('This campaign’s funds are held outside the Walk Wallet ledger, so it cannot be credited to a wallet. Use an external invoice.');
       try {
         this.db.prepare(`INSERT INTO reward_claims (id,challenge_id,user_id,amount_shannons,payout_invoice,payout_payment_hash,status,send_attempted,fiber_payment_hash,failure_reason,created_at,paid_at)
@@ -205,7 +211,12 @@ export class WalkWallet {
         if (String(error.message).includes('UNIQUE')) throw conflict('Reward was already claimed.');
         throw error;
       }
-      this.db.prepare('UPDATE sponsored_challenges SET paid_shannons=? WHERE id=?').run((BigInt(fresh.paid_shannons) + reward).toString(), challengeId);
+      if (reservedMode) {
+        this.db.prepare('UPDATE sponsored_challenges SET reserved_shannons=?,paid_shannons=? WHERE id=?').run((BigInt(fresh.reserved_shannons) - reward).toString(), (BigInt(fresh.paid_shannons) + reward).toString(), challengeId);
+        this.db.prepare('UPDATE reward_places SET claimed_shannons=? WHERE challenge_id=? AND user_id=?').run(reward.toString(), challengeId, user.id);
+      } else {
+        this.db.prepare('UPDATE sponsored_challenges SET paid_shannons=? WHERE id=?').run((BigInt(fresh.paid_shannons) + reward).toString(), challengeId);
+      }
       this.post(`claim:${challengeId}:${user.id}`, 'reward_credit', claimId, [{ account: `campaign:${challengeId}:escrow`, delta: -reward }, { account: `user:${user.id}:available`, delta: reward }]);
       this.service.audit(user.id, 'wallet.reward_credited', 'claim', claimId, { challengeId, amount: reward.toString() });
     });
@@ -238,23 +249,66 @@ export class WalkWallet {
         throw conflict('This campaign pays only your highest milestone, so you can claim once the campaign ends or you reach the top milestone.');
       }
       if (!due.length) throw conflict(already.length ? 'You have already claimed everything you have reached.' : 'No milestone reached yet.');
-      if (!already.length) {
-        const people = this.db.prepare('SELECT COUNT(DISTINCT user_id) c FROM milestone_claims WHERE challenge_id=?').get(challengeId).c;
-        if (fresh.max_rewarded != null && people >= fresh.max_rewarded) throw conflict('All reward places for this campaign have been taken.');
-      }
+      const reservedMode = fresh.allocation_mode === 'reserved-at-join';
+      const place = reservedMode ? this.db.prepare('SELECT * FROM reward_places WHERE challenge_id=? AND user_id=?').get(challengeId, user.id) : null;
       const total = due.reduce((sum, m) => sum + m.reward, 0n);
-      if (BigInt(fresh.budget_shannons) - BigInt(fresh.reserved_shannons) - BigInt(fresh.paid_shannons) < total) throw conflict('Challenge reward budget is exhausted.');
+      if (reservedMode) {
+        if (!place) throw conflict('No reward place is reserved for you in this campaign.');
+        if (total > BigInt(place.reserved_shannons) - BigInt(place.claimed_shannons) - BigInt(place.released_shannons)) throw conflict('Your reserved entitlement does not cover this claim.');
+      } else {
+        if (!already.length) {
+          const people = this.db.prepare('SELECT COUNT(DISTINCT user_id) c FROM milestone_claims WHERE challenge_id=?').get(challengeId).c;
+          if (fresh.max_rewarded != null && people >= fresh.max_rewarded) throw conflict('All reward places for this campaign have been taken.');
+        }
+        if (BigInt(fresh.budget_shannons) - BigInt(fresh.reserved_shannons) - BigInt(fresh.paid_shannons) < total) throw conflict('Challenge reward budget is exhausted.');
+      }
       if (this.balance(`campaign:${challengeId}:escrow`) < total) throw conflict('This campaign’s funds are held outside the Walk Wallet ledger, so it cannot be credited to a wallet.');
       for (const m of due) {
         try { this.db.prepare('INSERT INTO milestone_claims (id,challenge_id,idx,user_id,amount_shannons,created_at) VALUES (?,?,?,?,?,?)').run(id('msc'), challengeId, m.index, user.id, m.reward.toString(), this.iso()); }
         catch (error) { if (String(error.message).includes('UNIQUE')) throw conflict('That milestone was already claimed.'); throw error; }
       }
-      this.db.prepare('UPDATE sponsored_challenges SET paid_shannons=? WHERE id=?').run((BigInt(fresh.paid_shannons) + total).toString(), challengeId);
+      if (reservedMode) {
+        // Highest-only: the one payable tier is now settled, so the rest of the reserved maximum is released immediately. Cumulative keeps it for later milestones.
+        const release = cumulative ? 0n : BigInt(place.reserved_shannons) - BigInt(place.claimed_shannons) - BigInt(place.released_shannons) - total;
+        this.db.prepare('UPDATE sponsored_challenges SET reserved_shannons=?,paid_shannons=? WHERE id=?').run((BigInt(fresh.reserved_shannons) - total - release).toString(), (BigInt(fresh.paid_shannons) + total).toString(), challengeId);
+        this.db.prepare('UPDATE reward_places SET claimed_shannons=?,released_shannons=? WHERE challenge_id=? AND user_id=?').run((BigInt(place.claimed_shannons) + total).toString(), (BigInt(place.released_shannons) + release).toString(), challengeId, user.id);
+      } else {
+        this.db.prepare('UPDATE sponsored_challenges SET paid_shannons=? WHERE id=?').run((BigInt(fresh.paid_shannons) + total).toString(), challengeId);
+      }
       this.post(`milestones:${challengeId}:${user.id}:${due.map(m => m.index).join('-')}`, 'reward_credit', claimId, [{ account: `campaign:${challengeId}:escrow`, delta: -total }, { account: `user:${user.id}:available`, delta: total }]);
       this.service.audit(user.id, 'wallet.milestones_credited', 'claim', claimId, { challengeId, milestones: due.map(m => m.index), amount: total.toString() });
       paid = total; count = due.length;
     });
     return { claimId, destination: 'walk-wallet', milestonesClaimed: count, amountShannons: paid.toString(), receipt: 'Credited to your Walk Wallet. This is an internal ledger entry, not a Fiber payment.' };
+  }
+
+  /**
+   * Closes a campaign after its end (and claim deadline, if one was set): every reservation that was not claimed is released, so the sponsor can reclaim it.
+   * Claimed amounts are never touched. Refuses while an external payout is still queued or paying (outcome not yet certain).
+   */
+  async closeCampaign(user, challengeId) {
+    this.assertEnabled(user);
+    const challenge = this.service.getChallenge(challengeId);
+    if (challenge.sponsor_id !== user.id) throw forbidden('Only the campaign sponsor can close it.');
+    if (challenge.allocation_mode !== 'reserved-at-join') throw conflict('Only campaigns with reserved reward places can be closed this way.');
+    if (challenge.closed_at) throw conflict('This campaign is already closed.');
+    const today = this.service.now().toISOString().slice(0, 10);
+    const lastDay = challenge.claim_deadline && challenge.claim_deadline > challenge.ends_on ? challenge.claim_deadline : challenge.ends_on;
+    if (today <= lastDay) throw conflict(`Participants can still earn or claim until ${lastDay}. Close the campaign after that.`);
+    if (this.db.prepare("SELECT 1 FROM reward_claims WHERE challenge_id=? AND status IN ('queued','paying')").get(challengeId)) throw conflict('A payout is still in progress, so the outcome is not certain yet.');
+    let released = 0n;
+    transaction(this.db, () => {
+      const fresh = this.service.getChallenge(challengeId);
+      for (const place of this.db.prepare('SELECT * FROM reward_places WHERE challenge_id=?').all(challengeId)) {
+        const left = BigInt(place.reserved_shannons) - BigInt(place.claimed_shannons) - BigInt(place.released_shannons);
+        if (left <= 0n) continue;
+        this.db.prepare('UPDATE reward_places SET released_shannons=? WHERE challenge_id=? AND user_id=?').run((BigInt(place.released_shannons) + left).toString(), challengeId, place.user_id);
+        released += left;
+      }
+      this.db.prepare('UPDATE sponsored_challenges SET reserved_shannons=?,closed_at=? WHERE id=?').run((BigInt(fresh.reserved_shannons) - released).toString(), this.iso(), challengeId);
+      this.service.audit(user.id, 'wallet.campaign_closed', 'challenge', challengeId, { released: released.toString() });
+    });
+    return { closed: true, releasedReservationShannons: released.toString() };
   }
 
   /** Unused campaign funds return to the sponsor's wallet after the campaign ends or is cancelled. */

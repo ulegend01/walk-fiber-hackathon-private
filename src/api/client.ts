@@ -1,5 +1,10 @@
 import * as SecureStore from 'expo-secure-store';
 
+import { createAccountEpoch } from '../domain/accountEpoch';
+
+/** Bumped whenever the signed-in account changes, so a slow read started for the previous account can never fill the new account's screens. */
+const accountEpoch = createAccountEpoch();
+
 const TOKEN_KEY = 'walk.shared-session-token';
 const API_URL = (process.env.EXPO_PUBLIC_WALK_API_URL ?? '').replace(/\/$/, '');
 
@@ -20,17 +25,21 @@ export async function getApiToken() {
 }
 
 export async function saveApiToken(token: string) {
+  accountEpoch.bump();
   await SecureStore.setItemAsync(TOKEN_KEY, token, {
     keychainAccessible: SecureStore.WHEN_UNLOCKED_THIS_DEVICE_ONLY,
   });
 }
 
 export async function clearApiToken() {
+  accountEpoch.bump();
   await SecureStore.deleteItemAsync(TOKEN_KEY);
 }
 
 export async function apiRequest<T>(path: string, options: RequestInit = {}): Promise<T> {
   if (!isSharedBackendConfigured()) throw new Error('Shared Walk services are not configured in this build.');
+  const startedAt = accountEpoch.current();
+  const isRead = (options.method ?? 'GET').toUpperCase() === 'GET';
   const token = await getApiToken();
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), 15_000);
@@ -38,10 +47,13 @@ export async function apiRequest<T>(path: string, options: RequestInit = {}): Pr
   try {
     response = await fetch(`${API_URL}${path}`, { ...options, signal: controller.signal, headers: { 'content-type': 'application/json', ...(token ? { authorization: `Bearer ${token}` } : {}), ...options.headers } });
   } catch (error) {
+    if (isRead && accountEpoch.isStale(startedAt)) return new Promise<T>(() => undefined);
     if (error instanceof Error && error.name === 'AbortError') throw new Error('Walk took too long to respond. Check your connection and try again.');
     throw new Error('Walk could not reach the shared service. Check your connection and try again.');
   } finally { clearTimeout(timeout); }
   const payload = await response.json().catch(() => ({}));
+  // A read that began under another account is dropped silently: it never resolves, so no screen can render the previous account's data.
+  if (isRead && accountEpoch.isStale(startedAt)) return new Promise<T>(() => undefined);
   if (!response.ok) {
     const error = new Error(payload.error ?? `Walk service returned ${response.status}.`);
     Object.assign(error, { status: response.status });

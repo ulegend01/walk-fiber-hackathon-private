@@ -94,7 +94,7 @@ test('CLAIMS: definitively failed external payment releases the reservation, the
   await rig.service.createRewardClaim(rig.walker, rig.sprint.id, { payoutInvoice: 'reward-invoice' });
   await rig.service.processQueuedClaims();
   assert.equal(claimRow(rig).status, 'failed');
-  assert.deepEqual([challengeRow(rig).r, challengeRow(rig).p], ['0', '0'], 'reservation released');
+  assert.deepEqual([challengeRow(rig).r, challengeRow(rig).p], [REWARD, '0'], 'the participant’s reserved entitlement survives a definite payment failure, so they can claim again');
   assert.equal(escrow(rig), 100000000n, 'escrow untouched: no money moved');
   assert.equal(rig.service.rewardEligibility(rig.walker, rig.sprint.id).eligible, true, 'a failed claim does not block eligibility');
   const done = await rig.wallet.claimToWallet(rig.walker, rig.sprint.id);
@@ -211,7 +211,7 @@ test('SELF-PAYMENT: Walk\'s own deposit invoice, funding invoices and node invoi
   // pasted into the external claim form
   await assert.rejects(() => rig.service.createRewardClaim(rig.walker, rig.sprint.id, { payoutInvoice: deposit.invoice }), /created by Walk itself/);
   assert.equal(rig.database.prepare('SELECT COUNT(*) c FROM reward_claims').get().c, 0, 'nothing queued, nothing reserved');
-  assert.equal(challengeRow(rig).r, '0');
+  assert.equal(challengeRow(rig).r, REWARD, 'only the place reserved at join; nothing newly reserved by the refused claim');
   // the campaign's own funding invoice
   const funding = rig.database.prepare('SELECT funding_invoice f FROM sponsored_challenges WHERE id=?').get(rig.sprint.id).f;
   await assert.rejects(() => rig.service.createRewardClaim(rig.walker, rig.sprint.id, { payoutInvoice: funding }), /created by Walk itself/);
@@ -334,123 +334,133 @@ test('HISTORY: a paid withdrawal appears as a sent withdrawal with its Fiber rec
   assert.equal(detail.fiberPaymentHash, payoutHash);
 });
 
-test('MULTI-PARTICIPANT: ten eligible walkers race for a pool that funds five rewards: exactly five are paid, nothing is over-reserved, the ledger balances', async () => {
+/** A funded campaign with `joiners` walkers who each have approved evidence of `steps[i]` steps. Walkers join in index order. */
+async function poolRig({ windowMinutes = 60, steps, joinOrder, rewardPerUser = '20000000', budget = '100000000', maxPeople, milestones, cumulative = true, ended = false }) {
   const database = openDatabase(':memory:'); const fiber = new Fiber();
   const clock = { now: new Date('2026-12-08T12:00:00.000Z') };
   const service = new WalkService({ walletEnabled: true, database, fiber, attestation: { async verify() { throw new Error('unavailable'); } }, rewardNetwork: 'testnet', networkVerifier: async () => true, now: () => clock.now });
-  const sponsorSession = register(service, 'mp_sp');
+  const tag = `pr${Math.random().toString(36).slice(2, 8)}`;
+  const sponsorSession = register(service, `${tag}_sp`);
   grantTestnetSponsor(database, sponsorSession.user.email, new Date('2026-12-08T12:00:00.000Z'));
   const sponsor = service.authenticate(sponsorSession.token);
   const walkers = [];
-  for (let i = 0; i < 10; i += 1) { const w = service.authenticate(register(service, `mp_w${i}`).token); service.wallet.grantAccess(w.id, 'test'); walkers.push(w); }
-  const SMALL = '20000000'; // 0.2 CKB each: a 1 CKB pool (the schema's demo cap) funds exactly five
-  const budget = '100000000';
-  const sprint = await service.createSponsoredChallenge(sponsor, { title: 'Pool for five', targetSteps: 200, windowMinutes: 60, startsOn: '2026-12-08', endsOn: '2026-12-08', rewardPerUser: SMALL, budgetShannons: budget });
+  for (let i = 0; i < steps.length; i += 1) { const w = service.authenticate(register(service, `${tag}_w${i}`).token); service.wallet.grantAccess(w.id, 'test'); walkers.push(w); }
+  const input = { title: 'Pool', description: '', targetSteps: 200, startsOn: '2026-12-08', endsOn: '2026-12-08', ...(windowMinutes ? { windowMinutes } : {}), budgetShannons: budget };
+  if (milestones) Object.assign(input, { milestones, cumulative, maxRewardedParticipants: maxPeople });
+  else Object.assign(input, { rewardPerUser, ...(maxPeople ? { maxRewardedParticipants: maxPeople } : {}) });
+  const sprint = await service.createSponsoredChallenge(sponsor, input);
   await service.verifyChallengeFunding(sponsor, sprint.id);
   service.demoPolicy = { mode: 'human-review-v1', challengeIds: new Set([sprint.id]), participantIds: new Set(walkers.map(w => w.id)), reviewerIds: new Set([sponsor.id]) };
-  for (const w of walkers) service.joinChallenge(w, sprint.id);
+  const order = joinOrder ?? walkers.map((_, i) => i);
+  const joined = []; const refused = [];
+  for (const i of order) { try { service.joinChallenge(walkers[i], sprint.id); joined.push(i); } catch (error) { refused.push({ i, message: error.message }); } }
   clock.now = new Date('2026-12-08T14:00:00.000Z');
-  for (const [i, w] of walkers.entries()) {
+  const approve = (i, extra = {}) => {
+    const w = walkers[i];
     const nonce = service.issueTestnetDemoActivityNonce(w, sprint.id).nonce;
-    const evidence = service.submitTestnetDemoActivity(w, sprint.id, { nonce, timezone: 'Africa/Lagos', deviceId: `mp-install-${i}`, records: [rec(`mp-${i}-1`, `2026-12-08T13:${String(2 + i * 4).padStart(2, '0')}:00+01:00`, `2026-12-08T13:${String(4 + i * 4).padStart(2, '0')}:00+01:00`, 230 + i * 13)] });
-    service.reviewTestnetDemoActivity(sponsor, evidence.id, { decision: 'approve', reviewedOnDevice: true, acknowledgedFlags: true });
-  }
-  const results = await Promise.allSettled(walkers.map(w => service.wallet.claimToWallet(w, sprint.id)));
-  const ok = results.filter(r => r.status === 'fulfilled').length;
-  assert.equal(ok, 5, 'exactly the funded number of rewards is paid');
-  const row = database.prepare('SELECT reserved_shannons r, paid_shannons p, budget_shannons b FROM sponsored_challenges WHERE id=?').get(sprint.id);
-  assert.equal(BigInt(row.r) + BigInt(row.p) <= BigInt(row.b), true, 'reserved plus paid never exceeds the budget');
-  assert.equal(database.prepare("SELECT COUNT(*) c FROM reward_claims WHERE status='paid'").get().c, 5);
-  const credited = walkers.reduce((sum, w) => sum + service.wallet.available(w.id), 0n);
-  assert.equal(credited, 5n * BigInt(SMALL));
-  assert.equal(BigInt(database.prepare('SELECT COALESCE(SUM(delta_shannons),0) s FROM wallet_ledger').get().s), 0n);
-  assert.equal(service.wallet.balance(`campaign:${sprint.id}:escrow`), 0n);
-  const losers = results.filter(r => r.status === 'rejected');
-  assert.equal(losers.length, 5);
-  assert.ok(losers.every(r => /funds|reward|pool|claimed|available/i.test(String(r.reason?.message))), 'late claimants get a clear refusal: ' + losers.map(l => l.reason?.message).join(' | '));
-});
-
-test('CAPACITY: an explicit winner limit stops claims even though the budget could fund more, and an under-funded plan is refused', async () => {
-  const database = openDatabase(':memory:'); const fiber = new Fiber();
-  const clock = { now: new Date('2026-12-08T12:00:00.000Z') };
-  const service = new WalkService({ walletEnabled: true, database, fiber, attestation: { async verify() { throw new Error('unavailable'); } }, rewardNetwork: 'testnet', networkVerifier: async () => true, now: () => clock.now });
-  const sponsorSession = register(service, 'cap_sp');
-  grantTestnetSponsor(database, sponsorSession.user.email, new Date('2026-12-08T12:00:00.000Z'));
-  const sponsor = service.authenticate(sponsorSession.token);
-  const base = { title: 'Capacity check', targetSteps: 200, windowMinutes: 60, startsOn: '2026-12-08', endsOn: '2026-12-08', rewardPerUser: '20000000', budgetShannons: '100000000' };
-  await assert.rejects(() => service.createSponsoredChallenge(sponsor, { ...base, maxRewardedParticipants: 6 }), /needs a budget of at least 120000000/);
-  const walkers = [];
-  for (let i = 0; i < 5; i += 1) { const w = service.authenticate(register(service, `cap_w${i}`).token); service.wallet.grantAccess(w.id, 'test'); walkers.push(w); }
-  const sprint = await service.createSponsoredChallenge(sponsor, { ...base, maxRewardedParticipants: 3 });
-  assert.equal(sprint.max_rewarded, 3);
-  await service.verifyChallengeFunding(sponsor, sprint.id);
-  service.demoPolicy = { mode: 'human-review-v1', challengeIds: new Set([sprint.id]), participantIds: new Set(walkers.map(w => w.id)), reviewerIds: new Set([sponsor.id]) };
-  for (const w of walkers) service.joinChallenge(w, sprint.id);
-  clock.now = new Date('2026-12-08T14:00:00.000Z');
-  for (const [i, w] of walkers.entries()) {
-    const nonce = service.issueTestnetDemoActivityNonce(w, sprint.id).nonce;
-    const ev = service.submitTestnetDemoActivity(w, sprint.id, { nonce, timezone: 'Africa/Lagos', deviceId: `cap-install-${i}`, records: [rec(`cap-${i}`, `2026-12-08T13:${String(2 + i * 4).padStart(2, '0')}:00+01:00`, `2026-12-08T13:${String(4 + i * 4).padStart(2, '0')}:00+01:00`, 230 + i * 13)] });
+    const ev = service.submitTestnetDemoActivity(w, sprint.id, { nonce, timezone: 'Africa/Lagos', deviceId: `pool-${tag}-${i}`, records: extra.records ?? [rec(`${tag}-${i}`, `2026-12-08T13:${String(2 + i * 4).padStart(2, '0')}:00+01:00`, `2026-12-08T13:${String(4 + i * 4).padStart(2, '0')}:00+01:00`, steps[i])] });
     service.reviewTestnetDemoActivity(sponsor, ev.id, { decision: 'approve', reviewedOnDevice: true, acknowledgedFlags: true });
-  }
-  const results = await Promise.allSettled(walkers.map(w => service.wallet.claimToWallet(w, sprint.id)));
-  assert.equal(results.filter(r => r.status === 'fulfilled').length, 3);
-  assert.ok(results.filter(r => r.status === 'rejected').every(r => /reward places/.test(r.reason.message)));
-  const detail = service.challengeDetail ? null : null;
-  assert.equal(service.wallet.balance(`campaign:${sprint.id}:escrow`), 100000000n - 3n * 20000000n, 'unclaimed funds stay in escrow, untouched');
-  assert.equal(BigInt(database.prepare('SELECT COALESCE(SUM(delta_shannons),0) s FROM wallet_ledger').get().s), 0n);
-});
-
-async function milestoneRig(cumulative, stepsList) {
-  const database = openDatabase(':memory:'); const fiber = new Fiber();
-  const clock = { now: new Date('2026-12-08T12:00:00.000Z') };
-  const service = new WalkService({ walletEnabled: true, database, fiber, attestation: { async verify() { throw new Error('unavailable'); } }, rewardNetwork: 'testnet', networkVerifier: async () => true, now: () => clock.now });
-  const sponsorSession = register(service, `ms${cumulative}_sp`);
-  grantTestnetSponsor(database, sponsorSession.user.email, new Date('2026-12-08T12:00:00.000Z'));
-  const sponsor = service.authenticate(sponsorSession.token);
-  const walkers = [];
-  for (let i = 0; i < stepsList.length; i += 1) { const w = service.authenticate(register(service, `ms${cumulative}_w${i}`).token); service.wallet.grantAccess(w.id, 'test'); walkers.push(w); }
-  const milestones = [{ title: 'Warm-up', targetSteps: 100, rewardShannons: '5000000' }, { title: 'Steady', targetSteps: 200, rewardShannons: '10000000' }, { title: 'Strong', targetSteps: 300, rewardShannons: '15000000' }];
-  const sprint = await service.createSponsoredChallenge(sponsor, { title: 'Milestones', description: '', startsOn: '2026-12-08', endsOn: '2026-12-08', windowMinutes: 60, milestones, cumulative, maxRewardedParticipants: 3, budgetShannons: '100000000' });
-  await service.verifyChallengeFunding(sponsor, sprint.id);
-  service.demoPolicy = { mode: 'human-review-v1', challengeIds: new Set([sprint.id]), participantIds: new Set(walkers.map(w => w.id)), reviewerIds: new Set([sponsor.id]) };
-  for (const w of walkers) service.joinChallenge(w, sprint.id);
-  clock.now = new Date('2026-12-08T14:00:00.000Z');
-  for (const [i, w] of walkers.entries()) {
-    const nonce = service.issueTestnetDemoActivityNonce(w, sprint.id).nonce;
-    const ev = service.submitTestnetDemoActivity(w, sprint.id, { nonce, timezone: 'Africa/Lagos', deviceId: `ms-install-${i}`, records: [rec(`ms${cumulative}-${i}`, `2026-12-08T13:${String(2 + i * 4).padStart(2, '0')}:00+01:00`, `2026-12-08T13:${String(4 + i * 4).padStart(2, '0')}:00+01:00`, stepsList[i])] });
-    service.reviewTestnetDemoActivity(sponsor, ev.id, { decision: 'approve', reviewedOnDevice: true, acknowledgedFlags: true });
-  }
-  return { database, service, sprint, walkers, clock, sponsor };
+  };
+  return { database, service, sprint, walkers, sponsor, clock, joined, refused, approve, tag };
 }
+const place = (rig, i) => rig.database.prepare('SELECT * FROM reward_places WHERE challenge_id=? AND user_id=?').get(rig.sprint.id, rig.walkers[i].id);
+const chRow = rig => rig.database.prepare('SELECT reserved_shannons r, paid_shannons p, budget_shannons b FROM sponsored_challenges WHERE id=?').get(rig.sprint.id);
 
-test('MILESTONES (cumulative): partial progress pays only reached tiers, no double claims, capacity counts people, ledger balances', async () => {
-  const { database, service, sprint, walkers } = await milestoneRig(true, [250, 120, 400, 150]);
-  assert.equal(service.getChallenge(sprint.id).milestone_mode, 'cumulative');
-  await assert.rejects(() => service.assertClaimEligibility(walkers[0], sprint.id), /pays by milestone/);
-  const [a1, a2] = await Promise.allSettled([service.wallet.claimMilestones(walkers[0], sprint.id), service.wallet.claimMilestones(walkers[0], sprint.id)]);
-  assert.equal([a1, a2].filter(r => r.status === 'fulfilled').length, 1, 'a racing double claim pays once');
-  const results = await Promise.allSettled([1, 2, 3].map(i => service.wallet.claimMilestones(walkers[i], sprint.id)).map(p => p));
-  assert.equal(service.wallet.available(walkers[0].id), 15000000n, 'Warm-up + Steady for 250 steps');
-  assert.equal(service.wallet.available(walkers[1].id), 5000000n);
-  assert.equal(service.wallet.available(walkers[2].id), 30000000n, 'all three tiers for 400 steps');
-  assert.equal(results[2].status, 'rejected'); assert.match(results[2].reason.message, /reward places/, 'fourth person is turned away');
-  await assert.rejects(() => service.wallet.claimMilestones(walkers[1], sprint.id), /already claimed|No milestone/);
-  const row = database.prepare('SELECT paid_shannons p, budget_shannons b FROM sponsored_challenges WHERE id=?').get(sprint.id);
-  assert.equal(BigInt(row.p), 50000000n);
-  assert.equal(service.wallet.balance(`campaign:${sprint.id}:escrow`), 50000000n);
-  assert.equal(BigInt(database.prepare('SELECT COALESCE(SUM(delta_shannons),0) s FROM wallet_ledger').get().s), 0n);
-  const view = service.challengeDetail ? null : null;
+test('FAIRNESS (guaranteed places): the first five to JOIN hold the places; claim speed, approval order and late joiners cannot change who is paid', async () => {
+  const rig = await poolRig({ steps: Array(10).fill(250).map((n, i) => n + i * 7), joinOrder: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9] });
+  assert.deepEqual(rig.joined, [0, 1, 2, 3, 4], 'places go to the first five joiners');
+  assert.equal(rig.refused.length, 5); assert.ok(rig.refused.every(r => /places for this campaign are taken/.test(r.message)));
+  assert.equal(chRow(rig).r, (5n * 20000000n).toString(), 'five full entitlements are reserved up front');
+  // Evidence approved in REVERSE order of joining, and claims made in reverse order: the outcome must not depend on either.
+  for (const i of [4, 3, 2, 1, 0]) rig.approve(i);
+  // A late, never-joined walker cannot take anything, even if they claim first.
+  await assert.rejects(() => rig.service.wallet.claimToWallet(rig.walkers[7], rig.sprint.id), /participation|reserved|No reward place/i);
+  const results = await Promise.allSettled([4, 3, 2, 1, 0].map(i => rig.service.wallet.claimToWallet(rig.walkers[i], rig.sprint.id)));
+  assert.ok(results.every(r => r.status === 'fulfilled'), 'every place-holder is paid: ' + results.map(r => r.reason?.message).join('|'));
+  for (const i of [0, 1, 2, 3, 4]) assert.equal(rig.service.wallet.available(rig.walkers[i].id), 20000000n, `walker ${i} received exactly their reward`);
+  for (const i of [5, 6, 7, 8, 9]) assert.equal(rig.service.wallet.available(rig.walkers[i].id), 0n, `walker ${i} (no place) received nothing`);
+  assert.deepEqual([chRow(rig).r, chRow(rig).p], ['0', '100000000']);
+  assert.equal(rig.service.wallet.balance(`campaign:${rig.sprint.id}:escrow`), 0n);
+  assert.equal(ledgerSum(rig), 0n);
+  // Re-joining is idempotent and a place holder cannot claim twice.
+  rig.service.joinChallenge(rig.walkers[0], rig.sprint.id);
+  assert.equal(rig.database.prepare('SELECT COUNT(*) c FROM reward_places').get().c, 5);
+  await assert.rejects(() => rig.service.wallet.claimToWallet(rig.walkers[0], rig.sprint.id), /already claimed/i);
 });
 
-test('MILESTONES (highest only): mid-tier claims wait for the end; the top tier pays only itself', async () => {
-  const { service, sprint, walkers, clock } = await milestoneRig(false, [250, 400]);
-  await assert.rejects(() => service.wallet.claimMilestones(walkers[0], sprint.id), /only your highest milestone/);
-  const top = await service.wallet.claimMilestones(walkers[1], sprint.id);
-  assert.equal(top.amountShannons, '15000000'); assert.equal(top.milestonesClaimed, 1, 'the lower tiers are not paid as well');
-  await assert.rejects(() => service.wallet.claimMilestones(walkers[1], sprint.id), /already claimed/);
-  clock.now = new Date('2026-12-09T09:00:00.000Z');
-  const later = await service.wallet.claimMilestones(walkers[0], sprint.id);
-  assert.equal(later.amountShannons, '10000000', 'after the end only the highest reached tier (Steady, 0.1 CKB) pays');
+test('FAIRNESS: simultaneous joins for the last place give it to exactly one person', async () => {
+  const rig = await poolRig({ steps: [250, 260, 270], budget: '40000000', maxPeople: 2, joinOrder: [] });
+  rig.service.joinChallenge(rig.walkers[0], rig.sprint.id);
+  const outcomes = await Promise.allSettled([1, 2].map(async i => rig.service.joinChallenge(rig.walkers[i], rig.sprint.id)));
+  assert.equal(outcomes.filter(o => o.status === 'fulfilled').length, 1, 'one of the two simultaneous joiners gets the last place');
+  assert.equal(rig.database.prepare('SELECT COUNT(*) c FROM reward_places').get().c, 2);
+  assert.equal(chRow(rig).r, '40000000');
+});
+
+test('CAPACITY: an explicit limit below what the budget could fund is the number of guaranteed places; the rest of the budget stays refundable', async () => {
+  const rig = await poolRig({ steps: [250, 260, 270, 280, 290], maxPeople: 3 });
+  assert.equal(rig.service.getChallenge(rig.sprint.id).max_rewarded, 3);
+  assert.deepEqual(rig.joined, [0, 1, 2]); assert.equal(rig.refused.length, 2);
+  for (const i of [0, 1, 2]) { rig.approve(i); await rig.service.wallet.claimToWallet(rig.walkers[i], rig.sprint.id); }
+  assert.equal(rig.service.wallet.balance(`campaign:${rig.sprint.id}:escrow`), 100000000n - 3n * 20000000n, 'unclaimed funds stay in escrow');
+  assert.equal(chRow(rig).r, '0', 'no reservation left once everyone has claimed');
+  assert.equal(ledgerSum(rig), 0n);
+  await assert.rejects(() => poolRig({ steps: [250], maxPeople: 6 }), /needs a budget of at least 120000000/);
+});
+
+test('MILESTONES (cumulative, guaranteed): the full maximum is reserved at join, earlier claims never endanger later tiers, and nobody can consume another person’s entitlement', async () => {
+  const milestones = [{ title: 'Warm-up', targetSteps: 100, rewardShannons: '5000000' }, { title: 'Steady', targetSteps: 200, rewardShannons: '10000000' }, { title: 'Strong', targetSteps: 300, rewardShannons: '15000000' }];
+  const rig = await poolRig({ steps: [250, 120, 400, 150], milestones, maxPeople: 3, cumulative: true });
+  assert.deepEqual(rig.joined, [0, 1, 2]); assert.equal(rig.refused.length, 1, 'the fourth person cannot take a place');
+  const row0 = place(rig, 0);
+  assert.equal(row0.reserved_shannons, '30000000', 'each person has their maximum possible 0.3 CKB reserved');
+  assert.equal(chRow(rig).r, '90000000');
+  for (const i of [0, 1, 2]) rig.approve(i);
+  const [a1, a2] = await Promise.allSettled([rig.service.wallet.claimMilestones(rig.walkers[0], rig.sprint.id), rig.service.wallet.claimMilestones(rig.walkers[0], rig.sprint.id)]);
+  assert.equal([a1, a2].filter(r => r.status === 'fulfilled').length, 1, 'a racing double claim pays once');
+  await rig.service.wallet.claimMilestones(rig.walkers[1], rig.sprint.id);
+  await rig.service.wallet.claimMilestones(rig.walkers[2], rig.sprint.id);
+  assert.equal(rig.service.wallet.available(rig.walkers[0].id), 15000000n, 'Warm-up + Steady for 250 steps');
+  assert.equal(rig.service.wallet.available(rig.walkers[1].id), 5000000n);
+  assert.equal(rig.service.wallet.available(rig.walkers[2].id), 30000000n, 'all three tiers for 400 steps');
+  // Entitlement bookkeeping per participant: reserved, claimed, remaining potential.
+  const p0 = place(rig, 0), p1 = place(rig, 1), p2 = place(rig, 2);
+  assert.deepEqual([p0.claimed_shannons, p1.claimed_shannons, p2.claimed_shannons], ['15000000', '5000000', '30000000']);
+  assert.equal(chRow(rig).r, (90000000n - 50000000n).toString(), 'what is still reserved is exactly the remaining potential (15 + 25 + 0 CKB-hundredths)');
+  assert.equal(chRow(rig).p, '50000000');
+  await assert.rejects(() => rig.service.wallet.claimMilestones(rig.walkers[1], rig.sprint.id), /already claimed|No milestone/);
+  await assert.rejects(() => rig.service.wallet.claimMilestones(rig.walkers[3], rig.sprint.id), /participation|reserved/i);
+  assert.equal(ledgerSum(rig), 0n);
+  rig.service.wallet.grantAccess(rig.sponsor.id, 'test');
+  // Close after the end: unclaimed potential is released, claimed amounts untouched, then the sponsor can reclaim exactly the unused remainder.
+  await assert.rejects(() => rig.service.wallet.closeCampaign(rig.sponsor, rig.sprint.id), /can still earn or claim/);
+  rig.clock.now = new Date('2026-12-09T09:00:00.000Z');
+  const closed = await rig.service.wallet.closeCampaign(rig.sponsor, rig.sprint.id);
+  assert.equal(closed.releasedReservationShannons, '40000000');
+  assert.equal(chRow(rig).r, '0');
+  const refund = await rig.service.wallet.refundUnusedCampaignFunds(rig.sponsor, rig.sprint.id);
+  assert.equal(refund.returnedShannons, (100000000n - 50000000n).toString(), 'sponsor gets back budget minus what participants actually earned');
+  assert.equal(rig.service.wallet.balance(`campaign:${rig.sprint.id}:escrow`), 0n);
+  assert.equal(ledgerSum(rig), 0n);
+  await assert.rejects(() => rig.service.wallet.closeCampaign(rig.sponsor, rig.sprint.id), /already closed/);
+});
+
+test('MILESTONES (highest only, guaranteed): reserves the top tier, pays one tier, releases the rest, never pays a lower tier and blocks the higher one', async () => {
+  const milestones = [{ title: 'Warm-up', targetSteps: 100, rewardShannons: '5000000' }, { title: 'Steady', targetSteps: 200, rewardShannons: '10000000' }, { title: 'Strong', targetSteps: 300, rewardShannons: '15000000' }];
+  const rig = await poolRig({ steps: [250, 400], milestones, maxPeople: 2, cumulative: false });
+  assert.equal(place(rig, 0).reserved_shannons, '15000000', 'highest-only reserves just the largest single tier');
+  for (const i of [0, 1]) rig.approve(i);
+  await assert.rejects(() => rig.service.wallet.claimMilestones(rig.walkers[0], rig.sprint.id), /only your highest milestone/, 'a mid tier waits for the end: claiming early cannot forfeit a better tier');
+  const top = await rig.service.wallet.claimMilestones(rig.walkers[1], rig.sprint.id);
+  assert.deepEqual([top.amountShannons, top.milestonesClaimed], ['15000000', 1]);
+  assert.equal(place(rig, 1).released_shannons, '0', 'nothing left to release for the top tier');
+  rig.clock.now = new Date('2026-12-09T09:00:00.000Z');
+  // the campaign has ended: the mid-tier walker now claims their highest reached tier only
+  const mid = await rig.service.wallet.claimMilestones(rig.walkers[0], rig.sprint.id).catch(error => error);
+  assert.equal(mid.amountShannons, '10000000');
+  assert.equal(place(rig, 0).released_shannons, '5000000', 'the unneeded part of the reserved maximum is released immediately');
+  assert.equal(chRow(rig).r, '0'); assert.equal(chRow(rig).p, '25000000');
+  assert.equal(ledgerSum(rig), 0n);
 });
 
 test('MILESTONES: a plan the budget cannot cover is refused at creation', async () => {
@@ -478,4 +488,32 @@ test('ISOLATION: one account can never read another account’s wallet, history,
   const blocked = await wallet.dashboard(outsider).catch(error => error);
   assert.ok(blocked.enabled === false || /not available|access|enabled/i.test(String(blocked.message)), 'an account without wallet access gets nothing');
   if (blocked.enabled === false) assert.equal(blocked.availableShannons ?? null, null);
+});
+
+test('EVIDENCE ACCUMULATION: later evidence adds to earlier approved activity, earlier milestones are not paid twice, and the same records cannot be resubmitted or reused by another account', async () => {
+  const milestones = [{ title: 'One', targetSteps: 100, rewardShannons: '5000000' }, { title: 'Two', targetSteps: 200, rewardShannons: '10000000' }, { title: 'Three', targetSteps: 300, rewardShannons: '15000000' }];
+  const rig = await poolRig({ steps: [120, 5], milestones, maxPeople: 2, cumulative: true, windowMinutes: null });
+  rig.approve(0); // 120 steps approved: milestone One only
+  const first = await rig.service.wallet.claimMilestones(rig.walkers[0], rig.sprint.id);
+  assert.deepEqual([first.milestonesClaimed, first.amountShannons], [1, '5000000']);
+  await assert.rejects(() => rig.service.wallet.claimMilestones(rig.walkers[0], rig.sprint.id), /already claimed|No milestone/, 'nothing new yet');
+  // New, different walking later the same day: 120 + 190 = 310 steps in total, with its own record identities.
+  rig.approve(0, { records: [rec('acc-new-1', '2026-12-08T13:40:00+01:00', '2026-12-08T13:58:00+01:00', 190)] });
+  const second = await rig.service.wallet.claimMilestones(rig.walkers[0], rig.sprint.id);
+  assert.deepEqual([second.milestonesClaimed, second.amountShannons], [2, '25000000'], 'Two and Three become payable; One is not paid again');
+  assert.equal(rig.service.wallet.available(rig.walkers[0].id), 30000000n);
+  assert.equal(place(rig, 0).claimed_shannons, '30000000');
+  // The identical earlier records resubmitted by the same account add nothing and never create a second entitlement.
+  const before = chRow(rig).p;
+  const nonce = rig.service.issueTestnetDemoActivityNonce(rig.walkers[0], rig.sprint.id).nonce;
+  const replay = (() => { try { return rig.service.submitTestnetDemoActivity(rig.walkers[0], rig.sprint.id, { nonce, timezone: 'Africa/Lagos', deviceId: 'pool-' + rig.tag + '-0', records: [rec('acc-new-1', '2026-12-08T13:40:00+01:00', '2026-12-08T13:58:00+01:00', 190)] }); } catch (error) { return error; } })();
+  assert.equal(replay instanceof Error, true, 'the same record identities by the same account are refused outright: ' + (replay.message ?? 'ACCEPTED'));
+  assert.equal(Number(rig.service.activityStepsForChallenge(rig.walkers[0].id, rig.service.getChallenge(rig.sprint.id))), 310, 'accumulated approved steps stay 120 + 190');
+  await assert.rejects(() => rig.service.wallet.claimMilestones(rig.walkers[0], rig.sprint.id), /already claimed|No milestone/);
+  assert.equal(chRow(rig).p, before, 'replaying evidence creates no extra payout' + (replay instanceof Error ? ' (' + replay.message + ')' : ''));
+  // Another account cannot reuse the same activity.
+  const w1 = rig.walkers[1];
+  const n1 = rig.service.issueTestnetDemoActivityNonce(w1, rig.sprint.id).nonce;
+  assert.throws(() => rig.service.submitTestnetDemoActivity(w1, rig.sprint.id, { nonce: n1, timezone: 'Africa/Lagos', deviceId: 'pool-' + rig.tag + '-1', records: [rec('acc-new-1', '2026-12-08T13:40:00+01:00', '2026-12-08T13:58:00+01:00', 190)] }), /another account|already submitted|cannot be used again/i);
+  assert.equal(ledgerSum(rig), 0n);
 });

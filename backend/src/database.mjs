@@ -428,6 +428,21 @@ export function openDatabase(path) {
   // Explicit winner capacity chosen by the sponsor. NULL = as many rewards as the budget funds (the original behaviour).
   if (!challengeColumns.includes('max_rewarded')) database.exec('ALTER TABLE sponsored_challenges ADD COLUMN max_rewarded INTEGER CHECK (max_rewarded IS NULL OR max_rewarded >= 1)');
   if (!challengeColumns.includes('milestone_mode')) database.exec("ALTER TABLE sponsored_challenges ADD COLUMN milestone_mode TEXT CHECK (milestone_mode IS NULL OR milestone_mode IN ('cumulative','highest'))");
+  // Allocation policy. NULL = legacy "first valid claim wins" (campaigns created before this existed). 'reserved-at-join' = a reward place and
+  // the participant's maximum entitlement are reserved when they join, so claiming only collects an entitlement that already exists.
+  if (!challengeColumns.includes('allocation_mode')) database.exec("ALTER TABLE sponsored_challenges ADD COLUMN allocation_mode TEXT CHECK (allocation_mode IS NULL OR allocation_mode IN ('reserved-at-join'))");
+  if (!challengeColumns.includes('max_per_participant')) database.exec('ALTER TABLE sponsored_challenges ADD COLUMN max_per_participant TEXT');
+  if (!challengeColumns.includes('claim_deadline')) database.exec('ALTER TABLE sponsored_challenges ADD COLUMN claim_deadline TEXT');
+  if (!challengeColumns.includes('closed_at')) database.exec('ALTER TABLE sponsored_challenges ADD COLUMN closed_at TEXT');
+  database.exec(`
+    CREATE TABLE IF NOT EXISTS reward_places (
+      challenge_id TEXT NOT NULL, user_id TEXT NOT NULL,
+      reserved_shannons TEXT NOT NULL, claimed_shannons TEXT NOT NULL DEFAULT '0', released_shannons TEXT NOT NULL DEFAULT '0',
+      created_at TEXT NOT NULL,
+      PRIMARY KEY (challenge_id, user_id),
+      FOREIGN KEY (challenge_id) REFERENCES sponsored_challenges(id) ON DELETE CASCADE
+    );
+  `);
   database.exec(`
     CREATE TABLE IF NOT EXISTS campaign_milestones (
       challenge_id TEXT NOT NULL, idx INTEGER NOT NULL, title TEXT NOT NULL,

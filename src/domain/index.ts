@@ -6,3 +6,4 @@ export * from './invoice';
 export * from './leaderboards';
 export * from './models';
 export * from './profiles';
+export * from './accountEpoch';

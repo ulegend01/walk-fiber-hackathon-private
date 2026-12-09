@@ -325,9 +325,11 @@ export class WalkService {
       WHERE nonce_hash=? AND challenge_id=? AND user_id=? AND expires_at>? AND consumed_at IS NULL`)
       .get(nonceHash, challengeId, user.id, this.iso());
     if (!nonceRow) throw bad('Testnet review request expired or was already used. Refresh the activity and try again.');
-    const existing = this.db.prepare(`SELECT 1 FROM testnet_demo_activity_evidence
-      WHERE challenge_id=? AND user_id=? AND status IN ('pending','approved')`).get(challengeId, user.id);
-    if (existing) throw conflict('Activity evidence is already awaiting review or has been approved.');
+    // Time-boxed sprints take one submission. Multi-day campaigns (no window) accept further evidence once earlier evidence has been reviewed: later, different
+    // walking adds to the participant's total, while records already submitted are still refused as duplicates below.
+    const existing = this.db.prepare(`SELECT status FROM testnet_demo_activity_evidence
+      WHERE challenge_id=? AND user_id=? AND status IN ('pending','approved')`).all(challengeId, user.id);
+    if (existing.some(row => row.status === 'pending') || (existing.length && challenge.window_minutes != null)) throw conflict('Activity evidence is already awaiting review or has been approved.');
     // Account-independent identity: a Health Connect record that backed one review can never back another,
     // whichever account submits it. (Hashes used before 1.4 were account-scoped; see ATTESTATION_POLICY.md.)
     const recordHashes = records.map(record => sha256(`${record.dataOrigin}:${record.recordId}`));
@@ -736,21 +738,26 @@ export class WalkService {
     if (start > end || (new Date(`${end}T12:00:00Z`) - new Date(`${start}T12:00:00Z`)) / 86400_000 > 31) throw bad('Choose a range of at most 31 days.');
     const mine = this.db.prepare('SELECT enabled FROM social_sharing WHERE user_id=?').get(user.id);
     const communities = this.listCommunities(user).map(community => {
-      const rows = this.db.prepare(`SELECT m.user_id,COALESCE(SUM(s.steps),0) steps,
+      const rows = this.db.prepare(`SELECT m.user_id,COALESCE(SUM(s.steps),0) steps,COUNT(s.local_date) days,
           COALESCE(SUM(CASE WHEN s.local_date=? THEN s.steps ELSE 0 END),0) today
         FROM community_memberships m JOIN social_sharing g ON g.user_id=m.user_id AND g.enabled=1
         LEFT JOIN social_daily_steps s ON s.user_id=m.user_id AND s.local_date BETWEEN ? AND ?
         WHERE m.community_id=? GROUP BY m.user_id ORDER BY steps DESC`).all(end, start, end, community.id);
+      // Definitions: members = everyone in the community; consenting = turned sharing on; with data = at least one shared day in this period (a shared 0 is genuine data).
+      // Someone who consented but has shared nothing in the period has NO DATA: they are not ranked, not shown as 0 steps and not counted as sharing.
+      const withData = rows.filter(row => Number(row.days) > 0);
       const me = rows.find(row => row.user_id === user.id);
-      const rank = me ? 1 + rows.filter(row => Number(row.steps) > Number(me.steps)).length : null;
+      const meHasData = Boolean(me) && Number(me.days) > 0;
+      const rank = meHasData ? 1 + withData.filter(row => Number(row.steps) > Number(me.steps)).length : null;
       const goal = this.db.prepare('SELECT weekly_steps FROM community_goals WHERE community_id=?').get(community.id);
       const challenges = this.db.prepare(`SELECT id,title,target_steps,starts_on,ends_on,
           (SELECT COUNT(*) FROM challenge_participations p WHERE p.challenge_id=c.id) participant_count
         FROM sponsored_challenges c WHERE c.community_id=? AND c.status='active' AND c.starts_on<=? AND c.ends_on>=? ORDER BY c.ends_on`).all(community.id, end, end);
       return {
         id: community.id, name: community.name, role: community.role, member_count: Number(community.member_count),
-        sharing_count: rows.length, total_steps: rows.reduce((sum, row) => sum + Number(row.steps), 0), today_steps: rows.reduce((sum, row) => sum + Number(row.today), 0),
-        my_steps: me ? Number(me.steps) : null, my_rank: rank, goal_steps: goal ? Number(goal.weekly_steps) : null,
+        sharing_count: withData.length, consenting_count: rows.length, no_data_count: rows.length - withData.length,
+        total_steps: withData.reduce((sum, row) => sum + Number(row.steps), 0), today_steps: withData.reduce((sum, row) => sum + Number(row.today), 0),
+        my_steps: meHasData ? Number(me.steps) : null, my_state: !me ? 'not-sharing' : meHasData ? 'recorded' : 'no-data', my_rank: rank, goal_steps: goal ? Number(goal.weekly_steps) : null,
         test_challenges: this.db.prepare('SELECT * FROM test_races WHERE community_id=? AND ends_at>? ORDER BY created_at DESC').all(community.id, this.iso()).map(race => { const r = this.testRaceSummary(user, race); return { id: r.id, title: r.title, kind: r.kind, state: r.state, participantCount: r.participantCount, joined: r.joined }; }),
         active_challenges: challenges.map(c => ({ ...c, target_steps: Number(c.target_steps), participant_count: Number(c.participant_count) })),
       };
@@ -979,9 +986,12 @@ export class WalkService {
     const joined = this.db.prepare('SELECT 1 FROM free_challenge_participants WHERE challenge_id=? AND user_id=?').get(challengeId, user.id);
     if (!this.canSeeFreeChallenge(user, challenge, joined)) throw notFound('Challenge not found.');
     const summary = this.freeChallengeSummary(user, challenge);
-    const ranked = summary.entries.filter(entry => entry.sharing).sort((a, b) => b.value - a.value || a.handle.localeCompare(b.handle))
-      .reduce((list, entry, index) => { list.push({ ...entry, rank: index > 0 && entry.value === list[index - 1].value ? list[index - 1].rank : index + 1 }); return list; }, []);
-    return { ...summary, entries: ranked, notSharing: summary.entries.length - ranked.length, inviteCode: challenge.creator_id === user.id ? challenge.invite_code : undefined };
+    // Only participants who consented AND have shared at least one day in the window are ranked. Consenting participants with no data are listed as 'no-data-yet' (never as 0 steps); others are only counted.
+    const sharers = summary.entries.filter(entry => entry.sharing);
+    const withData = sharers.filter(entry => entry.hasData).sort((x, y) => y.value - x.value || x.handle.localeCompare(y.handle))
+      .reduce((list, entry, index) => { list.push({ ...entry, state: 'recorded', rank: index > 0 && entry.value === list[index - 1].value ? list[index - 1].rank : index + 1 }); return list; }, []);
+    const noData = sharers.filter(entry => !entry.hasData).map(entry => ({ ...entry, state: 'no-data-yet', rank: null }));
+    return { ...summary, entries: [...withData, ...noData], withDataCount: withData.length, noDataCount: noData.length, notSharing: summary.entries.length - sharers.length, inviteCode: challenge.creator_id === user.id ? challenge.invite_code : undefined };
   }
 
   listFreeChallenges(user) {
@@ -1176,7 +1186,12 @@ export class WalkService {
       .all(weekStart, weekEnd, weekStart, weekEnd, prevStart, prevEnd, prevStart, prevEnd, communityId);
     const entries = rows.map(row => ({ user_id: row.user_id, display_name: row.display_name, handle: row.handle, steps: Number(row.steps), active_days: Number(row.active_days),
       state: Number(row.active_days) === 0 ? 'no-data-yet' : 'recorded', is_you: row.user_id === user.id }))
-      .reduce((ranked, entry, index) => { ranked.push({ ...entry, rank: index > 0 && entry.steps === ranked[index - 1].steps ? ranked[index - 1].rank : index + 1 }); return ranked; }, []);
+      .reduce((ranked, entry) => { // only members with recorded data are ranked; ties share a rank
+        if (entry.state !== 'recorded') { ranked.push({ ...entry, rank: null }); return ranked; }
+        const prev = [...ranked].reverse().find(item => item.rank !== null);
+        const position = ranked.filter(item => item.rank !== null).length + 1;
+        ranked.push({ ...entry, rank: prev && entry.steps === prev.steps ? prev.rank : position }); return ranked;
+      }, []);
     const memberCount = Number(this.db.prepare('SELECT COUNT(*) c FROM community_memberships WHERE community_id=?').get(communityId).c);
     const total = entries.reduce((sum, entry) => sum + entry.steps, 0);
     const previousKnown = rows.some(row => Number(row.prev_days) > 0);
@@ -1193,7 +1208,7 @@ export class WalkService {
     const races = this.db.prepare("SELECT * FROM test_races WHERE community_id=? ORDER BY created_at DESC LIMIT 10").all(communityId).map(race => this.testRaceSummary(user, race));
     return {
       weekStart, weekEnd, through: countedEnd, elapsedDays: elapsed, weekComplete: countedEnd >= weekEnd, previousComparable: { from: prevStart, to: prevEnd },
-      memberCount, sharingCount: entries.length, notSharing: memberCount - entries.length,
+      memberCount, consentingCount: entries.length, sharingCount: entries.filter(entry => entry.state === 'recorded').length, noDataCount: entries.filter(entry => entry.state !== 'recorded').length, notSharing: memberCount - entries.length,
       dataState: entries.length === 0 ? 'nobody-sharing' : entries.every(entry => entry.state === 'no-data-yet') ? 'sharing-but-no-data-yet' : 'ok',
       total, previousTotal: previousKnown ? previousTotal : null, changePercent: previousKnown && previousTotal > 0 ? Math.round(((total - previousTotal) / previousTotal) * 100) : null,
       goalSteps: goal ? Number(goal.weekly_steps) : null, milestones, entries, myEntry: entries.find(entry => entry.is_you) ?? null, testChallenges: races,
@@ -1254,6 +1269,15 @@ export class WalkService {
       const liability = reward * BigInt(maxRewarded);
       if (liability > budget) throw bad(`Rewarding ${maxRewarded} people at ${reward} shannons needs a budget of at least ${liability}, but the budget is ${budget}.`);
     }
+    // Every new campaign guarantees its reward places: capacity is explicit, or derived from what the budget funds, and shown before confirmation.
+    const perParticipantMax = milestonePlan ? milestonePlan.perParticipantMax : reward;
+    if (maxRewarded === null && !milestonePlan) maxRewarded = Number(budget / reward);
+    if (maxRewarded < 1) throw bad('The budget must fund at least one reward.');
+    let claimDeadline = null;
+    if (input.claimDeadline) {
+      if (!isValidDay(input.claimDeadline) || input.claimDeadline < input.endsOn) throw bad('The claim deadline must be a valid date on or after the end date.');
+      claimDeadline = input.claimDeadline;
+    }
     const windowMinutes = input.windowMinutes === undefined || input.windowMinutes === null ? null : clampInteger(input.windowMinutes, 5, 1440, 'windowMinutes');
     const challengeId = id('chl');
     transaction(this.db, () => {
@@ -1284,10 +1308,11 @@ export class WalkService {
       this.db.prepare(`INSERT INTO sponsored_challenges
         (id,sponsor_id,community_id,title,description,target_steps,starts_on,ends_on,reward_per_user,
          budget_shannons,reserved_shannons,paid_shannons,funding_status,funding_invoice,
-         funding_payment_hash,status,created_at,window_minutes,max_rewarded,milestone_mode)
-        VALUES (?,?,?,?,?,?,?,?,?,?,'0','0','pending',?,?,'draft',?,?,?,?)`).run(
+         funding_payment_hash,status,created_at,window_minutes,max_rewarded,milestone_mode,allocation_mode,max_per_participant,claim_deadline)
+        VALUES (?,?,?,?,?,?,?,?,?,?,'0','0','pending',?,?,'draft',?,?,?,?,'reserved-at-join',?,?)`).run(
         challengeId, user.id, input.communityId ?? null, title, description, targetSteps,
-        input.startsOn, input.endsOn, reward.toString(), budget.toString(), invoiceResult.invoice_address, paymentHash, this.iso(), windowMinutes, maxRewarded ?? (milestonePlan ? Number(milestonePlan.maxRewardedParticipants) : null), milestonePlan ? (milestonePlan.cumulative ? 'cumulative' : 'highest') : null
+        input.startsOn, input.endsOn, reward.toString(), budget.toString(), invoiceResult.invoice_address, paymentHash, this.iso(), windowMinutes, maxRewarded ?? (milestonePlan ? Number(milestonePlan.maxRewardedParticipants) : null), milestonePlan ? (milestonePlan.cumulative ? 'cumulative' : 'highest') : null,
+        perParticipantMax.toString(), claimDeadline
       );
       if (milestonePlan) for (const m of milestonePlan.milestones) this.db.prepare('INSERT INTO campaign_milestones (challenge_id,idx,title,target_steps,reward_shannons) VALUES (?,?,?,?,?)').run(challengeId, m.index, m.title, m.target, m.reward.toString());
     } catch (error) {
@@ -1313,6 +1338,15 @@ export class WalkService {
         id: challenge.id, title: challenge.title, status: challenge.status, fundingStatus: challenge.funding_status, startsOn: challenge.starts_on, endsOn: challenge.ends_on,
         targetSteps: Number(challenge.target_steps), windowMinutes: challenge.window_minutes ?? null, rewardPerUser: challenge.reward_per_user, rewardSlots: slots,
         requiredFundingShannons: challenge.budget_shannons, reservedShannons: reserved.toString(), paidShannons: paid.toString(), remainingShannons: (budget - reserved - paid).toString(),
+        allocation: (() => {
+          const places = this.db.prepare('SELECT * FROM reward_places WHERE challenge_id=?').all(challenge.id);
+          const claimedTotal = places.reduce((sum, p) => sum + BigInt(p.claimed_shannons), 0n);
+          const releasedTotal = places.reduce((sum, p) => sum + BigInt(p.released_shannons), 0n);
+          const milestoneCounts = challenge.milestone_mode ? this.db.prepare('SELECT m.idx,m.title,m.target_steps,(SELECT COUNT(*) FROM milestone_claims c WHERE c.challenge_id=m.challenge_id AND c.idx=m.idx) claimed FROM campaign_milestones m WHERE m.challenge_id=? ORDER BY m.idx').all(challenge.id) : [];
+          return { policy: challenge.allocation_mode ?? 'first-valid-claim', modelMilestones: challenge.milestone_mode ?? null, placesTotal: challenge.max_rewarded ?? null, placesReserved: places.length, placesAvailable: challenge.max_rewarded == null ? null : Math.max(0, challenge.max_rewarded - places.length),
+            rewardedParticipants: places.filter(p => BigInt(p.claimed_shannons) > 0n).length, claimedShannons: claimedTotal.toString(), reservedShannons: reserved.toString(), releasedShannons: releasedTotal.toString(),
+            refundableShannons: challenge.allocation_mode === 'reserved-at-join' ? (budget - reserved - paid).toString() : null, claimDeadline: challenge.claim_deadline ?? null, closedAt: challenge.closed_at ?? null, milestoneCompletion: milestoneCounts.map(m => ({ index: m.idx, title: m.title, targetSteps: m.target_steps, claimedBy: m.claimed })) };
+        })(),
         participants, rewardsLeft: Math.max(0, slots - claims.filter(claim => claim.status !== 'failed').length),
         evidence: Object.fromEntries(evidence.map(row => [row.status, Number(row.c)])),
         claims: claims.map(claim => ({ id: claim.id, status: claim.status, amountShannons: claim.amount_shannons, participant: claim.display_name, handle: claim.handle, paidAt: claim.paid_at, receipt: claim.fiber_payment_hash ?? null, failureReason: claim.failure_reason ?? null })),
@@ -1389,6 +1423,8 @@ export class WalkService {
       id: challenge.id, title: challenge.title, description: challenge.description,
       target_steps: challenge.target_steps, starts_on: challenge.starts_on, ends_on: challenge.ends_on,
       reward_per_user: challenge.reward_per_user,
+      allocation: this.allocationView(challenge, joined ? user.id : null),
+      claim_deadline: challenge.claim_deadline ?? null,
       reward_model: challenge.milestone_mode ? `milestones-${challenge.milestone_mode}` : 'fixed-first-come',
       milestones: challenge.milestone_mode ? this.milestoneView(challenge, joined ? user.id : null, verifiedSteps) : null,
       reward_slots: (() => {
@@ -1448,6 +1484,22 @@ export class WalkService {
     if (challenge.status !== 'active' || challenge.funding_status !== 'confirmed') throw bad('Challenge is not funded and active.');
     const today = this.iso().slice(0, 10);
     if (challenge.starts_on > today || challenge.ends_on < today) throw bad('Challenge is outside its participation dates.');
+    if (challenge.allocation_mode === 'reserved-at-join') {
+      // Joining takes a guaranteed reward place and reserves the participant's maximum entitlement. Order of joining (not of claiming) decides who has a place.
+      transaction(this.db, () => {
+        if (this.db.prepare('SELECT 1 FROM reward_places WHERE challenge_id=? AND user_id=?').get(challengeId, user.id)) return;
+        const fresh = this.getChallenge(challengeId);
+        const taken = this.db.prepare('SELECT COUNT(*) c FROM reward_places WHERE challenge_id=?').get(challengeId).c;
+        if (taken >= fresh.max_rewarded) throw conflict('All reward places for this campaign are taken, so joining is closed.');
+        const need = BigInt(fresh.max_per_participant);
+        if (BigInt(fresh.budget_shannons) - BigInt(fresh.reserved_shannons) - BigInt(fresh.paid_shannons) < need) throw conflict('This campaign cannot guarantee another reward place.');
+        this.db.prepare('INSERT INTO reward_places (challenge_id,user_id,reserved_shannons,created_at) VALUES (?,?,?,?)').run(challengeId, user.id, need.toString(), this.iso());
+        this.db.prepare('UPDATE sponsored_challenges SET reserved_shannons=? WHERE id=?').run((BigInt(fresh.reserved_shannons) + need).toString(), challengeId);
+        this.db.prepare('INSERT OR IGNORE INTO challenge_participations (challenge_id,user_id,joined_at) VALUES (?,?,?)').run(challengeId, user.id, this.iso());
+        this.audit(user.id, 'campaign.place_reserved', 'challenge', challengeId, { reserved: need.toString() });
+      });
+      return { joined: true, challengeId, placeReserved: true };
+    }
     this.db.prepare(`INSERT OR IGNORE INTO challenge_participations (challenge_id,user_id,joined_at)
       VALUES (?,?,?)`).run(challengeId, user.id, this.iso());
     return { joined: true, challengeId };
@@ -1495,6 +1547,22 @@ export class WalkService {
     if (taken >= challenge.max_rewarded) throw conflict('All reward places for this campaign have been taken.');
   }
 
+  /** Public allocation summary. 'places' are guaranteed reward places (also the participation cap); 'yours' is the signed-in participant's own reserved entitlement. */
+  allocationView(challenge, userId) {
+    if (challenge.allocation_mode !== 'reserved-at-join') return { policy: 'first-valid-claim', note: 'Older campaign: reward goes to the first valid claims until the funded pool is used up. Joining does not guarantee a reward.' };
+    const taken = this.db.prepare('SELECT COUNT(*) c FROM reward_places WHERE challenge_id=?').get(challenge.id).c;
+    const mine = userId ? this.db.prepare('SELECT * FROM reward_places WHERE challenge_id=? AND user_id=?').get(challenge.id, userId) : null;
+    return {
+      policy: 'guaranteed-places',
+      note: 'Joining takes a guaranteed reward place while places last. When all places are taken, joining closes. Your reward is reserved for you and nobody can take it by claiming faster.',
+      places: { total: challenge.max_rewarded, taken, available: Math.max(0, challenge.max_rewarded - taken) },
+      maxPerParticipantShannons: challenge.max_per_participant,
+      yours: mine ? { reservedShannons: mine.reserved_shannons, claimedShannons: mine.claimed_shannons, releasedShannons: mine.released_shannons,
+        remainingShannons: (BigInt(mine.reserved_shannons) - BigInt(mine.claimed_shannons) - BigInt(mine.released_shannons)).toString() } : null,
+      closed: Boolean(challenge.closed_at),
+    };
+  }
+
   /** Milestone list for a campaign, with the signed-in participant's progress and what they have already claimed. */
   milestoneView(challenge, userId, steps) {
     const rows = this.db.prepare('SELECT idx,title,target_steps,reward_shannons FROM campaign_milestones WHERE challenge_id=? ORDER BY idx').all(challenge.id);
@@ -1516,9 +1584,14 @@ export class WalkService {
     transaction(this.db, () => {
       this.supersedeFailedClaim(user.id, challengeId);
       const fresh = this.getChallenge(challengeId);
-      const remaining = BigInt(fresh.budget_shannons) - BigInt(fresh.reserved_shannons) - BigInt(fresh.paid_shannons);
-      if (remaining < BigInt(fresh.reward_per_user)) throw conflict('Challenge reward budget is exhausted.');
-      this.assertRewardPlaceAvailable(fresh);
+      const reservedMode = fresh.allocation_mode === 'reserved-at-join';
+      if (reservedMode) {
+        if (!this.db.prepare('SELECT 1 FROM reward_places WHERE challenge_id=? AND user_id=?').get(challengeId, user.id)) throw conflict('No reward place is reserved for you in this campaign.');
+      } else {
+        const remaining = BigInt(fresh.budget_shannons) - BigInt(fresh.reserved_shannons) - BigInt(fresh.paid_shannons);
+        if (remaining < BigInt(fresh.reward_per_user)) throw conflict('Challenge reward budget is exhausted.');
+        this.assertRewardPlaceAvailable(fresh);
+      }
       try {
         this.db.prepare(`INSERT INTO reward_claims
           (id,challenge_id,user_id,amount_shannons,payout_invoice,payout_payment_hash,status,
@@ -1530,8 +1603,10 @@ export class WalkService {
         if (String(error.message).includes('UNIQUE')) throw conflict('Reward was already claimed or this invoice was already used.');
         throw error;
       }
-      this.db.prepare(`UPDATE sponsored_challenges SET reserved_shannons=? WHERE id=?`)
-        .run((BigInt(fresh.reserved_shannons) + BigInt(fresh.reward_per_user)).toString(), challengeId);
+      if (fresh.allocation_mode !== 'reserved-at-join') {
+        this.db.prepare(`UPDATE sponsored_challenges SET reserved_shannons=? WHERE id=?`)
+          .run((BigInt(fresh.reserved_shannons) + BigInt(fresh.reward_per_user)).toString(), challengeId);
+      }
       this.audit(user.id, 'reward.claim_queued', 'claim', claimId, { challengeId, payoutHash });
     });
     return this.getClaim(claimId);
@@ -1589,7 +1664,8 @@ export class WalkService {
         const challenge = this.getChallenge(current.challenge_id);
         const reason = String(payment.failed_error ?? 'Fiber could not complete the payment.').slice(0, 300);
         this.db.prepare("UPDATE reward_claims SET status='failed',failure_reason=? WHERE id=? AND status='paying'").run(reason, current.id);
-        this.db.prepare('UPDATE sponsored_challenges SET reserved_shannons=? WHERE id=?').run((BigInt(challenge.reserved_shannons) - BigInt(current.amount_shannons)).toString(), challenge.id);
+        // In reserved-at-join campaigns the entitlement stays reserved for the participant after a definite failure, so they can claim again.
+        if (challenge.allocation_mode !== 'reserved-at-join') this.db.prepare('UPDATE sponsored_challenges SET reserved_shannons=? WHERE id=?').run((BigInt(challenge.reserved_shannons) - BigInt(current.amount_shannons)).toString(), challenge.id);
         this.audit(null, 'reward.payment_failed', 'claim', current.id, { paymentHash: current.payout_payment_hash, reason });
         return this.getClaim(current.id);
       });
@@ -1617,6 +1693,8 @@ export class WalkService {
         .run((BigInt(challenge.reserved_shannons) - BigInt(current.amount_shannons)).toString(),
           (BigInt(challenge.paid_shannons) + BigInt(current.amount_shannons)).toString(), challenge.id);
       this.audit(null, 'reward.payment_confirmed', 'claim', current.id, { paymentHash: payment.payment_hash });
+      const placeRow = this.db.prepare('SELECT claimed_shannons FROM reward_places WHERE challenge_id=? AND user_id=?').get(challenge.id, current.user_id);
+      if (placeRow) this.db.prepare('UPDATE reward_places SET claimed_shannons=? WHERE challenge_id=? AND user_id=?').run((BigInt(placeRow.claimed_shannons) + BigInt(current.amount_shannons)).toString(), challenge.id, current.user_id);
       this.wallet.mirrorExternalPayout(current);
       return this.getClaim(current.id);
     });
