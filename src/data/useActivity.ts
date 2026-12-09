@@ -22,6 +22,9 @@ export type ActivityState = {
 };
 
 /** Loads the local profile and stored history, then syncs recent days from Health Connect (at most once a minute automatically). */
+/** One sync at a time across every screen that uses this hook: concurrent syncs collide on the local database transaction. */
+const shared = { busy: false, lastAuto: 0 };
+
 export function useActivity(): ActivityState {
   const [profile, setProfile] = useState<UserProfile | null>(null);
   const [totals, setTotals] = useState<DayTotal[]>([]);
@@ -30,8 +33,6 @@ export function useActivity(): ActivityState {
   const [lastSync, setLastSync] = useState<number | null>(null);
   const [error, setError] = useState('');
   const [today, setToday] = useState(dateKey(new Date()));
-  const busy = useRef(false);
-  const lastAuto = useRef(0);
 
   const load = useCallback(async () => {
     const subject = await getOrCreateLocalSubjectId();
@@ -46,10 +47,10 @@ export function useActivity(): ActivityState {
   }, []);
 
   const refresh = useCallback(async (requestAccess = false, automatic = false) => {
-    if (busy.current) return;
-    if (automatic && Date.now() - lastAuto.current < 60_000) return;
-    busy.current = true;
-    if (automatic) lastAuto.current = Date.now();
+    if (shared.busy) { await load().catch(() => null); return; }
+    if (automatic && Date.now() - shared.lastAuto < 60_000) { await load().catch(() => null); return; }
+    shared.busy = true;
+    if (automatic) shared.lastAuto = Date.now();
     setSyncing(true); setError('');
     try {
       const local = await load();
@@ -65,7 +66,7 @@ export function useActivity(): ActivityState {
       }
     } catch {
       setError('Could not refresh. Showing what is saved on this phone.');
-    } finally { busy.current = false; setSyncing(false); }
+    } finally { shared.busy = false; setSyncing(false); }
   }, [load]);
 
   useFocusEffect(useCallback(() => { void refresh(false, true); }, [refresh]));

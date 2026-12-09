@@ -31,7 +31,7 @@ if (demoPolicyFile && demoPolicy) watchDemoPolicy(demoPolicyFile, service);
 const allowedOrigins = String(process.env.WALK_ALLOWED_ORIGINS ?? '').split(',').map(value => value.trim()).filter(Boolean);
 const publicHtml = readFileSync(resolve('backend', 'public', 'index.html'), 'utf8');
 const publicScript = readFileSync(resolve('backend', 'public', 'app.js'), 'utf8');
-const androidApkPath = resolve('artifacts', 'Walk-1.2.4-arm64-funnel.apk');
+const androidApkPath = resolve('artifacts', 'Walk-1.4.0-alpha1-arm64.apk');
 const server = createHttpServer({ service, allowedOrigins, publicHtml, publicScript, androidApkPath, requireHttps: process.env.WALK_REQUIRE_HTTPS === 'true' });
 
 server.listen(port, host, () => {

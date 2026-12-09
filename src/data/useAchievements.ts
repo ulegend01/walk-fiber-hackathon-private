@@ -40,8 +40,11 @@ export function useAchievements(activity: ActivityState) {
         totals: activity.totals, goal, today: activity.today, communitiesJoined: communities,
         challengesCompleted: challenges + rewards, sponsoredChallengesCompleted: rewards, rewardsReceived: rewards,
       });
-      await recordAchievementUnlocks(activity.profile!.id, evaluated.filter(item => item.earned).map(item => item.id), activity.today);
-      const unlocks = await getAchievementUnlocks(activity.profile!.id);
+      let unlocks: Record<string, string> = {};
+      try {
+        await recordAchievementUnlocks(activity.profile!.id, evaluated.filter(item => item.earned).map(item => item.id), activity.today);
+        unlocks = await getAchievementUnlocks(activity.profile!.id);
+      } catch { /* never hide the achievement list because saving unlock dates failed */ }
       if (!live) return;
       setCounts({ communities, challenges: challenges + rewards, rewards });
       // Something once unlocked stays unlocked, even when today's data cannot be reached.

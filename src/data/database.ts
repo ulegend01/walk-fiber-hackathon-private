@@ -272,11 +272,10 @@ export async function getAchievementUnlocks(userId: string) {
 export async function recordAchievementUnlocks(userId: string, achievementIds: readonly string[], unlockedOn: string) {
   if (!achievementIds.length) return;
   const database = await getDatabase();
-  await database.withTransactionAsync(async () => {
-    for (const achievementId of achievementIds) {
-      await database.runAsync('INSERT OR IGNORE INTO achievement_unlocks (user_id, achievement_id, unlocked_on) VALUES (?, ?, ?)', userId, achievementId, unlockedOn);
-    }
-  });
+  // Individually idempotent statements (no explicit transaction): another screen may be writing at the same moment.
+  for (const achievementId of achievementIds) {
+    await database.runAsync('INSERT OR IGNORE INTO achievement_unlocks (user_id, achievement_id, unlocked_on) VALUES (?, ?, ?)', userId, achievementId, unlockedOn);
+  }
 }
 
 export async function ensureStarterChallenge() {
