@@ -58,6 +58,7 @@ export default function SponsorDashboard() {
             {claim.receipt ? <Text selectable style={styles.receipt}>Receipt (Fiber payment hash): {claim.receipt}</Text> : null}
             {claim.failureReason ? <Text style={styles.failure}>{claim.failureReason}</Text> : null}
           </View>)}
+          {c.fundingStatus !== 'confirmed' ? <ActionButton label="Fund this campaign" onPress={() => router.push({ pathname: '/campaign-funding', params: { id: c.id } })} /> : null}
           <ActionButton label="Open challenge" tone="light" onPress={() => router.push({ pathname: '/challenges/[id]', params: { id: c.id } })} />
         </View>)}
         <Text style={styles.small}>{data.note}</Text>

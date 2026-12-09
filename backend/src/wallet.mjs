@@ -35,7 +35,24 @@ export class WalkWallet {
   now() { return this.service.now(); }
   iso() { return this.service.iso(); }
 
-  assertEnabled() { if (!this.enabled) throw forbidden('The Walk Wallet is not enabled on this server.'); }
+  /** The wallet needs BOTH the server switch and an explicit per-account allowlist entry. Checked server-side on every call. */
+  isAllowed(userId) { return this.enabled && Boolean(this.db.prepare('SELECT 1 FROM wallet_access WHERE user_id=?').get(userId)); }
+
+  assertEnabled(user) {
+    if (!this.enabled) throw forbidden('The Walk Wallet is not enabled on this server.');
+    if (!user || !this.db.prepare('SELECT 1 FROM wallet_access WHERE user_id=?').get(user.id)) throw forbidden('The Walk Wallet is limited to authorised demonstration accounts.');
+  }
+
+  /** Operator only (CLI). There is deliberately no HTTP route that grants access. */
+  grantAccess(userId, grantedBy, note) {
+    this.db.prepare('INSERT OR IGNORE INTO wallet_access (user_id,granted_by,note,created_at) VALUES (?,?,?,?)').run(userId, grantedBy, note ?? null, this.iso());
+    this.service.audit(null, 'wallet.access_granted', 'user', userId, { grantedBy });
+  }
+
+  revokeAccess(userId, revokedBy) {
+    this.db.prepare('DELETE FROM wallet_access WHERE user_id=?').run(userId);
+    this.service.audit(null, 'wallet.access_revoked', 'user', userId, { revokedBy });
+  }
 
   // ---- ledger primitives ----
   /** Posts one balanced transaction once. Returns false if the idempotency key was already applied. Must run inside a transaction. */
@@ -55,6 +72,10 @@ export class WalkWallet {
     for (const entry of entries) {
       this.db.prepare('INSERT INTO wallet_ledger (id,txn_id,account,delta_shannons,created_at) VALUES (?,?,?,?,?)').run(id('wle'), txnId, entry.account, Number(entry.delta), this.iso());
     }
+    // Invariant: no user or campaign account may ever go negative. Throwing here rolls back the whole transaction.
+    for (const entry of entries) {
+      if (!entry.account.startsWith('external:') && this.balance(entry.account) < 0n) throw conflict('Insufficient funds.');
+    }
     return true;
   }
 
@@ -66,7 +87,7 @@ export class WalkWallet {
 
   // ---- deposits (real Fiber settlement) ----
   async createDeposit(user, input) {
-    this.assertEnabled();
+    this.assertEnabled(user);
     const amount = this.parseAmount(input.amountShannons, 'amount');
     const open = this.db.prepare("SELECT COUNT(*) c FROM wallet_deposits WHERE user_id=? AND status='pending' AND expires_at>?").get(user.id, this.iso()).c;
     if (open >= 3) throw conflict('You already have 3 open deposit requests. Pay or wait for one to expire.');
@@ -91,7 +112,7 @@ export class WalkWallet {
 
   /** Credits a deposit only when the Fiber node reports the invoice Paid, once. Safe to call repeatedly. */
   async checkDeposit(user, depositId) {
-    this.assertEnabled();
+    this.assertEnabled(user);
     const row = this.db.prepare('SELECT * FROM wallet_deposits WHERE id=? AND user_id=?').get(depositId, user.id);
     if (!row) throw notFound('Deposit not found.');
     if (row.status === 'pending') {
@@ -114,9 +135,10 @@ export class WalkWallet {
 
   // ---- campaign funding from the wallet ----
   /** Moves wallet funds into the campaign's escrow and activates it, in one transaction, or changes nothing. */
-  fundCampaignFromWallet(user, challengeId, input = {}) {
-    this.assertEnabled();
+  async fundCampaignFromWallet(user, challengeId, input = {}) {
+    this.assertEnabled(user);
     if (input.confirm !== true) throw bad('Confirm the funding amount to continue.');
+    await this.assertSafe();
     const challenge = this.service.getChallenge(challengeId);
     if (challenge.sponsor_id !== user.id) throw forbidden('Only the campaign sponsor can fund it.');
     if (challenge.funding_status === 'confirmed') throw conflict('This campaign is already funded.');
@@ -149,8 +171,9 @@ export class WalkWallet {
 
   // ---- claim into the wallet (internal credit, no Fiber payment) ----
   async claimToWallet(user, challengeId) {
-    this.assertEnabled();
+    this.assertEnabled(user);
     const challenge = await this.service.assertClaimEligibility(user, challengeId);
+    await this.assertSafe();
     const reward = BigInt(challenge.reward_per_user);
     const claimId = id('clm');
     transaction(this.db, () => {
@@ -172,8 +195,9 @@ export class WalkWallet {
   }
 
   /** Unused campaign funds return to the sponsor's wallet after the campaign ends or is cancelled. */
-  refundUnusedCampaignFunds(user, challengeId) {
-    this.assertEnabled();
+  async refundUnusedCampaignFunds(user, challengeId) {
+    this.assertEnabled(user);
+    await this.assertSafe();
     const challenge = this.service.getChallenge(challengeId);
     if (challenge.sponsor_id !== user.id) throw forbidden('Only the campaign sponsor can reclaim unused funds.');
     const today = this.iso().slice(0, 10);
@@ -188,9 +212,20 @@ export class WalkWallet {
     return { returnedShannons: unused.toString() };
   }
 
+  // ---- solvency gate ----
+  /** Refuses unsafe money movement when the ledger is unbalanced, a balance is negative, or the node does not hold the liabilities. */
+  async assertSafe({ outbound = 0n, requireNode = false } = {}) {
+    const state = await this.reconcile();
+    if (!state.ledgerBalanced || state.negativeAccounts.length) throw conflict('Wallet accounting is inconsistent. Money movement is paused until it is reconciled.');
+    if (state.covered === false) throw conflict('Walk’s backing funds do not cover wallet balances. Money movement is paused until it is reconciled.');
+    if (requireNode && state.covered === null) throw conflict('The Fiber node cannot be reached, so the wallet cannot confirm its backing. Try again shortly.');
+    if (outbound > 0n && state.outboundAvailableShannons !== null && BigInt(state.outboundAvailableShannons) < outbound) throw conflict('Walk does not have enough outbound Fiber liquidity for this withdrawal right now.');
+    return state;
+  }
+
   // ---- withdrawals (real Fiber payment to an invoice the user provides) ----
   async requestWithdrawal(user, input) {
-    this.assertEnabled();
+    this.assertEnabled(user);
     if (input.confirm !== true) throw bad('Review and confirm the withdrawal.');
     const parsed = await this.fiber.parseInvoice(String(input.invoice ?? '')).catch(() => { throw bad('That is not a valid Fiber invoice.'); });
     const invoice = parsed?.invoice;
@@ -201,8 +236,10 @@ export class WalkWallet {
     const hash = invoice.data?.payment_hash;
     if (!/^0x[0-9a-fA-F]{64}$/.test(String(hash))) throw bad('The invoice has no valid payment hash.');
     const timestamp = invoice.data?.timestamp ? Number(fromHex(invoice.data.timestamp)) : 0;
-    const expiry = Number((invoice.data?.attrs ?? []).find(a => a.expiry_time)?.expiry_time ? fromHex((invoice.data.attrs.find(a => a.expiry_time)).expiry_time) : 3600);
+    const expiryAttr = (invoice.data?.attrs ?? []).find(a => a.expiry_time);
+    const expiry = expiryAttr ? Number(fromHex(expiryAttr.expiry_time)) : 3600;
     if (timestamp && timestamp + expiry * 1000 <= this.now().getTime()) throw bad('That invoice has expired. Create a new one in your wallet.');
+    await this.assertSafe({ outbound: amount, requireNode: true });
     const withdrawalId = id('wwd');
     transaction(this.db, () => {
       if (this.available(user.id) < amount) throw conflict('Your available balance is too low for this withdrawal.');
@@ -222,10 +259,11 @@ export class WalkWallet {
 
   withdrawalView(withdrawalId) {
     const row = this.db.prepare('SELECT * FROM wallet_withdrawals WHERE id=?').get(withdrawalId);
-    return { id: row.id, amountShannons: String(row.amount_shannons), status: row.status, paymentHash: row.status === 'paid' ? row.fiber_payment_hash : null, failureReason: row.failure_reason ?? null, createdAt: row.created_at, settledAt: row.settled_at ?? null,
-      note: row.status === 'uncertain' ? 'The payment result is not known yet. The amount stays reserved until Fiber confirms the outcome.' : undefined };
+    return { id: row.id, amountShannons: String(row.amount_shannons), feeShannons: String(row.fee_shannons), status: row.status, paymentHash: row.status === 'paid' ? row.fiber_payment_hash : null, failureReason: row.failure_reason ?? null, createdAt: row.created_at, settledAt: row.settled_at ?? null,
+      note: row.status === 'uncertain' || row.status === 'sending' ? 'The payment result is not known yet. The amount stays reserved until Fiber confirms the outcome.' : undefined };
   }
 
+  /** Safe to call at startup and on a timer: a payment that was already attempted is only ever looked up, never re-sent. */
   async processWithdrawals() {
     if (this.sending) return;
     this.sending = true;
@@ -238,16 +276,18 @@ export class WalkWallet {
   async processWithdrawal(row) {
     let payment;
     if (row.status === 'requested') {
+      // Persist the attempt BEFORE calling Fiber: after a crash the row is 'sending' and is looked up, never sent again.
       const changed = this.db.prepare("UPDATE wallet_withdrawals SET status='sending',send_attempted=1 WHERE id=? AND status='requested' AND send_attempted=0").run(row.id);
       if (changed.changes !== 1) return;
       try { payment = await this.fiber.sendPayment(row.invoice); }
       catch (error) {
-        // The request may or may not have reached Fiber: look the payment up before deciding anything.
-        let known = null;
-        try { known = await this.fiber.getPayment(row.payment_hash); } catch { /* unknown */ }
+        // Release only on a DEFINITE failure: Fiber says Failed, or Fiber answered with an RPC error both times (no payment exists).
+        // A timeout or transport error may hide a payment that is in flight, so the reservation stays.
+        let known = null; let lookupError = null;
+        try { known = await this.fiber.getPayment(row.payment_hash); } catch (caught) { lookupError = caught; }
         if (known?.status === 'Failed') return this.finishWithdrawal(row, false, 'The payment failed.');
         if (known?.status === 'Success') payment = known;
-        else if (!known && /(no path|insufficient|invalid|not found|expired)/i.test(String(error?.message))) return this.finishWithdrawal(row, false, 'Fiber could not route this payment.');
+        else if (!known && error?.rpc && lookupError?.rpc) return this.finishWithdrawal(row, false, 'Fiber rejected this payment before sending it.');
         else { this.db.prepare("UPDATE wallet_withdrawals SET status='uncertain' WHERE id=?").run(row.id); return; }
       }
     } else {
@@ -255,18 +295,21 @@ export class WalkWallet {
     }
     if (payment.status === 'Failed') return this.finishWithdrawal(row, false, 'The payment failed.');
     if (payment.status !== 'Success') { this.db.prepare("UPDATE wallet_withdrawals SET status='uncertain' WHERE id=? AND status<>'paid'").run(row.id); return; }
-    this.finishWithdrawal(row, true, null, payment.payment_hash);
+    if (String(payment.payment_hash ?? row.payment_hash).toLowerCase() !== row.payment_hash.toLowerCase()) { this.db.prepare("UPDATE wallet_withdrawals SET status='uncertain',failure_reason='Receipt did not match the invoice.' WHERE id=?").run(row.id); return; }
+    this.finishWithdrawal(row, true, null, payment.payment_hash, payment.fee);
   }
 
-  finishWithdrawal(row, success, reason, fiberHash) {
+  finishWithdrawal(row, success, reason, fiberHash, fee) {
     const amount = BigInt(row.amount_shannons);
+    // Routing fees are paid by Walk out of its operational liquidity (disclosed); they never reduce the user's balance.
+    const feeShannons = success && fee ? BigInt(fromHex(fee)) : 0n;
     transaction(this.db, () => {
       const current = this.db.prepare('SELECT status FROM wallet_withdrawals WHERE id=?').get(row.id);
       if (current.status === 'paid' || current.status === 'failed') return;
       if (success) {
         this.post(`withdraw-paid:${row.id}`, 'withdrawal_paid', row.id, [{ account: `user:${row.user_id}:withdrawing`, delta: -amount }, { account: 'external:fiber', delta: amount }]);
-        this.db.prepare("UPDATE wallet_withdrawals SET status='paid',fiber_payment_hash=?,settled_at=? WHERE id=?").run(fiberHash, this.iso(), row.id);
-        this.service.audit(row.user_id, 'wallet.withdrawal_paid', 'wallet_withdrawal', row.id, { paymentHash: fiberHash });
+        this.db.prepare("UPDATE wallet_withdrawals SET status='paid',fiber_payment_hash=?,fee_shannons=?,failure_reason=NULL,settled_at=? WHERE id=?").run(fiberHash, Number(feeShannons), this.iso(), row.id);
+        this.service.audit(row.user_id, 'wallet.withdrawal_paid', 'wallet_withdrawal', row.id, { paymentHash: fiberHash, feeShannons: feeShannons.toString() });
       } else {
         this.post(`withdraw-release:${row.id}`, 'withdrawal_release', row.id, [{ account: `user:${row.user_id}:withdrawing`, delta: -amount }, { account: `user:${row.user_id}:available`, delta: amount }]);
         this.db.prepare("UPDATE wallet_withdrawals SET status='failed',failure_reason=?,settled_at=? WHERE id=?").run(reason, this.iso(), row.id);
@@ -275,37 +318,82 @@ export class WalkWallet {
     });
   }
 
+  // ---- original-reward reconciliation (operator only, via CLI) ----
+  /**
+   * The original reward was paid over Fiber to a node the owner controls, so it is NOT held by Walk. To make it spendable from the wallet
+   * without an unbacked balance, the operator prepares an ordinary deposit invoice linked to the original claim. The balance is credited
+   * only when real Fiber funds arrive on the backing node, once, and the original claim and receipt are left exactly as they were.
+   */
+  async prepareReturnOfPaidReward(claimId, operator) {
+    if (!this.enabled) throw forbidden('The Walk Wallet is not enabled on this server.');
+    const claim = this.db.prepare('SELECT * FROM reward_claims WHERE id=?').get(claimId);
+    if (!claim || claim.status !== 'paid' || !claim.fiber_payment_hash) throw bad('Only a reward already paid over Fiber can be returned.');
+    if (!this.db.prepare('SELECT 1 FROM wallet_access WHERE user_id=?').get(claim.user_id)) throw forbidden('The participant is not on the wallet allowlist.');
+    if (this.db.prepare('SELECT 1 FROM wallet_deposits WHERE origin_claim_id=?').get(claimId)) throw conflict('A return was already prepared for this claim.');
+    const amount = BigInt(claim.amount_shannons);
+    const invoice = await this.fiber.createFundingInvoice({ amountShannons: amount.toString(), description: 'Return of original Walk reward to Walk Wallet (testnet)' });
+    const hash = invoice?.invoice?.data?.payment_hash;
+    if (!/^0x[0-9a-fA-F]{64}$/.test(String(hash)) || fromHex(invoice.invoice.amount) !== amount.toString() || !invoice.invoice_address) throw new Error('Fiber returned an invalid invoice.');
+    const depositId = id('wdp');
+    this.db.prepare('INSERT INTO wallet_deposits (id,user_id,amount_shannons,payment_hash,invoice,status,created_at,expires_at,origin_claim_id) VALUES (?,?,?,?,?,?,?,?,?)')
+      .run(depositId, claim.user_id, Number(amount), hash, invoice.invoice_address, 'pending', this.iso(), new Date(this.now().getTime() + 86_400_000).toISOString(), claimId);
+    this.service.audit(null, 'wallet.reward_return_prepared', 'claim', claimId, { operator, depositId, amount: amount.toString(), originalPaymentHash: claim.fiber_payment_hash });
+    return { depositId, invoice: invoice.invoice_address, amountShannons: amount.toString(), originalPaymentHash: claim.fiber_payment_hash };
+  }
+
+  // ---- transaction details ----
+  transactionDetail(user, txnId) {
+    this.assertEnabled(user);
+    const txn = this.db.prepare('SELECT * FROM wallet_txns WHERE id=?').get(txnId);
+    const mine = txn && this.db.prepare('SELECT SUM(delta_shannons) d FROM wallet_ledger WHERE txn_id=? AND account IN (?,?)').get(txnId, `user:${user.id}:available`, `user:${user.id}:withdrawing`);
+    const campaignMine = txn?.ref && this.db.prepare('SELECT 1 FROM sponsored_challenges WHERE id=? AND sponsor_id=?').get(txn.ref, user.id);
+    if (!txn || (mine?.d === null && !campaignMine)) throw notFound('Transaction not found.');
+    const base = { id: txn.id, kind: txn.kind, at: txn.created_at, entries: this.db.prepare('SELECT account,delta_shannons FROM wallet_ledger WHERE txn_id=?').all(txnId).filter(e => e.account.includes(user.id) || e.account.startsWith('campaign:')).map(e => ({ account: e.account.replace(user.id, 'you'), deltaShannons: String(e.delta_shannons) })) };
+    let fiberPaymentHash = null; let mechanism = 'Internal Walk Wallet ledger entry. Not a Fiber payment and not blockchain settlement.'; let extra = {};
+    if (txn.kind === 'deposit') { const d = this.db.prepare('SELECT * FROM wallet_deposits WHERE id=?').get(txn.ref); fiberPaymentHash = d?.payment_hash ?? null; mechanism = 'Funds arrived by a genuine Fiber payment to an invoice Walk created.'; if (d?.origin_claim_id) { const c = this.db.prepare('SELECT * FROM reward_claims WHERE id=?').get(d.origin_claim_id); extra = { returnOfOriginalReward: { claimId: c.id, originalPaymentHash: c.fiber_payment_hash, note: 'This deposit returned a reward that had been paid out over Fiber, so the reward is held in the wallet once, not twice.' } }; } }
+    if (txn.kind === 'withdrawal_paid' || txn.kind === 'withdrawal_reserve' || txn.kind === 'withdrawal_release') { const w = this.db.prepare('SELECT * FROM wallet_withdrawals WHERE id=?').get(txn.ref); if (txn.kind === 'withdrawal_paid') { fiberPaymentHash = w?.fiber_payment_hash ?? null; mechanism = 'Paid out by a genuine Fiber payment to the invoice you provided.'; extra = { feeShannons: String(w?.fee_shannons ?? 0), feeNote: 'Routing fees are paid by Walk, not deducted from you.' }; } else mechanism = 'Internal reservation. Nothing was sent over Fiber at this step.'; }
+    if (txn.kind === 'campaign_fund_external') { const c = this.db.prepare('SELECT funding_payment_hash FROM sponsored_challenges WHERE id=?').get(txn.ref); fiberPaymentHash = c?.funding_payment_hash ?? null; mechanism = 'Campaign funded by a genuine Fiber payment from an external wallet.'; }
+    if (txn.kind === 'reward_paid_external') { const c = this.db.prepare('SELECT fiber_payment_hash FROM reward_claims WHERE id=?').get(txn.ref); fiberPaymentHash = c?.fiber_payment_hash ?? null; mechanism = 'Reward paid over Fiber to an external wallet.'; }
+    return { ...base, mechanism, fiberPaymentHash, ...extra };
+  }
+
   // ---- dashboard and reconciliation ----
   async dashboard(user) {
-    if (!this.enabled) return { enabled: false, custody: CUSTODY_DISCLOSURE, note: 'The Walk Wallet is not switched on for this server. Rewards can still be claimed to an external Fiber wallet.' };
+    if (!this.isAllowed(user.id)) return { enabled: false, custody: CUSTODY_DISCLOSURE, note: this.enabled ? 'The Walk Wallet is a limited testnet experiment for authorised demonstration accounts. Your account is not on the list, and you can still claim rewards to an external Fiber wallet.' : 'The Walk Wallet is not switched on for this server. Rewards can still be claimed to an external Fiber wallet.' };
     const uid = user.id;
     const now = this.iso();
     const pendingDeposits = this.db.prepare("SELECT COALESCE(SUM(amount_shannons),0) s FROM wallet_deposits WHERE user_id=? AND status='pending' AND expires_at>?").get(uid, now).s;
     const pendingWithdrawals = this.balance(`user:${uid}:withdrawing`);
-    const reserved = this.db.prepare("SELECT id FROM sponsored_challenges WHERE sponsor_id=?").all(uid).reduce((sum, row) => sum + this.balance(`campaign:${row.id}:escrow`), 0n);
+    const reserved = this.db.prepare('SELECT id FROM sponsored_challenges WHERE sponsor_id=?').all(uid).reduce((sum, row) => sum + this.balance(`campaign:${row.id}:escrow`), 0n);
     const toClaim = [];
     for (const row of this.db.prepare("SELECT c.id FROM sponsored_challenges c JOIN challenge_participations p ON p.challenge_id=c.id WHERE p.user_id=? AND c.funding_status='confirmed'").all(uid)) {
       try { const eligibility = this.service.rewardEligibility(user, row.id); if (eligibility.eligible) { const c = this.service.getChallenge(row.id); toClaim.push({ challengeId: row.id, title: c.title, amountShannons: c.reward_per_user, canCreditToWallet: this.balance(`campaign:${row.id}:escrow`) >= BigInt(c.reward_per_user) }); } } catch { /* not eligible */ }
     }
-    const received = this.db.prepare("SELECT c.id,c.amount_shannons,c.status,c.paid_at,c.fiber_payment_hash,c.payout_payment_hash,s.title FROM reward_claims c JOIN sponsored_challenges s ON s.id=c.challenge_id WHERE c.user_id=? AND c.status='paid' ORDER BY c.paid_at DESC").all(uid)
+    const received = this.db.prepare("SELECT c.id,c.amount_shannons,c.paid_at,c.fiber_payment_hash,s.title FROM reward_claims c JOIN sponsored_challenges s ON s.id=c.challenge_id WHERE c.user_id=? AND c.status='paid' ORDER BY c.paid_at DESC").all(uid)
       .map(c => ({ kind: c.fiber_payment_hash ? 'reward-paid-to-external-wallet' : 'reward-credited-to-walk-wallet', amountShannons: c.amount_shannons, title: c.title, at: c.paid_at, fiberPaymentHash: c.fiber_payment_hash ?? null, receipt: c.fiber_payment_hash ? 'Paid over Fiber to the invoice you provided. It is not held by Walk.' : 'Credited to your Walk Wallet (internal ledger entry, not a Fiber payment).' }));
-    const history = this.db.prepare(`SELECT t.kind,t.ref,t.created_at,l.delta_shannons FROM wallet_ledger l JOIN wallet_txns t ON t.id=l.txn_id WHERE l.account=? ORDER BY l.created_at DESC,l.rowid DESC LIMIT 50`).all(`user:${uid}:available`)
-      .map(row => ({ kind: row.kind, ref: row.ref, at: row.created_at, deltaShannons: String(row.delta_shannons) }));
+    const history = this.db.prepare(`SELECT t.id,t.kind,t.ref,t.created_at,l.delta_shannons FROM wallet_ledger l JOIN wallet_txns t ON t.id=l.txn_id WHERE l.account=? ORDER BY l.created_at DESC,l.rowid DESC LIMIT 50`).all(`user:${uid}:available`)
+      .map(row => ({ id: row.id, kind: row.kind, ref: row.ref, at: row.created_at, deltaShannons: String(row.delta_shannons) }));
+    const depositsOpen = this.db.prepare("SELECT id,amount_shannons,status,expires_at,origin_claim_id FROM wallet_deposits WHERE user_id=? AND status='pending' AND expires_at>? ORDER BY created_at DESC").all(uid, now).map(d => ({ id: d.id, amountShannons: String(d.amount_shannons), expiresAt: d.expires_at, returnOfOriginalReward: Boolean(d.origin_claim_id) }));
     return {
       enabled: true, custody: CUSTODY_DISCLOSURE, asset: 'CKB', network: 'CKB testnet (Fiber, currency Fibt)',
-      availableShannons: this.available(uid).toString(), pendingDepositShannons: String(pendingDeposits), pendingWithdrawalShannons: pendingWithdrawals.toString(),
+      availableShannons: this.available(uid).toString(), pendingDepositShannons: String(pendingDeposits), pendingDeposits: depositsOpen, pendingWithdrawalShannons: pendingWithdrawals.toString(),
       reservedCampaignShannons: reserved.toString(), rewardsToClaim: toClaim,
       lifetimeRewardsReceivedShannons: received.reduce((sum, c) => sum + BigInt(c.amountShannons), 0n).toString(), rewardsReceived: received, history,
       note: 'Available is the only spendable amount. Campaign funds and pending withdrawals are not spendable. Rewards received is history, not a balance.',
     };
   }
 
-  /** Liabilities must be covered by what the node actually holds. Walk's own liquidity is whatever is left over. */
+  /**
+   * Liabilities (spendable balances, pending withdrawals, campaign-committed funds) must be covered by what Walk's node actually holds.
+   * "Backing" is every non-closed channel's LOCAL balance; "outbound available" is only the local balance of ChannelReady channels.
+   * Remote balance is the peer's money and is never counted. Whatever is left over is Walk's own operational liquidity.
+   */
   async reconcile() {
-    const sums = this.db.prepare("SELECT account,SUM(delta_shannons) b FROM wallet_ledger GROUP BY account").all();
-    let userAvailable = 0n, withdrawing = 0n, escrow = 0n, external = 0n;
+    const sums = this.db.prepare('SELECT account,SUM(delta_shannons) b FROM wallet_ledger GROUP BY account').all();
+    let userAvailable = 0n, withdrawing = 0n, escrow = 0n, external = 0n; const negativeAccounts = [];
     for (const row of sums) {
       const value = BigInt(row.b);
+      if (!row.account.startsWith('external:') && value < 0n) negativeAccounts.push(row.account);
       if (row.account.endsWith(':available')) userAvailable += value;
       else if (row.account.endsWith(':withdrawing')) withdrawing += value;
       else if (row.account.endsWith(':escrow')) escrow += value;
@@ -313,10 +401,17 @@ export class WalkWallet {
     }
     const liabilities = userAvailable + withdrawing + escrow;
     const balanced = liabilities + external === 0n;
-    let nodeLocal = null;
-    try { nodeLocal = (await this.fiber.listChannels()).filter(c => (c.state?.state_name ?? c.state) === 'ChannelReady').reduce((sum, c) => sum + BigInt(c.local_balance), 0n); } catch { /* node unreachable */ }
-    return { liabilitiesShannons: liabilities.toString(), userAvailableShannons: userAvailable.toString(), withdrawingShannons: withdrawing.toString(), campaignEscrowShannons: escrow.toString(), ledgerBalanced: balanced,
-      nodeLocalBalanceShannons: nodeLocal === null ? null : nodeLocal.toString(), covered: nodeLocal === null ? null : nodeLocal >= liabilities, operationalLiquidityShannons: nodeLocal === null ? null : (nodeLocal - liabilities).toString() };
+    let backing = null, outbound = null;
+    try {
+      const channels = await this.fiber.listChannels();
+      const state = c => c.state?.state_name ?? c.state;
+      backing = channels.filter(c => state(c) !== 'Closed').reduce((sum, c) => sum + BigInt(c.local_balance), 0n);
+      outbound = channels.filter(c => state(c) === 'ChannelReady').reduce((sum, c) => sum + BigInt(c.local_balance), 0n);
+    } catch { /* node unreachable */ }
+    const text = v => (v === null ? null : v.toString());
+    return { liabilitiesShannons: liabilities.toString(), userAvailableShannons: userAvailable.toString(), withdrawingShannons: withdrawing.toString(), campaignEscrowShannons: escrow.toString(),
+      ledgerBalanced: balanced, negativeAccounts, totalBackingShannons: text(backing), outboundAvailableShannons: text(outbound), covered: backing === null ? null : backing >= liabilities,
+      operationalLiquidityShannons: backing === null ? null : (backing - liabilities).toString() };
   }
 
   parseAmount(value, name) {

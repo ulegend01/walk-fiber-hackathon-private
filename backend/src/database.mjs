@@ -31,7 +31,7 @@ export function openDatabase(path) {
     CREATE TABLE IF NOT EXISTS sponsor_grants (
       user_id TEXT PRIMARY KEY,
       network TEXT NOT NULL CHECK (network = 'testnet'),
-      budget_cap_shannons TEXT NOT NULL CHECK (budget_cap_shannons = '100000000'),
+      budget_cap_shannons TEXT NOT NULL CHECK (budget_cap_shannons IN ('100000000','200000000')),
       allocated_shannons TEXT NOT NULL DEFAULT '0',
       granted_at TEXT NOT NULL,
       FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE RESTRICT
@@ -219,6 +219,14 @@ export function openDatabase(path) {
       created_at TEXT NOT NULL,
       expires_at TEXT NOT NULL,
       credited_at TEXT,
+      origin_claim_id TEXT UNIQUE,
+      FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE RESTRICT
+    );
+    CREATE TABLE IF NOT EXISTS wallet_access (
+      user_id TEXT PRIMARY KEY,
+      granted_by TEXT NOT NULL,
+      note TEXT,
+      created_at TEXT NOT NULL,
       FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE RESTRICT
     );
     CREATE TABLE IF NOT EXISTS wallet_withdrawals (
@@ -230,6 +238,7 @@ export function openDatabase(path) {
       status TEXT NOT NULL CHECK (status IN ('requested','sending','uncertain','paid','failed')),
       send_attempted INTEGER NOT NULL DEFAULT 0,
       fiber_payment_hash TEXT,
+      fee_shannons INTEGER NOT NULL DEFAULT 0,
       failure_reason TEXT,
       created_at TEXT NOT NULL,
       settled_at TEXT,
@@ -423,6 +432,21 @@ export function openDatabase(path) {
   const sponsorGrantColumns = database.prepare('PRAGMA table_info(sponsor_grants)').all().map(column => column.name);
   if (!sponsorGrantColumns.includes('allocated_shannons')) {
     database.exec("ALTER TABLE sponsor_grants ADD COLUMN allocated_shannons TEXT NOT NULL DEFAULT '0'");
+  }
+  // The cap was fixed at 1 CKB; the audited Reward Sprint raise needs 2 CKB to be representable. Rebuild once, keeping every row.
+  const grantSql = database.prepare("SELECT sql FROM sqlite_master WHERE name='sponsor_grants'").get()?.sql ?? '';
+  if (grantSql.includes("budget_cap_shannons = '100000000'")) {
+    database.exec('BEGIN');
+    try {
+      database.exec(`CREATE TABLE sponsor_grants_new (
+        user_id TEXT PRIMARY KEY, network TEXT NOT NULL CHECK (network = 'testnet'),
+        budget_cap_shannons TEXT NOT NULL CHECK (budget_cap_shannons IN ('100000000','200000000')),
+        allocated_shannons TEXT NOT NULL DEFAULT '0', granted_at TEXT NOT NULL,
+        FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE RESTRICT);
+        INSERT INTO sponsor_grants_new (user_id,network,budget_cap_shannons,allocated_shannons,granted_at) SELECT user_id,network,budget_cap_shannons,allocated_shannons,granted_at FROM sponsor_grants;
+        DROP TABLE sponsor_grants; ALTER TABLE sponsor_grants_new RENAME TO sponsor_grants;`);
+      database.exec('COMMIT');
+    } catch (error) { database.exec('ROLLBACK'); throw error; }
   }
   const rewardClaimColumns = database.prepare('PRAGMA table_info(reward_claims)').all().map(column => column.name);
   if (!rewardClaimColumns.includes('send_attempted')) {

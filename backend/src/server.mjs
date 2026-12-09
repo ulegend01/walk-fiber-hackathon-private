@@ -50,6 +50,9 @@ server.listen(port, host, () => {
     }, 15_000);
     payoutTimer.unref();
     service.processQueuedClaims().catch(error => logPayoutWorkerFailure('startup', error));
+    const walletTimer = setInterval(() => { service.wallet.processWithdrawals().catch(error => logPayoutWorkerFailure('wallet', error)); }, 15_000);
+    walletTimer.unref?.();
+    service.wallet.processWithdrawals().catch(error => logPayoutWorkerFailure('wallet-startup', error));
   }
 });
 

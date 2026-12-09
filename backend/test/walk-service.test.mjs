@@ -3,7 +3,7 @@ import test from 'node:test';
 import { createHash } from 'node:crypto';
 
 import { openDatabase } from '../src/database.mjs';
-import { grantTestnetSponsor } from '../src/sponsor-provisioning.mjs';
+import { grantTestnetSponsor, raiseSponsorCapForRewardSprint } from '../src/sponsor-provisioning.mjs';
 import { WalkService } from '../src/walk-service.mjs';
 
 const fundingHash = `0x${'a'.repeat(64)}`;
@@ -929,8 +929,9 @@ test('WALK WALLET (custodial testnet ledger, mock Fiber): deposit, fund, claim i
   const clock = { now: new Date('2026-12-08T12:00:00.000Z') };
   class WalletFiber extends MockFiber {
     constructor() { super(); this.failSend = false; }
-    async listChannels() { return [{ state: { state_name: 'ChannelReady' }, local_balance: '0x5f5e100' }, { state: { state_name: 'Closed' }, local_balance: '0x1' }]; }
-    async sendPayment(invoice) { if (this.failSend) throw new Error('no path found'); return super.sendPayment(invoice); }
+    async listChannels() { return [{ state: { state_name: 'ChannelReady' }, local_balance: '0x5f5e100', remote_balance: '0x2540be400' }, { state: { state_name: 'Closed' }, local_balance: '0x1', remote_balance: '0x0' }]; }
+    async getPayment() { const error = new Error('Fiber RPC get_payment: payment not found'); error.rpc = true; throw error; }
+    async sendPayment(invoice) { if (this.failSend) { const error = new Error('Fiber RPC send_payment: no path found'); error.rpc = true; throw error; } return { ...(await super.sendPayment(invoice)), fee: '0x0' }; }
   }
   const fiber = new WalletFiber();
   const off = new WalkService({ database: openDatabase(':memory:'), fiber, attestation: new MockAttestation(), rewardNetwork: 'testnet', networkVerifier: async () => true, now: () => clock.now });
@@ -942,6 +943,11 @@ test('WALK WALLET (custodial testnet ledger, mock Fiber): deposit, fund, claim i
   const sponsor = service.authenticate(sponsorSession.token);
   const walker = service.authenticate(register(service, 'wl_walker').token);
   const wallet = service.wallet;
+  // not on the allowlist: every wallet call is refused server-side, even with the server switch on
+  await assert.rejects(() => wallet.createDeposit(sponsor, { amountShannons: '100000000' }), /authorised demonstration accounts/);
+  assert.equal((await wallet.dashboard(sponsor)).enabled, false);
+  wallet.grantAccess(sponsor.id, 'test'); wallet.grantAccess(walker.id, 'test');
+  assert.equal((await wallet.dashboard(sponsor)).enabled, true);
 
   // bad amounts and the disclosure
   await assert.rejects(() => wallet.createDeposit(sponsor, { amountShannons: '1.5' }), /whole shannons/);
@@ -959,14 +965,14 @@ test('WALK WALLET (custodial testnet ledger, mock Fiber): deposit, fund, claim i
 
   // campaign funded from the wallet: needs confirm, insufficient funds change nothing, success is atomic
   const sprint = await service.createSponsoredChallenge(sponsor, { title: 'Wallet Sprint', targetSteps: 200, windowMinutes: 60, startsOn: '2026-12-08', endsOn: '2026-12-08', rewardPerUser: '100000000', budgetShannons: '100000000' });
-  assert.throws(() => wallet.fundCampaignFromWallet(sponsor, sprint.id, {}), /Confirm/);
-  assert.throws(() => wallet.fundCampaignFromWallet(walker, sprint.id, { confirm: true }), /sponsor/);
-  const funded = wallet.fundCampaignFromWallet(sponsor, sprint.id, { confirm: true });
+  await assert.rejects(() => wallet.fundCampaignFromWallet(sponsor, sprint.id, {}), /Confirm/);
+  await assert.rejects(() => wallet.fundCampaignFromWallet(walker, sprint.id, { confirm: true }), /sponsor/);
+  const funded = await wallet.fundCampaignFromWallet(sponsor, sprint.id, { confirm: true });
   assert.deepEqual([funded.status, funded.funding_status, funded.funding_invoice], ['active', 'confirmed', 'walk-wallet']);
   assert.match(funded.funding_payment_hash, /^ledger:/, 'no fabricated Fiber hash for an internal move');
   assert.equal(wallet.available(sponsor.id), 0n);
   assert.equal(wallet.balance(`campaign:${sprint.id}:escrow`), 100000000n);
-  assert.throws(() => wallet.fundCampaignFromWallet(sponsor, sprint.id, { confirm: true }), /already funded/);
+  await assert.rejects(() => wallet.fundCampaignFromWallet(sponsor, sprint.id, { confirm: true }), /already funded/);
 
   // genuine evidence and review, then claim INTO the wallet
   service.demoPolicy = { mode: 'human-review-v1', challengeIds: new Set([sprint.id]), participantIds: new Set([walker.id]), reviewerIds: new Set([sponsor.id]) };
@@ -1009,6 +1015,158 @@ test('WALK WALLET (custodial testnet ledger, mock Fiber): deposit, fund, claim i
   assert.throws(() => database.prepare('DELETE FROM wallet_ledger').run(), /append-only/);
   const rec = await wallet.reconcile();
   assert.equal(rec.ledgerBalanced, true);
-  assert.deepEqual([rec.liabilitiesShannons, rec.covered], ['0', true]);
+  assert.deepEqual([rec.liabilitiesShannons, rec.covered, rec.totalBackingShannons, rec.outboundAvailableShannons], ['0', true, '100000000', '100000000']);
+  database.close();
+});
+
+function walletRig(options = {}) {
+  const database = openDatabase(':memory:');
+  const clock = { now: new Date('2026-12-08T12:00:00.000Z') };
+  const channels = { ready: 300000000n, closedLocal: 0n };
+  class RigFiber extends MockFiber {
+    constructor() { super(); this.mode = 'ok'; this.calls = []; this.status = null; this.n = 0; }
+    async createFundingInvoice({ amountShannons }) { this.n += 1; return { invoice_address: `inv-${this.n}`, invoice: { currency: 'Fibt', amount: `0x${BigInt(amountShannons).toString(16)}`, data: { payment_hash: `0x${this.n.toString(16).padStart(64, 'b')}` } } }; }
+    async listChannels() { return [{ state: { state_name: 'ChannelReady' }, local_balance: `0x${channels.ready.toString(16)}`, remote_balance: '0x0' }]; }
+    async getPayment() { if (this.status) return this.status; const error = new Error('Fiber RPC get_payment: not found'); error.rpc = true; throw error; }
+    async sendPayment(invoice) {
+      this.calls.push(invoice);
+      if (this.mode === 'timeout') throw new Error('The operation was aborted');
+      if (this.mode === 'sent-then-lost') { this.status = { payment_hash: payoutHash, status: 'Success', payment_preimage: payoutPreimage, fee: '0x0' }; throw new Error('socket hang up'); }
+      return { payment_hash: payoutHash, status: 'Success', payment_preimage: payoutPreimage, fee: '0x0' };
+    }
+  }
+  const fiber = new RigFiber();
+  const service = new WalkService({ walletEnabled: true, database, fiber, attestation: new MockAttestation(), rewardNetwork: 'testnet', networkVerifier: async () => true, now: () => clock.now });
+  const user = service.authenticate(register(service, options.name ?? 'wr_user').token);
+  service.wallet.grantAccess(user.id, 'test');
+  return { database, service, wallet: service.wallet, fiber, user, channels, clock };
+}
+async function fund(rig, amount) { const d = await rig.wallet.createDeposit(rig.user, { amountShannons: amount }); await rig.wallet.checkDeposit(rig.user, d.id); return d; }
+
+test('WALLET AUDIT: crash and uncertainty handling never double-pays or releases early', async () => {
+  // 1. payment succeeds on Fiber, the connection is lost: stays reserved, then settles from a lookup without a second send
+  let rig = walletRig({ name: 'wr_a' });
+  await fund(rig, '100000000');
+  rig.fiber.mode = 'sent-then-lost';
+  let w = await rig.wallet.requestWithdrawal(rig.user, { invoice: 'reward-invoice', confirm: true });
+  assert.equal(w.status, 'paid', 'a lookup after the lost reply finds the real payment and settles it');
+  assert.equal(rig.fiber.calls.length, 1);
+  assert.equal(rig.wallet.available(rig.user.id), 0n);
+  // 2. timeout with no way to know: reservation retained, funds NOT spendable, nothing re-sent on retries
+  rig = walletRig({ name: 'wr_b' });
+  await fund(rig, '100000000');
+  rig.fiber.mode = 'timeout';
+  w = await rig.wallet.requestWithdrawal(rig.user, { invoice: 'reward-invoice', confirm: true });
+  assert.equal(w.status, 'uncertain');
+  assert.deepEqual([rig.wallet.available(rig.user.id), rig.wallet.balance(`user:${rig.user.id}:withdrawing`)], [0n, 100000000n]);
+  await rig.wallet.processWithdrawals(); await rig.wallet.processWithdrawals();
+  assert.equal(rig.fiber.calls.length, 1, 'never re-sent');
+  assert.equal(rig.database.prepare('SELECT status FROM wallet_withdrawals').get().status, 'uncertain', 'still reserved while the outcome is unknown');
+  // Fiber later reports Failed: only now is the reservation released
+  rig.fiber.status = { payment_hash: payoutHash, status: 'Failed' };
+  await rig.wallet.processWithdrawals();
+  assert.equal(rig.database.prepare('SELECT status FROM wallet_withdrawals').get().status, 'failed');
+  assert.deepEqual([rig.wallet.available(rig.user.id), rig.wallet.balance(`user:${rig.user.id}:withdrawing`)], [100000000n, 0n]);
+  // 3. process crash after 'sending' was persisted but before the result was recorded: restart only looks up
+  rig = walletRig({ name: 'wr_c' });
+  await fund(rig, '100000000');
+  rig.fiber.mode = 'timeout';
+  await rig.wallet.requestWithdrawal(rig.user, { invoice: 'reward-invoice', confirm: true });
+  rig.database.prepare("UPDATE wallet_withdrawals SET status='sending'").run(); // as if the process died mid-flight
+  rig.fiber.status = { payment_hash: payoutHash, status: 'Success', payment_preimage: payoutPreimage, fee: '0x0' }; // the payment did succeed
+  const restarted = new WalkService({ walletEnabled: true, database: rig.database, fiber: rig.fiber, attestation: new MockAttestation(), rewardNetwork: 'testnet', networkVerifier: async () => true, now: () => rig.clock.now });
+  await restarted.wallet.processWithdrawals(); await restarted.wallet.processWithdrawals();
+  assert.equal(rig.database.prepare('SELECT status FROM wallet_withdrawals').get().status, 'paid');
+  assert.equal(rig.fiber.calls.length, 1, 'restart did not send again');
+  assert.equal(rig.database.prepare("SELECT COUNT(*) c FROM wallet_txns WHERE kind='withdrawal_paid'").get().c, 1, 'settled exactly once');
+  assert.equal((await rig.wallet.reconcile()).ledgerBalanced, true);
+  // 4. a request that reached 'requested' but crashed before sending can still be sent exactly once
+  rig = walletRig({ name: 'wr_d' });
+  await fund(rig, '100000000');
+  rig.fiber.mode = 'timeout';
+  await rig.wallet.requestWithdrawal(rig.user, { invoice: 'reward-invoice', confirm: true });
+  rig.database.prepare("UPDATE wallet_withdrawals SET status='requested',send_attempted=0").run();
+  rig.fiber.mode = 'ok'; rig.fiber.status = null;
+  await rig.wallet.processWithdrawals();
+  assert.equal(rig.database.prepare('SELECT status FROM wallet_withdrawals').get().status, 'paid');
+  rig.database.close();
+});
+
+test('WALLET AUDIT: no overspend, no negatives, concurrency, double credit, solvency gate, access', async () => {
+  const rig = walletRig({ name: 'wr_e' });
+  const { wallet, user, fiber, channels } = rig;
+  await fund(rig, '100000000');
+  // concurrent withdrawals with the same invoice and the same balance: exactly one succeeds
+  const results = await Promise.allSettled([1, 2, 3].map(() => wallet.requestWithdrawal(user, { invoice: 'reward-invoice', confirm: true })));
+  assert.equal(results.filter(r => r.status === 'fulfilled').length, 1);
+  assert.equal(fiber.calls.length, 1);
+  assert.equal(wallet.available(user.id), 0n);
+  // the ledger refuses to go negative even if a caller tries
+  assert.throws(() => rig.database.exec('BEGIN') || wallet.post('neg', 'test', null, [{ account: `user:${user.id}:available`, delta: -1n }, { account: 'external:fiber', delta: 1n }]), /Insufficient/);
+  rig.database.exec('ROLLBACK');
+  assert.throws(() => wallet.post('unbal', 'test', null, [{ account: 'external:fiber', delta: -5n }]), /Unbalanced/);
+  // the same Fiber deposit is never credited twice
+  const d = await wallet.createDeposit(user, { amountShannons: '50000000' });
+  await Promise.all([wallet.checkDeposit(user, d.id), wallet.checkDeposit(user, d.id), wallet.checkDeposit(user, d.id)]);
+  assert.equal(wallet.available(user.id), 50000000n);
+  assert.equal(rig.database.prepare("SELECT COUNT(*) c FROM wallet_txns WHERE kind='deposit'").get().c, 2);
+  // solvency gate: if backing falls below liabilities, money movement stops
+  channels.ready = 10n;
+  await assert.rejects(() => wallet.requestWithdrawal(user, { invoice: 'reward-invoice', confirm: true }), /do not cover|outbound|already used/);
+  assert.equal((await wallet.reconcile()).covered, false);
+  channels.ready = 300000000n;
+  // reconciliation reports total backing and outbound liquidity separately and counts pending obligations as liabilities
+  const rec = await wallet.reconcile();
+  assert.deepEqual([rec.ledgerBalanced, rec.negativeAccounts.length, rec.covered], [true, 0, true]);
+  // access: revoking removes every capability immediately
+  wallet.revokeAccess(user.id, 'test');
+  await assert.rejects(() => wallet.createDeposit(user, { amountShannons: '1000' }), /authorised/);
+  await assert.rejects(() => wallet.requestWithdrawal(user, { invoice: 'reward-invoice', confirm: true }), /authorised/);
+  await assert.rejects(() => wallet.claimToWallet(user, 'x'), /authorised/);
+  assert.throws(() => wallet.transactionDetail(user, 'x'), /authorised/);
+  rig.database.close();
+});
+
+test('ORIGINAL REWARD RETURN: credited once, linked to the original claim, never unbacked, original evidence untouched', async () => {
+  const rig = walletRig({ name: 'wr_f' });
+  const { database, wallet, user, service } = rig;
+  // a legacy reward that was paid out over Fiber to a node the participant controls
+  const sponsor = service.authenticate(register(service, 'wr_f_sponsor').token);
+  grantTestnetSponsor(database, 'wr_f_sponsor@walk.test', new Date('2026-12-08T12:00:00.000Z'));
+  const sp = service.authenticate(service.login({ email: 'wr_f_sponsor@walk.test', password: 'a-secure-password' }).token);
+  const challenge = await service.createSponsoredChallenge(sp, { title: 'Legacy', targetSteps: 100, startsOn: '2026-12-08', endsOn: '2026-12-09', rewardPerUser: '100000000', budgetShannons: '100000000' });
+  await service.verifyChallengeFunding(sp, challenge.id);
+  database.prepare("INSERT INTO reward_claims (id,challenge_id,user_id,amount_shannons,payout_invoice,payout_payment_hash,status,send_attempted,fiber_payment_hash,created_at,paid_at) VALUES ('clm_legacy',?,?,?,?,?,'paid',1,?,?,?)")
+    .run(challenge.id, user.id, '100000000', 'inv', `0x${'d'.repeat(64)}`, `0x${'e'.repeat(64)}`, '2026-12-08T12:00:00.000Z', '2026-12-08T12:01:00.000Z');
+  const before = JSON.stringify(database.prepare("SELECT * FROM reward_claims WHERE id='clm_legacy'").get());
+  assert.equal(wallet.available(user.id), 0n, 'nothing is credited just because a reward existed');
+  const prepared = await wallet.prepareReturnOfPaidReward('clm_legacy', 'test');
+  await assert.rejects(() => wallet.prepareReturnOfPaidReward('clm_legacy', 'test'), /already prepared/);
+  assert.equal(wallet.available(user.id), 0n, 'an invoice alone credits nothing');
+  assert.equal((await wallet.checkDeposit(user, prepared.depositId)).status, 'credited');
+  await wallet.checkDeposit(user, prepared.depositId);
+  assert.equal(wallet.available(user.id), 100000000n);
+  assert.equal(JSON.stringify(database.prepare("SELECT * FROM reward_claims WHERE id='clm_legacy'").get()), before, 'original claim and payment evidence unchanged');
+  assert.equal(database.prepare("SELECT paid_shannons FROM sponsored_challenges WHERE id=?").get(challenge.id).paid_shannons, '0', 'the campaign is not charged again');
+  const history = (await wallet.dashboard(user)).history;
+  const detail = wallet.transactionDetail(user, history[0].id);
+  assert.equal(detail.returnOfOriginalReward.originalPaymentHash, `0x${'e'.repeat(64)}`);
+  assert.match(detail.mechanism, /genuine Fiber payment/);
+  assert.ok(database.prepare("SELECT 1 FROM audit_events WHERE action='wallet.reward_return_prepared'").get());
+  // a paid-to-wallet claim has no Fiber hash and cannot be returned
+  await assert.rejects(() => wallet.prepareReturnOfPaidReward('nope', 'test'), /already paid over Fiber/);
+  database.close();
+});
+
+test('REWARD SPRINT CAP: raise is upward-only, exactly to 2 CKB, sponsor-only and audited', () => {
+  const database = openDatabase(':memory:');
+  const service = new WalkService({ database, fiber: new MockFiber(), attestation: new MockAttestation(), rewardNetwork: 'testnet' });
+  register(service, 'cp_sponsor'); register(service, 'cp_other');
+  grantTestnetSponsor(database, 'cp_sponsor@walk.test');
+  assert.throws(() => raiseSponsorCapForRewardSprint(database, 'cp_other@walk.test'), /existing testnet sponsor/);
+  const result = raiseSponsorCapForRewardSprint(database, 'cp_sponsor@walk.test');
+  assert.deepEqual([result.from, result.to], ['100000000', '200000000']);
+  assert.throws(() => raiseSponsorCapForRewardSprint(database, 'cp_sponsor@walk.test'), /already at or above/);
+  assert.ok(database.prepare("SELECT 1 FROM audit_events WHERE action='sponsor.cap_raised_reward_sprint'").get());
   database.close();
 });

@@ -1295,11 +1295,36 @@ export class WalkService {
     };
   }
 
+  /** What a sponsor needs to fund a campaign from an external wallet, or the receipt once it is funded. Settlement is read from Fiber, never assumed. */
+  async campaignFunding(user, challengeId) {
+    const challenge = this.getChallenge(challengeId);
+    if (challenge.sponsor_id !== user.id) throw forbidden('Challenge sponsor access is required.');
+    const base = { challengeId, title: challenge.title, amountShannons: challenge.budget_shannons, network: 'CKB testnet (Fiber, currency Fibt)' };
+    if (challenge.funding_status === 'confirmed') {
+      const viaWallet = challenge.funding_invoice === 'walk-wallet';
+      return { ...base, status: 'funded', receipt: viaWallet
+        ? { mechanism: 'Paid from your Walk Wallet balance. This is an internal ledger entry, not a Fiber payment.', fiberPaymentHash: null }
+        : { mechanism: 'Paid by a genuine Fiber payment from an external wallet.', fiberPaymentHash: challenge.funding_payment_hash } };
+    }
+    const expiresAt = new Date(new Date(challenge.created_at).getTime() + 86_400_000).toISOString();
+    let status = 'awaiting-payment';
+    if (expiresAt <= this.iso()) status = 'expired';
+    else if (this.rewardNetwork === 'testnet') {
+      try { const confirmed = await this.verifyChallengeFunding(user, challengeId); if (confirmed.funding_status === 'confirmed') return this.campaignFunding(user, challengeId); } catch { /* keep waiting; nothing is assumed */ }
+    }
+    let inbound = null;
+    try { inbound = (await this.fiber.listChannels()).filter(c => (c.state?.state_name ?? c.state) === 'ChannelReady').reduce((sum, c) => sum + BigInt(c.remote_balance), 0n); } catch { /* unknown */ }
+    return { ...base, status, invoice: status === 'awaiting-payment' ? challenge.funding_invoice : undefined, expiresAt,
+      receivingLiquidity: inbound === null ? 'unknown' : inbound >= BigInt(challenge.budget_shannons) ? 'sufficient' : 'insufficient',
+      note: 'A valid invoice does not guarantee the payment can arrive: your wallet needs outbound liquidity and Walk needs inbound capacity. The campaign activates only after Fiber confirms payment.' };
+  }
+
   async verifyChallengeFunding(user, challengeId) {
     if (this.rewardNetwork !== 'testnet') throw forbidden('Testnet reward funding is disabled.');
     await this.assertTestnetNetwork();
     const challenge = this.getChallenge(challengeId);
     if (challenge.sponsor_id !== user.id) throw forbidden('Challenge sponsor access is required.');
+    if (challenge.funding_status === 'confirmed') return challenge;
     const invoice = await this.fiber.getInvoice(challenge.funding_payment_hash);
     if (invoice.status !== 'Paid') return { ...challenge, funding_status: 'pending' };
     this.db.prepare(`UPDATE sponsored_challenges SET funding_status='confirmed',status='active' WHERE id=? AND funding_status='pending'`).run(challengeId);

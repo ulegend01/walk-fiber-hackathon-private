@@ -23,7 +23,7 @@ export class FiberClient {
       });
       if (!response.ok) throw new Error(`Fiber RPC HTTP ${response.status}`);
       const payload = await response.json();
-      if (payload.error) throw new Error(`Fiber RPC ${method}: ${payload.error.message ?? 'unknown error'}`);
+      if (payload.error) { const error = new Error(`Fiber RPC ${method}: ${payload.error.message ?? 'unknown error'}`); error.rpc = true; throw error; }
       return payload.result;
     } finally {
       clearTimeout(timeout);
