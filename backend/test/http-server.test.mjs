@@ -28,7 +28,8 @@ test('public preview serves the real product onboarding script under a same-orig
   assert.equal(page.status, 200);
   assert.match(await page.text(), /Go further,<br>together/);
   assert.match(page.headers.get('content-security-policy'), /script-src 'self'/);
-  const script = await fetch(`${base}/app.js`);
+  const script = await fetch(`${base}/assets/walk-web.js`);
+  assert.equal((await fetch(`${base}/app.js`)).status, 200);
   assert.equal(script.status, 200);
   assert.match(script.headers.get('content-type'), /javascript/);
   assert.match(await script.text(), /\/v1\/auth\/register/);

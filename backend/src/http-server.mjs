@@ -10,7 +10,7 @@ export function createHttpServer({ service, allowedOrigins = [], publicHtml = ''
       if (requireHttps && request.headers['x-forwarded-proto'] !== 'https' && url.pathname !== '/health') return send(response, 426, { error: 'HTTPS is required.' });
       if (request.method === 'OPTIONS') return send(response, 204, null);
       if (request.method === 'GET' && url.pathname === '/' && publicHtml) return sendHtml(response, publicHtml);
-      if (request.method === 'GET' && url.pathname === '/app.js' && publicScript) return sendScript(response, publicScript);
+      if (request.method === 'GET' && ['/app.js', '/assets/walk-web.js'].includes(url.pathname) && publicScript) return sendScript(response, publicScript);
       if (['GET', 'HEAD'].includes(request.method) && url.pathname === '/download/android') {
         if (!androidApkPath || !existsSync(androidApkPath)) return send(response, 404, { error: 'The Android package is not currently available.' });
         const stats = statSync(androidApkPath);
