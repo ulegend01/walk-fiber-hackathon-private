@@ -9,6 +9,7 @@ import { getSharing } from '../../src/data/social';
 import { formatSteps } from '../../src/components/charts';
 import { ChallengeArt } from '../../src/components/challengeArt';
 import { KeyboardAwareScrollView } from '../../src/components/keyboard';
+import { StepSourceNotice } from '../../src/components/StepSourceNotice';
 import { ActionButton, Avatar, StatePanel, StatusPill } from '../../src/components/ui';
 import { colors } from '../../src/theme';
 
@@ -49,6 +50,7 @@ export default function CommunityChallenge() {
   const fraction = challenge ? Math.min(challenge.progress / challenge.target, 1) : 0;
   return <SafeAreaView style={styles.safe} edges={['top', 'bottom']}>
     <KeyboardAwareScrollView contentContainerStyle={styles.content}>
+      <StepSourceNotice />
       <Pressable accessibilityRole="button" accessibilityLabel="Back" onPress={() => router.back()} style={styles.back}><ArrowLeft color={colors.forest} size={22} /></Pressable>
       {error && !challenge ? <StatePanel title="Challenge unavailable" body={error} /> : null}
       {!challenge && !error ? <StatePanel title="Loading challenge" body="Fetching the latest progress…" /> : null}

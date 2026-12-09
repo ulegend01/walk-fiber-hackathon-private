@@ -5,6 +5,7 @@ import { useCallback, useState } from 'react';
 import { Pressable, RefreshControl, StyleSheet, Text, TextInput, View } from 'react-native';
 import { KeyboardAwareScrollView as ScrollView } from '../../src/components/keyboard';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { StepSourceNotice } from '../../src/components/StepSourceNotice';
 
 import { apiRequest, getSharedUser, type SharedUser } from '../../src/api/client';
 import { ChallengeArt } from '../../src/components/challengeArt';
@@ -63,6 +64,7 @@ export default function ChallengesRoute() {
         {(['active', 'upcoming', 'completed'] as const).map(value => <Pressable key={value} accessibilityRole="tab" accessibilityState={{ selected: filter === value }} onPress={() => setFilter(value)} style={[styles.filter, filter === value && styles.filterActive]}><Text style={[styles.filterText, filter === value && styles.filterTextActive]}>{value[0].toUpperCase() + value.slice(1)}</Text></Pressable>)}
       </View>
 
+      <StepSourceNotice />
       {filter === 'active' && pendingFunding.length ? <><SectionTitle>Needs funding</SectionTitle>{pendingFunding.map(challenge => <Link key={challenge.id} href={{ pathname: '/challenges/[id]', params: { id: challenge.id } }} asChild><Pressable accessibilityRole="button" style={styles.challengeCard}><StatusPill label="WAITING FOR PAYMENT" tone="warning"/><Text style={styles.title}>{challenge.title}</Text><Text style={styles.body}>The full pool hasn’t been received. Open this challenge to check payment status.</Text></Pressable></Link>)}</> : null}
 
       {filter === 'active' ? <>

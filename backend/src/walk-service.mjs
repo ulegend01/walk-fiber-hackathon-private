@@ -3,6 +3,7 @@ import { canonicalJson, hashPassword, id, opaqueToken, sha256, verifyPassword } 
 import { fromHex } from './fiber-client.mjs';
 import { transaction } from './database.mjs';
 import { WalkWallet } from './wallet.mjs';
+import { fixedRewardSlots } from './campaign-rules.mjs';
 
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
 const HANDLE = /^[a-z0-9_]{3,24}$/;
@@ -1374,6 +1375,8 @@ export class WalkService {
       id: challenge.id, title: challenge.title, description: challenge.description,
       target_steps: challenge.target_steps, starts_on: challenge.starts_on, ends_on: challenge.ends_on,
       reward_per_user: challenge.reward_per_user,
+      reward_model: 'fixed-first-come',
+      reward_slots: (() => { const r = fixedRewardSlots({ budget: challenge.budget_shannons, rewardPerUser: challenge.reward_per_user, reserved: challenge.reserved_shannons, paid: challenge.paid_shannons }); return { total: Number(r.totalSlots), remaining: Number(r.remainingSlots) }; })(),
       budget_shannons: challenge.budget_shannons,
       reserved_shannons: challenge.reserved_shannons,
       paid_shannons: challenge.paid_shannons,

@@ -1,7 +1,7 @@
 import { router } from 'expo-router';
 import { ArrowLeft, CheckCircle2 } from 'lucide-react-native';
 import { useEffect, useState } from 'react';
-import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Pressable, StyleSheet, Text, TextInput, View , Linking} from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { apiRequest } from '../src/api/client';
@@ -36,6 +36,7 @@ export default function WalletDeposit() {
     <View style={styles.header}><Pressable accessibilityLabel="Back" hitSlop={10} onPress={() => router.back()}><ArrowLeft color={colors.forest} size={22} /></Pressable><Text style={styles.title}>Deposit</Text><View style={{ width: 22 }} /></View>
     <KeyboardAwareScrollView contentContainerStyle={styles.content}>
       <View style={styles.assetRow}><View><Text style={styles.label}>Asset</Text><Text style={styles.value}>CKB</Text></View><View style={{ alignItems: 'flex-end' }}><Text style={styles.label}>Network</Text><Text style={styles.value}>Fiber testnet</Text></View></View>
+      {done ? null : <HowToPay />}
       {done ? <View style={styles.success}><CheckCircle2 color={colors.moss} size={44} /><Text style={styles.successTitle}>Deposit received</Text><Text style={styles.successBody}>{ckb(deposit?.amountShannons)} was added to your wallet.</Text><ActionButton label="Back to wallet" onPress={() => router.replace('/wallet')} /></View>
       : !deposit ? <>
         <View style={styles.methods}><View style={[styles.method, styles.methodOn]}><Text style={styles.methodTitle}>Fiber invoice</Text><Text style={styles.methodSub}>Instant</Text></View><View style={[styles.method, { opacity: 0.55 }]}><Text style={styles.methodTitle}>On-chain CKB</Text><Pill text="COMING SOON" /></View></View>
@@ -53,6 +54,29 @@ export default function WalletDeposit() {
     </KeyboardAwareScrollView>
   </SafeAreaView>;
 }
+
+function HowToPay() {
+  const [open, setOpen] = useState(false);
+  const link = (label: string, url: string) => <Text accessibilityRole="link" onPress={() => void Linking.openURL(url)} style={helpStyles.link}>{label}</Text>;
+  return <View style={helpStyles.box}>
+    <Pressable accessibilityRole="button" accessibilityState={{ expanded: open }} onPress={() => setOpen(value => !value)}><Text style={helpStyles.title}>{open ? 'Hide: how do I pay this?' : 'How do I pay this request?'}</Text></Pressable>
+    {open ? <View style={{ gap: 8 }}>
+      <Text style={helpStyles.body}><Text style={helpStyles.bold}>This is a Fiber payment request, not a wallet address.</Text> It starts with “fibt”. Sending ordinary CKB from a normal wallet to it does not work, and a normal CKB wallet cannot scan and pay it.</Text>
+      <Text style={helpStyles.body}><Text style={helpStyles.bold}>What pays it:</Text> a Fiber testnet node that has an open payment channel with spendable balance. Fiber payments travel over channels, so the money must already be inside one. Opening a channel on the public testnet needs a few hundred test CKB per the Fiber documentation.</Text>
+      <Text style={helpStyles.body}><Text style={helpStyles.bold}>Ways to get one:</Text> run your own Fiber node (developers), or try the experimental in-browser Fiber node. Test CKB comes from the Nervos testnet faucet, but faucet CKB lands on-chain and still has to be put into a channel. We have not tested these tools with Walk, so treat them as starting points.</Text>
+      <Text style={helpStyles.body}><Text style={helpStyles.bold}>You may not need to deposit.</Text> Rewards you earn are credited to this wallet directly. Deposits are mainly for sponsors who fund campaigns, and this wallet is a limited testnet experiment with no real-world value.</Text>
+      <Text style={helpStyles.body}><Text style={helpStyles.bold}>After you pay:</Text> your balance changes only once Fiber confirms the payment, usually within seconds. An unpaid or expired request never changes your balance.</Text>
+      <View style={{ gap: 6 }}>{link('Fiber documentation', 'https://www.fiber.world/docs/')}{link('Experimental browser node', 'https://www.fiber.world/labs/browser-node')}{link('Nervos testnet faucet', 'https://faucet.nervos.org/')}</View>
+    </View> : <Text style={helpStyles.body}>Fiber payments are not ordinary CKB transfers. Tap to see what you need.</Text>}
+  </View>;
+}
+const helpStyles = StyleSheet.create({
+  box: { backgroundColor: '#EEF2E8', borderRadius: 14, gap: 8, padding: 14 },
+  title: { color: colors.forest, fontSize: 15, fontWeight: '800' },
+  body: { color: colors.ink, fontSize: 13, lineHeight: 19 },
+  bold: { fontWeight: '800' },
+  link: { color: colors.forest, fontSize: 13, fontWeight: '700', textDecorationLine: 'underline' },
+});
 const styles = StyleSheet.create({ safe: { backgroundColor: colors.background, flex: 1 }, header: { alignItems: 'center', flexDirection: 'row', justifyContent: 'space-between', paddingHorizontal: 20, paddingVertical: 10 }, title: { color: colors.ink, fontSize: 18, fontWeight: '800' }, content: { gap: 14, padding: 20, paddingBottom: 60 },
   assetRow: { backgroundColor: '#fff', borderRadius: 16, flexDirection: 'row', justifyContent: 'space-between', padding: 14 }, label: { color: colors.muted, fontSize: 12, fontWeight: '700' }, value: { color: colors.ink, fontSize: 16, fontWeight: '800', marginTop: 2 },
   methods: { flexDirection: 'row', gap: 10 }, method: { backgroundColor: '#fff', borderColor: '#E1E5DB', borderRadius: 14, borderWidth: 1, flex: 1, gap: 4, padding: 12 }, methodOn: { borderColor: colors.forest, borderWidth: 2 }, methodTitle: { color: colors.ink, fontSize: 14, fontWeight: '800' }, methodSub: { color: colors.muted, fontSize: 12 },

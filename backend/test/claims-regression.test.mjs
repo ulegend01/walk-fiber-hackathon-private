@@ -333,3 +333,39 @@ test('HISTORY: a paid withdrawal appears as a sent withdrawal with its Fiber rec
   assert.equal(detail.kind, 'withdrawal_paid');
   assert.equal(detail.fiberPaymentHash, payoutHash);
 });
+
+test('MULTI-PARTICIPANT: ten eligible walkers race for a pool that funds five rewards: exactly five are paid, nothing is over-reserved, the ledger balances', async () => {
+  const database = openDatabase(':memory:'); const fiber = new Fiber();
+  const clock = { now: new Date('2026-12-08T12:00:00.000Z') };
+  const service = new WalkService({ walletEnabled: true, database, fiber, attestation: { async verify() { throw new Error('unavailable'); } }, rewardNetwork: 'testnet', networkVerifier: async () => true, now: () => clock.now });
+  const sponsorSession = register(service, 'mp_sp');
+  grantTestnetSponsor(database, sponsorSession.user.email, new Date('2026-12-08T12:00:00.000Z'));
+  const sponsor = service.authenticate(sponsorSession.token);
+  const walkers = [];
+  for (let i = 0; i < 10; i += 1) { const w = service.authenticate(register(service, `mp_w${i}`).token); service.wallet.grantAccess(w.id, 'test'); walkers.push(w); }
+  const SMALL = '20000000'; // 0.2 CKB each: a 1 CKB pool (the schema's demo cap) funds exactly five
+  const budget = '100000000';
+  const sprint = await service.createSponsoredChallenge(sponsor, { title: 'Pool for five', targetSteps: 200, windowMinutes: 60, startsOn: '2026-12-08', endsOn: '2026-12-08', rewardPerUser: SMALL, budgetShannons: budget });
+  await service.verifyChallengeFunding(sponsor, sprint.id);
+  service.demoPolicy = { mode: 'human-review-v1', challengeIds: new Set([sprint.id]), participantIds: new Set(walkers.map(w => w.id)), reviewerIds: new Set([sponsor.id]) };
+  for (const w of walkers) service.joinChallenge(w, sprint.id);
+  clock.now = new Date('2026-12-08T14:00:00.000Z');
+  for (const [i, w] of walkers.entries()) {
+    const nonce = service.issueTestnetDemoActivityNonce(w, sprint.id).nonce;
+    const evidence = service.submitTestnetDemoActivity(w, sprint.id, { nonce, timezone: 'Africa/Lagos', deviceId: `mp-install-${i}`, records: [rec(`mp-${i}-1`, `2026-12-08T13:${String(2 + i * 4).padStart(2, '0')}:00+01:00`, `2026-12-08T13:${String(4 + i * 4).padStart(2, '0')}:00+01:00`, 230 + i * 13)] });
+    service.reviewTestnetDemoActivity(sponsor, evidence.id, { decision: 'approve', reviewedOnDevice: true, acknowledgedFlags: true });
+  }
+  const results = await Promise.allSettled(walkers.map(w => service.wallet.claimToWallet(w, sprint.id)));
+  const ok = results.filter(r => r.status === 'fulfilled').length;
+  assert.equal(ok, 5, 'exactly the funded number of rewards is paid');
+  const row = database.prepare('SELECT reserved_shannons r, paid_shannons p, budget_shannons b FROM sponsored_challenges WHERE id=?').get(sprint.id);
+  assert.equal(BigInt(row.r) + BigInt(row.p) <= BigInt(row.b), true, 'reserved plus paid never exceeds the budget');
+  assert.equal(database.prepare("SELECT COUNT(*) c FROM reward_claims WHERE status='paid'").get().c, 5);
+  const credited = walkers.reduce((sum, w) => sum + service.wallet.available(w.id), 0n);
+  assert.equal(credited, 5n * BigInt(SMALL));
+  assert.equal(BigInt(database.prepare('SELECT COALESCE(SUM(delta_shannons),0) s FROM wallet_ledger').get().s), 0n);
+  assert.equal(service.wallet.balance(`campaign:${sprint.id}:escrow`), 0n);
+  const losers = results.filter(r => r.status === 'rejected');
+  assert.equal(losers.length, 5);
+  assert.ok(losers.every(r => /funds|reward|pool|claimed|available/i.test(String(r.reason?.message))), 'late claimants get a clear refusal: ' + losers.map(l => l.reason?.message).join(' | '));
+});

@@ -1,6 +1,7 @@
-import { Link } from 'expo-router';
+import { Link, router } from 'expo-router';
+import { WalletCards } from 'lucide-react-native';
 import { useEffect, useState } from 'react';
-import { RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
 import Svg, { Circle } from 'react-native-svg';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
@@ -8,6 +9,7 @@ import { BarChart, formatSteps } from './src/components/charts';
 import { ActionButton, SectionTitle, StatePanel } from './src/components/ui';
 import { getSharedUser } from './src/api/client';
 import { useRefreshOn } from './src/data/refresh';
+import { useWalletStatus } from './src/data/walletAccess';
 import { listLocalChallenges, type LocalChallenge } from './src/data/database';
 import { useAchievements } from './src/data/useAchievements';
 import { useActivity } from './src/data/useActivity';
@@ -27,6 +29,7 @@ export default function Home() {
   const { items } = useAchievements(activity);
   const [challenges, setChallenges] = useState<LocalChallenge[]>([]);
   const { profile, totals, today, goal, access, syncing, error, refresh } = activity;
+  const wallet = useWalletStatus();
   const [accountName, setAccountName] = useState<string | null>(null);
   useRefreshOn(async () => { const u = await getSharedUser(); setAccountName(u?.displayName ?? null); }, { topics: ['account'] });
   useEffect(() => { void listLocalChallenges().then(setChallenges); }, [totals.length]);
@@ -47,8 +50,10 @@ export default function Home() {
 
   return <SafeAreaView edges={['top']} style={styles.screen}>
     <ScrollView contentContainerStyle={styles.content} refreshControl={<RefreshControl refreshing={syncing} onRefresh={() => void refresh()} tintColor={colors.forest} colors={[colors.forest]} />}>
+      <View style={styles.headerRow}><View style={{ flex: 1 }}>
       <Text style={styles.hello}>{(accountName ?? profile?.displayName) ? `Hi, ${(accountName ?? profile?.displayName ?? '').split(' ')[0]}` : 'Walk'}</Text>
       <Text style={styles.date}>{new Date().toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long' })}</Text>
+      </View>{wallet.enabled ? <Pressable accessibilityRole="button" accessibilityLabel="Open Walk Wallet" hitSlop={8} onPress={() => router.push('/wallet')} style={styles.walletButton}><WalletCards color={colors.forest} size={22} />{wallet.attention ? <View style={styles.walletDot} /> : null}</Pressable> : null}</View>
 
       {noAccess ? <View style={{ marginTop: 16 }}><StatePanel title={access === 'unavailable' ? 'Health Connect is not available' : 'Allow step access'} body="Walk reads your steps from Health Connect and keeps them on this phone." action={<ActionButton label="Allow step access" onPress={() => refresh(true)} />} /></View> : null}
       {error ? <Text accessibilityRole="alert" style={styles.error}>{error}</Text> : null}
@@ -98,6 +103,9 @@ function Tile({ label, value, sub }: { label: string; value: string; sub: string
 
 const styles = StyleSheet.create({
   screen: { backgroundColor: colors.background, flex: 1 }, content: { paddingBottom: 36, paddingHorizontal: 20, paddingTop: 12 },
+  headerRow: { flexDirection: 'row', alignItems: 'center' },
+  walletButton: { width: 44, height: 44, borderRadius: 22, backgroundColor: '#E4EBDD', alignItems: 'center', justifyContent: 'center' },
+  walletDot: { position: 'absolute', top: 9, right: 9, width: 10, height: 10, borderRadius: 5, backgroundColor: '#C9E255', borderWidth: 2, borderColor: '#E4EBDD' },
   hello: { color: colors.ink, fontSize: 28, fontWeight: '900', letterSpacing: -1 }, date: { color: colors.muted, fontSize: 13, fontWeight: '700', marginTop: 2 },
   error: { color: colors.danger, fontSize: 12, marginTop: 8 },
   hero: { alignItems: 'center', backgroundColor: colors.forest, borderRadius: 24, marginTop: 16, paddingBottom: 20, paddingTop: 22 },
