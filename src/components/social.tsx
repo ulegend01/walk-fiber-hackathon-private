@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Pressable, StyleSheet, Switch, Text, View } from 'react-native';
 
 import { apiRequest } from '../api/client';
@@ -41,12 +41,14 @@ export function SocialLeaderboard({ communityId, today }: { communityId: string;
   const [range, setRange] = useState<(typeof RANGES)[number]['key']>('week');
   const [data, setData] = useState<{ entries: Entry[]; notSharing: number } | null>(null);
   const [error, setError] = useState('');
-  const load = useCallback(async () => {
+  useEffect(() => {
+    let live = true;
     const days = RANGES.find(item => item.key === range)!.days;
-    try { setData(await apiRequest(`/v1/communities/${communityId}/social-leaderboard?from=${addDays(today, -(days - 1))}&to=${today}`)); setError(''); }
-    catch { setError('Could not load the leaderboard.'); }
+    apiRequest<{ entries: Entry[]; notSharing: number }>(`/v1/communities/${communityId}/social-leaderboard?from=${addDays(today, -(days - 1))}&to=${today}`)
+      .then(result => { if (live) { setData(result); setError(''); } })
+      .catch(() => { if (live) setError('Could not load the leaderboard.'); });
+    return () => { live = false; };
   }, [communityId, today, range]);
-  useEffect(() => { void load(); }, [load]);
   return <View>
     <View accessibilityRole="tablist" style={styles.segment}>{RANGES.map(item => <Pressable key={item.key} accessibilityRole="tab" accessibilityState={{ selected: range === item.key }} onPress={() => setRange(item.key)} style={[styles.segItem, range === item.key && styles.segActive]}><Text style={[styles.segText, range === item.key && styles.segTextActive]}>{item.label}</Text></Pressable>)}</View>
     {error ? <Text accessibilityRole="alert" style={styles.error}>{error}</Text> : null}
