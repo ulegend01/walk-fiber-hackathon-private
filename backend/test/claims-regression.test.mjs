@@ -319,3 +319,17 @@ test('RECOVERY: Fiber settles an external reward payout but recording it fails: 
   assert.equal(escrow(rig), 0n);
   assert.equal(ledgerSum(rig), 0n);
 });
+
+test('HISTORY: a paid withdrawal appears as a sent withdrawal with its Fiber receipt, never as a bare reservation', async () => {
+  const rig = await claimableSprint('c14');
+  await rig.wallet.claimToWallet(rig.walker, rig.sprint.id);
+  const done = await rig.wallet.requestWithdrawal(rig.walker, { invoice: 'reward-invoice', confirm: true });
+  assert.equal(done.status, 'paid');
+  const dash = await rig.wallet.dashboard(rig.walker);
+  const row = dash.history.find(h => h.kind.startsWith('withdrawal'));
+  assert.equal(row.kind, 'withdrawal_paid');
+  assert.equal(row.status, 'completed');
+  const detail = rig.wallet.transactionDetail(rig.walker, row.id);
+  assert.equal(detail.kind, 'withdrawal_paid');
+  assert.equal(detail.fiberPaymentHash, payoutHash);
+});

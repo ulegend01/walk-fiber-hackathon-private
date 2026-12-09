@@ -8,7 +8,7 @@ export type Tx = { id: string; kind: string; title?: string | null; status: stri
 
 export const KIND_LABEL: Record<string, string> = {
   deposit: 'Deposit', recovered_reward: 'Recovered reward', reward_credit: 'Reward received', campaign_fund: 'Campaign funded', campaign_fund_external: 'Campaign funded', campaign_refund: 'Funds returned',
-  withdrawal_reserve: 'Withdrawal reserved', withdrawal_release: 'Withdrawal returned', withdrawal_paid: 'Withdrawal', reward_paid_external: 'Reward paid out',
+  withdrawal_reserve: 'Withdrawal reserved', withdrawal_release: 'Withdrawal returned', withdrawal_paid: 'Withdrawal sent', reward_paid_external: 'Reward paid out',
 };
 export const FILTERS = [
   { id: 'all', label: 'All', kinds: null },
