@@ -1,6 +1,6 @@
 import { aggregateGroupByDuration, aggregateRecord, getGrantedPermissions, initialize, requestPermission } from 'react-native-health-connect';
 
-import { getVerifiedActivity, upsertVerifiedActivity } from '../data/database';
+import { upsertVerifiedActivity } from '../data/database';
 import { addDays, dateKey } from '../domain';
 
 export type StepAccess = 'granted' | 'denied' | 'unavailable';
@@ -42,8 +42,7 @@ async function inChunks<T>(items: readonly string[], size: number, work: (item: 
 export type SyncResult = { access: StepAccess; daysRead: number; error?: string };
 
 /**
- * Incremental sync. The first run reads the last 30 days (the window Health Connect allows by default).
- * Later runs re-read the last three days to pick up late or changed data and fill any gaps in the last 30.
+ * Sync. Re-reads the last 30 days (the window Health Connect allows by default) so late, changed and deleted data is reflected.
  * Days inside this window are stored even when 0, because the phone was able to report them.
  */
 export async function syncRecentHistory(profileId: string, goal: number, requestAccess = false): Promise<SyncResult> {
@@ -53,9 +52,9 @@ export async function syncRecentHistory(profileId: string, goal: number, request
     const now = new Date();
     const today = dateKey(now);
     const window = Array.from({ length: 30 }, (_, index) => addDays(today, -index));
-    const stored = await getVerifiedActivity(profileId, window[window.length - 1], today);
-    const have = new Set(stored.map(row => row.local_date));
-    const wanted = window.filter((key, index) => index < 3 || !have.has(key));
+    // The whole 30-day window is re-read every time, so records deleted in Health Connect also disappear here.
+    // Older days cannot be re-checked without the extended-history permission and are kept as last read.
+    const wanted = window;
     const rows = await inChunks(wanted, 8, async key => ({ localDate: key, steps: await stepsForDay(key, now) }));
     await upsertVerifiedActivity(profileId, rows, { goalSteps: goal, goalFromDate: today });
     return { access, daysRead: rows.length };
@@ -112,4 +111,14 @@ export async function readHourlySteps(key: string): Promise<HourlySteps | null> 
   } catch {
     return null;
   }
+}
+
+/** Steps recorded between two instants (e.g. a test challenge window). Health Connect de-duplicates sources. */
+export async function stepsBetween(startMs: number, endMs: number): Promise<number | null> {
+  try {
+    if (!(await initialize())) return null;
+    if (endMs <= startMs) return 0;
+    const result = await aggregateRecord({ recordType: 'Steps', timeRangeFilter: { operator: 'between', startTime: new Date(startMs).toISOString(), endTime: new Date(endMs).toISOString() } });
+    return Number(result.COUNT_TOTAL ?? 0);
+  } catch { return null; }
 }

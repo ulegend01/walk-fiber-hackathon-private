@@ -243,3 +243,24 @@ export function freeChallengeProgress(template: FreeChallengeTemplate, joinedOn:
   const done = value >= template.target;
   return { value, target: template.target, fraction: Math.min(value / template.target, 1), done, endsOn, daysLeft: Math.max(0, daysBetween(today, endsOn)), expired: !done && today > endsOn };
 }
+
+// ---------- short-duration TEST challenges (development only) ----------
+
+export type TestChallengeTemplate = { id: string; title: string; description: string; target: number; minutes: number };
+
+/** Solo, on-device test challenges. They never feed achievements, records, streaks or rewards. */
+export const TEST_CHALLENGES: readonly TestChallengeTemplate[] = [
+  { id: 'test-quick-start', title: 'Quick Start', description: '100 steps within 30 minutes', target: 100, minutes: 30 },
+  { id: 'test-mini-walk', title: 'Mini Walk', description: '500 steps within 2 hours', target: 500, minutes: 120 },
+  { id: 'test-power-walk', title: 'Power Walk', description: '1,000 steps within 4 hours', target: 1000, minutes: 240 },
+];
+
+export type TestAttemptState = 'active' | 'completed' | 'expired';
+
+/** `steps` must be only steps recorded between the start instant and min(now, end). */
+export function testAttemptStatus(template: TestChallengeTemplate, startedAtMs: number, steps: number, nowMs: number) {
+  const endsAtMs = startedAtMs + template.minutes * 60_000;
+  const done = steps >= template.target;
+  const state: TestAttemptState = done ? 'completed' : nowMs >= endsAtMs ? 'expired' : 'active';
+  return { state, endsAtMs, fraction: Math.min(steps / template.target, 1), remainingMs: Math.max(0, endsAtMs - nowMs) };
+}

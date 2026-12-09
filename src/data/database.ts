@@ -97,6 +97,17 @@ async function migrate(database: SQLite.SQLiteDatabase) {
       FOREIGN KEY (user_id) REFERENCES profiles(id) ON DELETE CASCADE
     );
 
+    CREATE TABLE IF NOT EXISTS test_challenge_attempts (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      user_id TEXT NOT NULL,
+      template_id TEXT NOT NULL,
+      started_at INTEGER NOT NULL,
+      steps INTEGER NOT NULL DEFAULT 0,
+      state TEXT NOT NULL DEFAULT 'active',
+      finished_at INTEGER,
+      FOREIGN KEY (user_id) REFERENCES profiles(id) ON DELETE CASCADE
+    );
+
     CREATE TABLE IF NOT EXISTS achievement_unlocks (
       user_id TEXT NOT NULL,
       achievement_id TEXT NOT NULL,
@@ -379,4 +390,24 @@ export async function getLocalCommunityMembers(communityId: string) {
     `SELECT p.id,p.display_name,p.handle,m.role FROM community_memberships m
      JOIN profiles p ON p.id=m.user_id WHERE m.community_id=? ORDER BY m.joined_at`, communityId
   );
+}
+
+export type TestAttempt = { id: number; templateId: string; startedAt: number; steps: number; state: 'active' | 'completed' | 'expired'; finishedAt: number | null };
+
+export async function startTestAttempt(userId: string, templateId: string) {
+  const database = await getDatabase();
+  const result = await database.runAsync('INSERT INTO test_challenge_attempts (user_id, template_id, started_at) VALUES (?, ?, ?)', userId, templateId, Date.now());
+  return result.lastInsertRowId;
+}
+
+export async function listTestAttempts(userId: string): Promise<TestAttempt[]> {
+  const database = await getDatabase();
+  const rows = await database.getAllAsync<{ id: number; template_id: string; started_at: number; steps: number; state: TestAttempt['state']; finished_at: number | null }>('SELECT * FROM test_challenge_attempts WHERE user_id=? ORDER BY started_at DESC LIMIT 50', userId);
+  return rows.map(row => ({ id: row.id, templateId: row.template_id, startedAt: row.started_at, steps: row.steps, state: row.state, finishedAt: row.finished_at }));
+}
+
+/** Finished attempts are final: a later re-read never reopens or changes them. */
+export async function updateTestAttempt(id: number, steps: number, state: TestAttempt['state']) {
+  const database = await getDatabase();
+  await database.runAsync("UPDATE test_challenge_attempts SET steps=?, state=?, finished_at=CASE WHEN ?='active' THEN NULL ELSE ? END WHERE id=? AND state='active'", steps, state, state, Date.now(), id);
 }

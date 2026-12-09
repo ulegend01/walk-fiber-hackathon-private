@@ -253,3 +253,16 @@ console.log('Walk domain tests: 25 assertions passed');
   assert.equal(d.freeChallengeProgress(template, '2026-11-01', totals, 8000, '2026-12-07').expired, true);
   console.log('Insights assertions passed');
 }
+
+// Short test challenges
+{
+  const d = domain; const t = d.TEST_CHALLENGES[0]; const start = 1_000_000;
+  assert.equal(d.testAttemptStatus(t, start, 40, start + 60_000).state, 'active');
+  assert.equal(d.testAttemptStatus(t, start, 100, start + 60_000).state, 'completed');
+  assert.equal(d.testAttemptStatus(t, start, 99, start + 30 * 60_000).state, 'expired', 'ends exactly at the deadline');
+  assert.equal(d.testAttemptStatus(t, start, 100, start + 29 * 60_000).state, 'completed');
+  assert.equal(d.testAttemptStatus(t, start, 99, start + 29 * 60_000).remainingMs, 60_000);
+  assert.equal(d.testAttemptStatus(t, start, 500, start).fraction, 1, 'progress never exceeds 100%');
+  assert.ok(d.TEST_CHALLENGES.every(x => x.id.startsWith('test-')));
+  console.log('Test-challenge assertions passed');
+}
