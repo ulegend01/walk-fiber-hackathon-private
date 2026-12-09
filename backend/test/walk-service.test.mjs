@@ -715,3 +715,68 @@ test('SOCIAL OWNERSHIP: re-link starts after the later of UTC and local date, in
   assert.equal(service.relinkSocialDevice(a, { deviceId: 'tz-phone-000001', confirm: true, localDate: '2030-01-01' }).firstDate, '2026-12-10');
   database.close();
 });
+
+test('FREE CHALLENGES: ordinary users and organisers create, invite, join and track real progress; social only', () => {
+  const database = openDatabase(':memory:');
+  const clock = { now: new Date('2026-12-10T09:00:00.000Z') };
+  const service = new WalkService({ database, fiber: new MockFiber(), attestation: new MockAttestation(), now: () => clock.now });
+  const [a, b, c] = ['fc_a', 'fc_b', 'fc_c'].map(name => service.authenticate(register(service, name).token));
+  const base = { title: 'Weekend 50k', description: 'Walk 50,000 steps this week', template: 'summit', kind: 'total', target: 50000, startsOn: '2026-12-10', endsOn: '2026-12-16', visibility: 'public', participation: 'individual' };
+
+  // an ordinary user (not admin/sponsor) can create; validation rejects bad input
+  assert.throws(() => service.createFreeChallenge(a, { ...base, template: 'nope' }), /artwork/);
+  assert.throws(() => service.createFreeChallenge(a, { ...base, startsOn: '2026-12-01', endsOn: '2026-12-05' }), /past/);
+  assert.throws(() => service.createFreeChallenge(a, { ...base, endsOn: '2027-03-01' }), /1 and 60/);
+  assert.throws(() => service.createFreeChallenge(a, { ...base, target: 5 }), /target/i);
+  const created = service.createFreeChallenge(a, base);
+  assert.equal(created.state, 'active'); assert.equal(created.joined, true); assert.ok(created.inviteCode);
+
+  // discovery: public ones appear for others; private ones need the code
+  assert.equal(service.listFreeChallenges(b).some(x => x.id === created.id), true);
+  const priv = service.createFreeChallenge(a, { ...base, title: 'Private crew', visibility: 'private' });
+  assert.equal(service.listFreeChallenges(b).some(x => x.id === priv.id), false);
+  assert.throws(() => service.freeChallengeDetail(b, priv.id), /not found/i);
+  assert.equal(service.joinFreeChallengeByCode(b, { inviteCode: priv.inviteCode }).joined, true);
+  assert.equal(service.listFreeChallenges(b).some(x => x.id === priv.id), true);
+  assert.throws(() => service.joinFreeChallengeByCode(c, { inviteCode: 'wrong-code' }), /does not match/);
+
+  // progress comes from consented social totals only: no sharing, no data
+  service.joinFreeChallenge(b, created.id);
+  assert.deepEqual([service.freeChallengeDetail(b, created.id).progress, service.freeChallengeDetail(b, created.id).entries.length], [0, 0]);
+  service.setSocialSharing(a, { enabled: true, deviceId: 'fc-phone-a-0001' });
+  service.setSocialSharing(b, { enabled: true, deviceId: 'fc-phone-b-0001' });
+  service.submitSocialSteps(a, { deviceId: 'fc-phone-a-0001', days: [{ localDate: '2026-12-08', steps: 9000 }, { localDate: '2026-12-10', steps: 12000 }] });
+  service.submitSocialSteps(b, { deviceId: 'fc-phone-b-0001', days: [{ localDate: '2026-12-10', steps: 31000 }] });
+  clock.now = new Date('2026-12-11T09:00:00.000Z');
+  service.submitSocialSteps(b, { deviceId: 'fc-phone-b-0001', days: [{ localDate: '2026-12-11', steps: 20000 }] });
+  const viewA = service.freeChallengeDetail(a, created.id);
+  assert.equal(viewA.progress, 12000, 'steps before the challenge started do not count');
+  assert.deepEqual(viewA.entries.map(e => [e.handle, e.value, e.rank]), [['fc_b_walk', 51000, 1], ['fc_a_walk', 12000, 2]]);
+  assert.equal(service.freeChallengeDetail(b, created.id).completed, true);
+  assert.equal(viewA.inviteCode !== undefined, true); assert.equal(service.freeChallengeDetail(b, created.id).inviteCode, undefined, 'only the organiser sees the code');
+
+  // days-type challenge
+  const days = service.createFreeChallenge(a, { ...base, title: 'Three 8k days', kind: 'days', dailySteps: 8000, target: 3 });
+  assert.equal(service.freeChallengeDetail(a, days.id).progress, 0, 'the organiser joined on the 11th, so the 10th does not count');
+  service.submitSocialSteps(a, { deviceId: 'fc-phone-a-0001', days: [{ localDate: '2026-12-11', steps: 9000 }] });
+  assert.equal(service.freeChallengeDetail(a, days.id).progress, 1);
+
+  // community challenge: only owner/moderator creates, only members join, steps combine
+  const community = service.createCommunity(a, { name: 'FC crew', visibility: 'public' });
+  assert.throws(() => service.createFreeChallenge(b, { ...base, participation: 'community', communityId: community.id }), /owner or moderator/);
+  const team = service.createFreeChallenge(a, { ...base, title: 'Crew 100k', target: 100000, participation: 'community', communityId: community.id });
+  assert.throws(() => service.joinFreeChallenge(c, team.id), /not found/i);
+  service.joinPublicCommunity(b, community.id);
+  assert.equal(service.freeChallengeDetail(b, team.id).joined, false);
+  service.joinFreeChallenge(b, team.id);
+  assert.equal(service.freeChallengeDetail(a, team.id).progress, 9000 + 20000, 'combined contribution from each join day');
+
+  // lifecycle: cancel by organiser only; ended challenges cannot be joined; nothing touches rewards
+  assert.throws(() => service.cancelFreeChallenge(b, created.id), /Only the organiser/);
+  assert.equal(service.cancelFreeChallenge(a, priv.id).state, 'cancelled');
+  clock.now = new Date('2026-12-20T09:00:00.000Z');
+  assert.equal(service.freeChallengeDetail(a, created.id).state, 'ended');
+  assert.throws(() => service.joinFreeChallenge(c, created.id), /ended/);
+  assert.equal(database.prepare('SELECT COUNT(*) c FROM verified_activity').get().c + database.prepare('SELECT COUNT(*) c FROM reward_claims').get().c, 0);
+  database.close();
+});

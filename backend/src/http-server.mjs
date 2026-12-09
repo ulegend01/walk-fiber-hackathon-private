@@ -70,6 +70,14 @@ export function createHttpServer({ service, allowedOrigins = [], publicHtml = ''
       if (request.method === 'POST' && url.pathname === '/v1/social/relink') return send(response, 200, service.relinkSocialDevice(user, body));
       if (request.method === 'PUT' && url.pathname === '/v1/social/sharing') return send(response, 200, service.setSocialSharing(user, body));
       if (request.method === 'PUT' && url.pathname === '/v1/social/steps') return send(response, 200, service.submitSocialSteps(user, body));
+      if (request.method === 'GET' && url.pathname === '/v1/free-challenges') return send(response, 200, { challenges: service.listFreeChallenges(user) });
+      if (request.method === 'POST' && url.pathname === '/v1/free-challenges') return send(response, 201, service.createFreeChallenge(user, body));
+      if (request.method === 'POST' && url.pathname === '/v1/free-challenges/join-code') return send(response, 200, service.joinFreeChallengeByCode(user, body));
+      match = url.pathname.match(/^\/v1\/free-challenges\/([^/]+)(?:\/(join|leave|cancel))?$/);
+      if (match && request.method === 'GET' && !match[2]) return send(response, 200, service.freeChallengeDetail(user, match[1]));
+      if (match && request.method === 'POST' && match[2] === 'join') return send(response, 200, service.joinFreeChallenge(user, match[1], body));
+      if (match && request.method === 'POST' && match[2] === 'leave') return send(response, 200, service.leaveFreeChallenge(user, match[1]));
+      if (match && request.method === 'POST' && match[2] === 'cancel') return send(response, 200, service.cancelFreeChallenge(user, match[1]));
       if (request.method === 'GET' && url.pathname === '/v1/test-races') return send(response, 200, { races: service.listTestRaces(user), canCreate: service.canCreateTestRace(user) });
       if (request.method === 'POST' && url.pathname === '/v1/test-races') return send(response, 201, service.createTestRace(user, body));
       match = url.pathname.match(/^\/v1\/test-races\/([^/]+)$/);

@@ -16,6 +16,8 @@ export default function RootLayout() {
         <Stack.Screen name="claims" />
         <Stack.Screen name="challenges/[id]" />
         <Stack.Screen name="community/[id]" />
+        <Stack.Screen name="community-challenges/new" />
+        <Stack.Screen name="community-challenges/[id]" />
         <Stack.Screen name="community/create" />
         <Stack.Screen name="community/join" />
         <Stack.Screen name="settings" />

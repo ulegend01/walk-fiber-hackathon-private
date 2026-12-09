@@ -7,6 +7,8 @@ const DAY = /^\d{4}-\d{2}-\d{2}$/;
 const HANDLE = /^[a-z0-9_]{3,24}$/;
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
+export const FREE_CHALLENGE_TEMPLATES = ['sunrise', 'forest', 'city', 'summit', 'ocean', 'night'];
+
 export class WalkService {
   constructor({ database, fiber, attestation, rewardNetwork = 'disabled', demoPolicy = null, networkVerifier = async () => { throw new Error('Testnet network verification is not configured.'); }, now = () => new Date() }) {
     this.db = database;
@@ -753,6 +755,137 @@ export class WalkService {
   }
 
   // ---------- development-only multi-user test challenges (no funding, no rewards, no achievements) ----------
+
+  // ---- Free challenges: created by ordinary users and community organisers. Social only: no money, no rewards, self-reported daily totals. ----
+  createFreeChallenge(user, input) {
+    const title = requiredText(input.title, 3, 60, 'title');
+    const description = String(input.description ?? '').trim().slice(0, 400);
+    const template = String(input.template ?? '');
+    if (!FREE_CHALLENGE_TEMPLATES.includes(template)) throw bad('Choose one of the artwork templates.');
+    const kind = input.kind;
+    if (!['total', 'days'].includes(kind)) throw bad('Choose total steps or days reaching a daily goal.');
+    const participation = input.participation === 'community' ? 'community' : 'individual';
+    const visibility = input.visibility === 'private' ? 'private' : 'public';
+    const startsOn = String(input.startsOn ?? '');
+    const endsOn = String(input.endsOn ?? '');
+    if (!isValidDay(startsOn) || !isValidDay(endsOn)) throw bad('Choose valid start and end dates.');
+    const today = this.now().toISOString().slice(0, 10);
+    const dayMs = 86400_000;
+    if (startsOn < new Date(this.now().getTime() - dayMs).toISOString().slice(0, 10)) throw bad('The start date cannot be in the past.');
+    const span = Math.round((new Date(`${endsOn}T12:00:00Z`) - new Date(`${startsOn}T12:00:00Z`)) / dayMs) + 1;
+    if (span < 1 || span > 60) throw bad('A challenge lasts between 1 and 60 days.');
+    let target; let dailySteps = null;
+    if (kind === 'total') target = clampInteger(input.target, 1000, 1_000_000, 'target steps');
+    else { dailySteps = clampInteger(input.dailySteps, 1000, 50_000, 'daily steps'); target = clampInteger(input.target, 1, span, 'days to reach'); }
+    let communityId = null;
+    if (participation === 'community') {
+      if (kind !== 'total') throw bad('Community challenges use a combined step total.');
+      communityId = String(input.communityId ?? '');
+      const membership = this.membership(communityId, user.id);
+      if (!membership || !['owner', 'moderator'].includes(membership.role)) throw forbidden('Only a community owner or moderator can start a community challenge.');
+    }
+    const challengeId = id('fch');
+    const code = opaqueToken().slice(0, 10);
+    transaction(this.db, () => {
+      this.db.prepare(`INSERT INTO free_challenges (id,creator_id,community_id,title,description,template,kind,target,daily_steps,starts_on,ends_on,visibility,participation,invite_code,created_at)
+        VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`).run(challengeId, user.id, communityId, title, description, template, kind, target, dailySteps, startsOn, endsOn, visibility, participation, code, this.iso());
+      this.db.prepare('INSERT INTO free_challenge_participants (challenge_id,user_id,joined_on,joined_at) VALUES (?,?,?,?)').run(challengeId, user.id, today, this.iso());
+      this.audit(user.id, 'free_challenge.created', 'free_challenge', challengeId, { kind, target, participation, visibility });
+    });
+    return this.freeChallengeDetail(user, challengeId);
+  }
+
+  canSeeFreeChallenge(user, challenge, joined) {
+    if (challenge.creator_id === user.id || joined) return true;
+    if (challenge.participation === 'community') return Boolean(this.membership(challenge.community_id, user.id));
+    return challenge.visibility === 'public';
+  }
+
+  freeChallengeState(challenge) {
+    const today = this.now().toISOString().slice(0, 10);
+    if (challenge.status === 'cancelled') return 'cancelled';
+    return today < challenge.starts_on ? 'upcoming' : today > challenge.ends_on ? 'ended' : 'active';
+  }
+
+  /** Progress counts consented daily totals from the later of the challenge start and the day the person joined. */
+  freeChallengeProgress(challenge, participant) {
+    const from = participant.joined_on > challenge.starts_on ? participant.joined_on : challenge.starts_on;
+    const rows = this.db.prepare(`SELECT s.local_date,s.steps FROM social_daily_steps s JOIN social_sharing g ON g.user_id=s.user_id AND g.enabled=1
+      WHERE s.user_id=? AND s.local_date BETWEEN ? AND ?`).all(participant.user_id, from, challenge.ends_on);
+    const sharing = Boolean(this.db.prepare('SELECT 1 FROM social_sharing WHERE user_id=? AND enabled=1').get(participant.user_id));
+    const value = challenge.kind === 'total' ? rows.reduce((sum, row) => sum + row.steps, 0) : rows.filter(row => row.steps >= challenge.daily_steps).length;
+    return { value, hasData: rows.length > 0, sharing };
+  }
+
+  freeChallengeSummary(user, challenge) {
+    const participants = this.db.prepare('SELECT p.*,u.display_name,u.handle FROM free_challenge_participants p JOIN users u ON u.id=p.user_id WHERE p.challenge_id=?').all(challenge.id);
+    const mine = participants.find(row => row.user_id === user.id);
+    const entries = participants.map(row => ({ ...this.freeChallengeProgress(challenge, row), user_id: row.user_id, display_name: row.display_name, handle: row.handle, is_you: row.user_id === user.id }));
+    const combined = entries.reduce((sum, entry) => sum + entry.value, 0);
+    const progress = challenge.participation === 'community' ? combined : (entries.find(entry => entry.is_you)?.value ?? 0);
+    return {
+      id: challenge.id, title: challenge.title, description: challenge.description, template: challenge.template, kind: challenge.kind, target: challenge.target, dailySteps: challenge.daily_steps,
+      startsOn: challenge.starts_on, endsOn: challenge.ends_on, visibility: challenge.visibility, participation: challenge.participation, communityId: challenge.community_id,
+      state: this.freeChallengeState(challenge), participantCount: participants.length, joined: Boolean(mine), createdByYou: challenge.creator_id === user.id,
+      progress, completed: progress >= challenge.target, entries, source: 'self-reported daily totals from participants who turned sharing on; social only, no rewards',
+    };
+  }
+
+  freeChallengeDetail(user, challengeId) {
+    const challenge = this.db.prepare('SELECT * FROM free_challenges WHERE id=?').get(challengeId);
+    if (!challenge) throw notFound('Challenge not found.');
+    const joined = this.db.prepare('SELECT 1 FROM free_challenge_participants WHERE challenge_id=? AND user_id=?').get(challengeId, user.id);
+    if (!this.canSeeFreeChallenge(user, challenge, joined)) throw notFound('Challenge not found.');
+    const summary = this.freeChallengeSummary(user, challenge);
+    const ranked = summary.entries.filter(entry => entry.sharing).sort((a, b) => b.value - a.value || a.handle.localeCompare(b.handle))
+      .reduce((list, entry, index) => { list.push({ ...entry, rank: index > 0 && entry.value === list[index - 1].value ? list[index - 1].rank : index + 1 }); return list; }, []);
+    return { ...summary, entries: ranked, notSharing: summary.entries.length - ranked.length, inviteCode: challenge.creator_id === user.id ? challenge.invite_code : undefined };
+  }
+
+  listFreeChallenges(user) {
+    return this.db.prepare('SELECT * FROM free_challenges ORDER BY created_at DESC LIMIT 100').all()
+      .filter(challenge => this.canSeeFreeChallenge(user, challenge, this.db.prepare('SELECT 1 FROM free_challenge_participants WHERE challenge_id=? AND user_id=?').get(challenge.id, user.id)))
+      .map(challenge => { const { entries, ...rest } = this.freeChallengeSummary(user, challenge); return rest; });
+  }
+
+  joinFreeChallenge(user, challengeId, input = {}) {
+    const challenge = this.db.prepare('SELECT * FROM free_challenges WHERE id=?').get(challengeId);
+    if (!challenge) throw notFound('Challenge not found.');
+    const code = String(input.inviteCode ?? '');
+    const invited = code && code === challenge.invite_code;
+    if (!invited && !this.canSeeFreeChallenge(user, challenge, false)) throw notFound('Challenge not found.');
+    if (challenge.visibility === 'private' && !invited && challenge.creator_id !== user.id && challenge.participation !== 'community') throw forbidden('This challenge is private. Ask the organiser for the invite code.');
+    if (challenge.participation === 'community' && !this.membership(challenge.community_id, user.id)) throw forbidden('Join the community to take part in this challenge.');
+    const state = this.freeChallengeState(challenge);
+    if (state === 'ended' || state === 'cancelled') throw conflict(`This challenge is ${state}.`);
+    this.db.prepare('INSERT OR IGNORE INTO free_challenge_participants (challenge_id,user_id,joined_on,joined_at) VALUES (?,?,?,?)').run(challengeId, user.id, this.now().toISOString().slice(0, 10), this.iso());
+    this.audit(user.id, 'free_challenge.joined', 'free_challenge', challengeId, {});
+    return this.freeChallengeDetail(user, challengeId);
+  }
+
+  /** Invite codes let a person find a private challenge. */
+  joinFreeChallengeByCode(user, input) {
+    const challenge = this.db.prepare('SELECT * FROM free_challenges WHERE invite_code=?').get(String(input.inviteCode ?? '').trim());
+    if (!challenge) throw notFound('That invite code does not match a challenge.');
+    return this.joinFreeChallenge(user, challenge.id, { inviteCode: challenge.invite_code });
+  }
+
+  leaveFreeChallenge(user, challengeId) {
+    const challenge = this.db.prepare('SELECT * FROM free_challenges WHERE id=?').get(challengeId);
+    if (!challenge) throw notFound('Challenge not found.');
+    if (challenge.creator_id === user.id) throw conflict('The organiser cannot leave; cancel the challenge instead.');
+    this.db.prepare('DELETE FROM free_challenge_participants WHERE challenge_id=? AND user_id=?').run(challengeId, user.id);
+    return { left: true };
+  }
+
+  cancelFreeChallenge(user, challengeId) {
+    const challenge = this.db.prepare('SELECT * FROM free_challenges WHERE id=?').get(challengeId);
+    if (!challenge) throw notFound('Challenge not found.');
+    if (challenge.creator_id !== user.id) throw forbidden('Only the organiser can cancel this challenge.');
+    this.db.prepare("UPDATE free_challenges SET status='cancelled' WHERE id=?").run(challengeId);
+    this.audit(user.id, 'free_challenge.cancelled', 'free_challenge', challengeId, {});
+    return this.freeChallengeDetail(user, challengeId);
+  }
 
   canCreateTestRace(user) {
     return user.role === 'admin' || Boolean(this.demoPolicy?.reviewerIds?.has(user.id) && user.role === 'sponsor');

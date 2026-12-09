@@ -298,6 +298,33 @@ export function openDatabase(path) {
       FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
     );
     CREATE UNIQUE INDEX IF NOT EXISTS idx_social_link_active ON social_device_links(device_hash) WHERE unlinked_at IS NULL;
+    CREATE TABLE IF NOT EXISTS free_challenges (
+      id TEXT PRIMARY KEY,
+      creator_id TEXT NOT NULL,
+      community_id TEXT,
+      title TEXT NOT NULL,
+      description TEXT NOT NULL DEFAULT '',
+      template TEXT NOT NULL,
+      kind TEXT NOT NULL CHECK (kind IN ('total','days')),
+      target INTEGER NOT NULL,
+      daily_steps INTEGER,
+      starts_on TEXT NOT NULL,
+      ends_on TEXT NOT NULL,
+      visibility TEXT NOT NULL CHECK (visibility IN ('public','private')),
+      participation TEXT NOT NULL CHECK (participation IN ('individual','community')),
+      invite_code TEXT NOT NULL,
+      status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active','cancelled')),
+      created_at TEXT NOT NULL,
+      FOREIGN KEY (creator_id) REFERENCES users(id) ON DELETE CASCADE
+    );
+    CREATE TABLE IF NOT EXISTS free_challenge_participants (
+      challenge_id TEXT NOT NULL,
+      user_id TEXT NOT NULL,
+      joined_on TEXT NOT NULL,
+      joined_at TEXT NOT NULL,
+      PRIMARY KEY (challenge_id, user_id),
+      FOREIGN KEY (challenge_id) REFERENCES free_challenges(id) ON DELETE CASCADE
+    );
     CREATE TABLE IF NOT EXISTS community_goals (
       community_id TEXT PRIMARY KEY,
       weekly_steps INTEGER NOT NULL CHECK (weekly_steps BETWEEN 1000 AND 10000000),
