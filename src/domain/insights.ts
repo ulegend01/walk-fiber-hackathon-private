@@ -218,6 +218,33 @@ export function achievements(context: AchievementContext): Achievement[] {
   ];
 }
 
+/**
+ * The real day each step or habit achievement was reached, taken from stored history (never from when the app first noticed it).
+ * Returns only ids whose day can be determined from the days Walk holds; others stay undated rather than guessed.
+ */
+export function achievementDates(totals: readonly DayTotal[], goal: number): Record<string, string> {
+  const days = [...totals].sort((a, b) => a.localDate.localeCompare(b.localDate));
+  const out: Record<string, string> = {};
+  const first = days.find(day => day.steps > 0); if (first) out['first-walk'] = first.localDate;
+  for (const [id, target] of [['day-5k', 5000], ['day-10k', 10000], ['day-20k', 20000]] as const) {
+    const hit = days.find(day => day.steps >= target); if (hit) out[id] = hit.localDate;
+  }
+  let sum = 0;
+  for (const day of days) {
+    sum += day.steps;
+    if (sum >= 100000 && !out['lifetime-100k']) out['lifetime-100k'] = day.localDate;
+    if (sum >= 500000 && !out['lifetime-500k']) out['lifetime-500k'] = day.localDate;
+  }
+  const goalDay = days.find(day => metGoal(day, goal)); if (goalDay) out['first-goal'] = goalDay.localDate;
+  let run = 0; let prev: string | null = null;
+  for (const day of days) {
+    if (!metGoal(day, goal)) { run = 0; prev = null; continue; }
+    run = prev && addDays(prev, 1) === day.localDate ? run + 1 : 1; prev = day.localDate;
+    for (const [id, n] of [['streak-3', 3], ['streak-7', 7], ['streak-30', 30]] as const) if (run >= n && !out[id]) out[id] = day.localDate;
+  }
+  return out;
+}
+
 // ---------- free challenges ----------
 
 export type FreeChallengeKind = 'period-total' | 'best-day' | 'goal-streak';

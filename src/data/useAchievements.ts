@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 
 import { apiRequest, getSharedUser } from '../api/client';
-import { achievements as buildAchievements, dateKey, FREE_CHALLENGES, freeChallengeProgress, type Achievement } from '../domain';
+import { achievementDates, achievements as buildAchievements, dateKey, FREE_CHALLENGES, freeChallengeProgress, type Achievement } from '../domain';
 import { getAchievementUnlocks, listLocalChallenges, recordAchievementUnlocks } from './database';
 import type { ActivityState } from './useActivity';
 
@@ -52,7 +52,9 @@ export function useAchievements(activity: ActivityState) {
       if (!live) return;
       setCounts({ communities, challenges: challenges + rewards, rewards });
       // Something once unlocked stays unlocked, even when today's data cannot be reached.
-      setItems(evaluated.map(item => item.group === 'social' ? { ...item, unlockedOn: null } : { ...item, earned: item.earned || Boolean(unlocks[item.id]), unlockedOn: unlocks[item.id] ?? null }));
+      // Dates come from the stored days themselves. If the day cannot be determined (history trimmed, or an account-derived achievement) no date is shown.
+      const real = achievementDates(activity.totals, goal);
+      setItems(evaluated.map(item => item.group === 'social' ? { ...item, unlockedOn: null } : { ...item, earned: item.earned || Boolean(unlocks[item.id]), unlockedOn: real[item.id] ?? null }));
     })();
     return () => { live = false; };
   }, [activity.profile, activity.totals, activity.goal, activity.today]);

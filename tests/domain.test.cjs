@@ -275,3 +275,18 @@ console.log('Walk domain tests: 25 assertions passed');
   assert.equal(d.sharingAccess('u1', 'u2'), 'blocked', 'a different account on the same phone cannot upload it');
   console.log('Sharing-binding assertions passed');
 }
+
+{
+  const d = domain;
+  const days = [['2026-12-01', 0], ['2026-12-02', 3000], ['2026-12-03', 6000], ['2026-12-04', 2500], ['2026-12-05', 25000], ['2026-12-06', 2500], ['2026-12-07', 2500]].map(([localDate, steps]) => ({ localDate, steps }));
+  const dates = d.achievementDates(days, 2000);
+  assert.equal(dates['first-walk'], '2026-12-02', 'first day with steps, not today');
+  assert.equal(dates['day-5k'], '2026-12-03');
+  assert.equal(dates['day-10k'], '2026-12-05');
+  assert.equal(dates['day-20k'], '2026-12-05');
+  assert.equal(dates['first-goal'], '2026-12-02');
+  assert.equal(dates['streak-3'], '2026-12-04');
+  assert.equal(dates['streak-7'], undefined, 'six days is not seven');
+  assert.equal(dates['lifetime-100k'], undefined);
+  console.log('Achievement date assertions passed');
+}
