@@ -40,3 +40,13 @@ Balances in the Walk Wallet are entries in Walk's ledger, backed by testnet CKB 
 
 ## Not included
 Real funds, on-chain deposit, on-chain withdrawal, key recovery (there are no user keys), the LSP signer, and any live activation. Live use needs your approval.
+
+## Status (2026-12-09 evening)
+Implemented and deployed to the local demo API (testnet only): allowlisted accounts `[ACCOUNT IDENTIFIER REDACTED]` and `[ACCOUNT IDENTIFIER REDACTED]`; no HTTP route can grant access. Hardened ledger (non-negative invariant, append-only, idempotent, solvency gate), withdrawals that release a reservation only on a definite failure, crash-recovery tests, QR display and scan, external and wallet funding views, transaction details. On-chain CKB deposit/withdrawal: **planned, not implemented** (needs a channel-funding or close step and about 61 CKB minimum cells); no on-chain address is shown anywhere.
+
+## Migration path to user-controlled funds (kept alive, not abandoned)
+1. **Now**: custodial ledger on one Walk node, allowlisted, testnet.
+2. **Next (isolated experiment, no live funds)**: run an LSP-enabled `fnn` from the v0.11.0-rc1 release (`lsp` feature, Biscuit keys, watchtower on) on a fresh devnet. Build a throwaway wallet with the community `fiber-lsp-sdk@0.1.1` in Node 24 to prove tenant registration, external-funded private channel opening, hold-invoice receive and signing.
+3. **Then**: embed a signer in the app. Options to test: WebView-hosted WASM signer, or a native binding of the Rust `fiber-lsp-sdk`. Keys live in Android Keystore-protected storage; recovery via a user-held backup phrase or passkey (design and threat model first).
+4. **Later**: the participant's wallet becomes a private channel with the LSP. Walk stops holding user balances; the ledger shrinks to campaign escrow only. Migration of existing custodial balances = withdrawal to the new wallet's invoice.
+5. Preconditions: stable Fiber release (not rc), a mobile-capable signer, on-chain CKB for channel funding, an LSP operating cost model. Until then every screen keeps the custody disclosure.

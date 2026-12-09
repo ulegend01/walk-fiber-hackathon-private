@@ -33,3 +33,20 @@ A sponsored challenge with a **[ACTIVITY GOAL VALUE REDACTED] target** that must
 1. Raise the sponsor cap by ≥ 1 CKB.
 2. Create the Reward Sprint (this issues one funding invoice on Walk's node, and allocates 1 CKB of allowance).
 3. A sponsor payment of 1 CKB to that invoice and a participant invoice for 1 CKB.
+
+## Pre-funding report (2026-12-09, evening). No funding has been initiated.
+| Item | Value |
+|---|---|
+| Sponsor | `[ACCOUNT IDENTIFIER REDACTED]` (role sponsor, wallet allowlisted) |
+| Participant | `[ACCOUNT IDENTIFIER REDACTED]` (wallet allowlisted; must be added to the demo policy allowlist with the new challenge id before the sprint) |
+| Reviewer | `[ACCOUNT IDENTIFIER REDACTED]` |
+| Rules | [ACTIVITY TOTAL REDACTED], 60-minute window from joining, reward 1 CKB, budget 1 CKB, one participant |
+| Sponsor cap now | 1 CKB, fully allocated (0 available). `raise-cap-reward-sprint` raises it to exactly **2 CKB**, once, upward-only, audited. Remaining after raise and sprint allocation: 0 |
+| Funding destination | A new unique invoice created on **Node B** (Walk's node) for exactly 100,000,000 shannons, `Fibt`, 24-hour expiry |
+| Payer options | (a) Node A pays the invoice directly: a genuine Fiber payment. (b) Deposit into [ACCOUNT IDENTIFIER REDACTED]'s wallet, then "Pay from Walk Wallet": the funding step is then an internal ledger entry |
+| Liquidity | Node A outbound 397 CKB. Node B inbound 397 CKB (can receive), outbound 2 CKB (before any return of the original reward) |
+| Expected fee | 0 (direct channel) |
+| Committed elsewhere | No. The earlier 1 CKB campaign is fully paid, reserved 0 |
+| Payout | [ACCOUNT IDENTIFIER REDACTED] claims into the wallet (internal entry, no hash), then withdraws 1 CKB to a Fiber invoice from Node A: a genuine Fiber payment from Node B. Needs Node B outbound at least 1 CKB: available |
+
+Sequence after approval: raise cap, create sprint, fund (you confirm the exact invoice and payer), add policy allowlist entry and restart, [ACCOUNT IDENTIFIER REDACTED] joins, walks [ACTIVITY TOTAL REDACTED] in 60 minutes, evidence assessment, human review, claim into wallet, duplicate-claim attempt, withdrawal (you confirm the exact invoice).

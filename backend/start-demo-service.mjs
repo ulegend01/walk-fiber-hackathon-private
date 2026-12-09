@@ -30,6 +30,7 @@ const serviceEnvironment = {
   WALK_DATABASE_PATH: 'backend/data/walk.sqlite',
   WALK_FIBER_RPC_URL: 'http://127.0.0.1:8237/',
   WALK_REWARD_NETWORK: 'testnet',
+  WALK_WALLET: 'testnet-custodial',
   WALK_REQUIRE_HTTPS: 'true',
   WALK_ALLOWED_ORIGINS: '',
   WALK_ATTESTATION_VERIFY_URL: '',
