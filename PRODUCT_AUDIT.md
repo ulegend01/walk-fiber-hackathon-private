@@ -52,3 +52,15 @@ Date: 2026-12-09. Branch `feature/walk-1.4-product`. Status labels:
 
 ## Backend deployment 2026-12-09
 Cross-account replay protections are live on the demo API (see DEVLOG). Pre-1.4 evidence hashes were account-scoped and cannot be backfilled.
+
+## Update: social, review and test races (2026-12-09 evening)
+| Feature | Status |
+|---|---|
+| Social overview with combined totals, contribution, rank, goal | implemented; **device-verified** (dev4 screenshot showed real totals, #1 rank, switch on); backend auto-tested |
+| Per-account binding of phone history for sharing | implemented; domain logic auto-tested; not device-tested with a second account |
+| Community weekly goal (owner/moderator) | backend auto-tested; goal editor UI not device-tested |
+| Friends | **not built** |
+| Evidence review screen (rules, flags, intervals, limits, audit) | backend auto-tested; screen implemented, **not device-tested** |
+| Friendly Race, Team Sprint (dev-only, multi-user) | backend auto-tested; screens implemented, **not device-tested**; needs two accounts on two phones |
+| Reward Sprint | **not built; needs funding approval** |
+| Admin-created custom short challenges | partly: fixed presets only; configurable targets and durations exist in the API but not the UI |
