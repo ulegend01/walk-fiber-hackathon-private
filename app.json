@@ -8,7 +8,7 @@
     "scheme": "walklab",
     "android": {
       "package": "com.walklab.healthconnect",
-      "versionCode": 9,
+      "versionCode": 10,
       "blockedPermissions": [
         "android.permission.SYSTEM_ALERT_WINDOW",
         "android.permission.READ_EXTERNAL_STORAGE",

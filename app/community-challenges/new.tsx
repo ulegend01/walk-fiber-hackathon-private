@@ -77,13 +77,13 @@ export default function NewChallenge() {
         <View style={styles.artRow}>{ART_KEYS.map(key => <Pressable key={key} accessibilityRole="button" accessibilityLabel={`${ART[key].label} artwork`} accessibilityState={{ selected: template === key }} onPress={() => setTemplate(key)} style={[styles.art, template === key && styles.artOn]}><ChallengeArt template={key} size={46} /><Text style={styles.artLabel}>{ART[key].label}</Text></Pressable>)}</View>
         <Text style={styles.label}>Type</Text>
         <Chips value={kind} onChange={setKind} options={[{ id: 'total', label: 'Total steps' }, { id: 'days', label: 'Days reaching a goal' }]} />
-        {kind === 'days' ? <><Text style={styles.label}>Steps needed each day</Text><TextInput accessibilityLabel="Daily steps" value={dailySteps} onChangeText={setDailySteps} keyboardType="number-pad" style={styles.input} /></> : null}
+        {kind === 'days' ? <><Text style={styles.label}>Steps needed each day</Text><TextInput placeholderTextColor="#7C8A83" accessibilityLabel="Daily steps" value={dailySteps} onChangeText={setDailySteps} keyboardType="number-pad" style={styles.input} /></> : null}
         <Text style={styles.label}>{kind === 'total' ? 'Target steps' : 'Number of days to reach it'}</Text>
-        <TextInput accessibilityLabel="Target" value={target} onChangeText={setTarget} keyboardType="number-pad" style={styles.input} />
+        <TextInput placeholderTextColor="#7C8A83" accessibilityLabel="Target" value={target} onChangeText={setTarget} keyboardType="number-pad" style={styles.input} />
         <Text style={styles.label}>Starts</Text>
         <Chips value={start} onChange={setStart} options={[{ id: 'today', label: 'Today' }, { id: 'tomorrow', label: 'Tomorrow' }]} />
         <Text style={styles.label}>Length in days (1 to 60)</Text>
-        <TextInput accessibilityLabel="Length in days" value={length} onChangeText={setLength} keyboardType="number-pad" style={styles.input} />
+        <TextInput placeholderTextColor="#7C8A83" accessibilityLabel="Length in days" value={length} onChangeText={setLength} keyboardType="number-pad" style={styles.input} />
         <Text style={styles.label}>Who can find it</Text>
         <Chips value={visibility} onChange={setVisibility} options={[{ id: 'public', label: 'Anyone' }, { id: 'private', label: 'Invite code only' }]} />
         <Text style={styles.label}>Who takes part</Text>
