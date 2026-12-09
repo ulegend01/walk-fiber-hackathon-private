@@ -598,25 +598,76 @@ export class WalkService {
   }
 
   // ---- Social step sharing: opt-in, self-reported daily totals, social features only (never rewards). ----
-  socialSharing(user) {
+  /**
+   * Ownership policy for shared steps. One app install feeds social totals for ONE account at a time.
+   * - The first account to turn sharing on from an install claims it; it may share up to the last 35 days.
+   * - Another account on the same install is refused until the phone owner deliberately re-links it.
+   * - Re-linking takes effect from the NEXT day (UTC date + 1): the new account can only share later days, so the
+   *   same day is never counted for both accounts, and earlier days stay with the account that shared them.
+   * - Totals that match another account's history exactly (3+ days of 500+ steps) are refused.
+   * Limits: reinstalling or clearing app data produces a new install id; a tampered client can lie about anything.
+   */
+  socialDeviceHash(deviceId) {
+    const value = String(deviceId ?? '');
+    if (!/^[A-Za-z0-9_.-]{6,128}$/.test(value)) throw bad('This app version did not send a device binding. Update Walk and try again.');
+    return sha256(`walk-social-install:${value}`);
+  }
+
+  activeSocialLink(deviceHash) {
+    return this.db.prepare('SELECT * FROM social_device_links WHERE device_hash=? AND unlinked_at IS NULL').get(deviceHash);
+  }
+
+  socialSharing(user, deviceId) {
     const row = this.db.prepare('SELECT enabled FROM social_sharing WHERE user_id=?').get(user.id);
-    return { enabled: Boolean(row?.enabled), purpose: 'social-only' };
+    const result = { enabled: Boolean(row?.enabled), purpose: 'social-only' };
+    if (deviceId !== undefined && deviceId !== null) {
+      const link = this.activeSocialLink(this.socialDeviceHash(deviceId));
+      result.device = !link ? 'unlinked' : link.user_id === user.id ? 'linked-to-you' : 'linked-elsewhere';
+      result.firstDate = link && link.user_id === user.id ? link.first_date : undefined;
+    }
+    return result;
   }
 
   setSocialSharing(user, input) {
     const enabled = input.enabled === true;
     transaction(this.db, () => {
+      if (enabled) {
+        const hash = this.socialDeviceHash(input.deviceId);
+        const link = this.activeSocialLink(hash);
+        if (link && link.user_id !== user.id) throw conflict('This phone’s step history is linked to another Walk account. Re-link it to this account only if the phone now belongs to you.');
+        if (!link) {
+          const earliest = new Date(this.now().getTime() - 34 * 86400_000).toISOString().slice(0, 10);
+          this.db.prepare('INSERT INTO social_device_links (id,device_hash,user_id,first_date,linked_at) VALUES (?,?,?,?,?)').run(id('sdl'), hash, user.id, earliest, this.iso());
+        }
+      }
       this.db.prepare(`INSERT INTO social_sharing (user_id,enabled,updated_at) VALUES (?,?,?)
         ON CONFLICT(user_id) DO UPDATE SET enabled=excluded.enabled,updated_at=excluded.updated_at`).run(user.id, Number(enabled), this.iso());
-      // Data minimisation: turning sharing off removes what was shared.
+      // Data minimisation: turning sharing off removes what was shared. The install stays linked to this account.
       if (!enabled) this.db.prepare('DELETE FROM social_daily_steps WHERE user_id=?').run(user.id);
       this.audit(user.id, enabled ? 'social.sharing_enabled' : 'social.sharing_disabled', 'user', user.id, {});
     });
-    return this.socialSharing(user);
+    return this.socialSharing(user, input.deviceId);
+  }
+
+  relinkSocialDevice(user, input) {
+    if (input.confirm !== true) throw bad('Confirm that this phone now belongs to this account.');
+    const hash = this.socialDeviceHash(input.deviceId);
+    let firstDate;
+    transaction(this.db, () => {
+      const link = this.activeSocialLink(hash);
+      if (link && link.user_id === user.id) { firstDate = link.first_date; return; }
+      firstDate = new Date(this.now().getTime() + 86400_000).toISOString().slice(0, 10);
+      if (link) this.db.prepare('UPDATE social_device_links SET unlinked_at=? WHERE id=?').run(this.iso(), link.id);
+      this.db.prepare('INSERT INTO social_device_links (id,device_hash,user_id,first_date,linked_at) VALUES (?,?,?,?,?)').run(id('sdl'), hash, user.id, firstDate, this.iso());
+      this.audit(user.id, 'social.device_relinked', 'user', user.id, { previousAccount: link?.user_id ?? null, firstDate });
+    });
+    return { linked: true, firstDate };
   }
 
   submitSocialSteps(user, input) {
     if (!this.socialSharing(user).enabled) throw forbidden('Turn on step sharing before sharing daily totals.');
+    const link = this.activeSocialLink(this.socialDeviceHash(input.deviceId));
+    if (!link || link.user_id !== user.id) throw forbidden('This phone’s step history is linked to another Walk account, so it was not shared.');
     const days = Array.isArray(input.days) ? input.days : [];
     if (!days.length || days.length > 31) throw bad('Send between 1 and 31 daily totals.');
     const today = this.now();
@@ -630,6 +681,12 @@ export class WalkService {
       if (!Number.isInteger(steps) || steps < 0 || steps > 100_000) throw bad('Daily steps must be a whole number from 0 to 100,000.');
       rows.set(day.localDate, steps);
     }
+    // Days before this account's link date belong to an earlier account on this phone (or predate the link).
+    let ignored = 0;
+    for (const localDate of [...rows.keys()]) if (localDate < link.first_date) { rows.delete(localDate); ignored += 1; }
+    const identical = [...rows].filter(([localDate, steps]) => steps >= 500
+      && this.db.prepare('SELECT 1 FROM social_daily_steps WHERE user_id<>? AND local_date=? AND steps=?').get(user.id, localDate, steps)).length;
+    if (identical >= 3) throw conflict('These daily totals match another account’s step history exactly, so they were not shared. One person’s steps can count for one account only.');
     const stamp = this.iso();
     transaction(this.db, () => {
       for (const [localDate, steps] of rows) {
@@ -637,7 +694,7 @@ export class WalkService {
           ON CONFLICT(user_id,local_date) DO UPDATE SET steps=excluded.steps,reported_at=excluded.reported_at`).run(user.id, localDate, steps, stamp);
       }
     });
-    return { saved: rows.size };
+    return { saved: rows.size, ignoredBeforeLink: ignored, firstDate: link.first_date };
   }
 
   /** Ranks community members who chose to share. Members who did not are only counted, never named. */

@@ -66,7 +66,8 @@ export function createHttpServer({ service, allowedOrigins = [], publicHtml = ''
       if (request.method === 'GET' && match) return send(response, 200, { members: service.communityMembers(user, match[1]) });
       match = url.pathname.match(/^\/v1\/communities\/([^/]+)\/join$/);
       if (request.method === 'POST' && match) return send(response, 200, service.joinPublicCommunity(user, match[1]));
-      if (request.method === 'GET' && url.pathname === '/v1/social/sharing') return send(response, 200, service.socialSharing(user));
+      if (request.method === 'GET' && url.pathname === '/v1/social/sharing') return send(response, 200, service.socialSharing(user, url.searchParams.get('deviceId')));
+      if (request.method === 'POST' && url.pathname === '/v1/social/relink') return send(response, 200, service.relinkSocialDevice(user, body));
       if (request.method === 'PUT' && url.pathname === '/v1/social/sharing') return send(response, 200, service.setSocialSharing(user, body));
       if (request.method === 'PUT' && url.pathname === '/v1/social/steps') return send(response, 200, service.submitSocialSteps(user, body));
       if (request.method === 'GET' && url.pathname === '/v1/test-races') return send(response, 200, { races: service.listTestRaces(user), canCreate: service.canCreateTestRace(user) });

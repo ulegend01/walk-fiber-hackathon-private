@@ -423,13 +423,13 @@ test('social step sharing is opt-in, private by default, removable, and never to
   service.joinPublicCommunity(b, community.id); service.joinPublicCommunity(c, community.id);
 
   assert.deepEqual(service.socialSharing(a), { enabled: false, purpose: 'social-only' });
-  assert.throws(() => service.submitSocialSteps(a, { days: [{ localDate: '2026-12-09', steps: 5000 }] }), /Turn on step sharing/);
-  service.setSocialSharing(a, { enabled: true }); service.setSocialSharing(b, { enabled: true });
-  service.submitSocialSteps(a, { days: [{ localDate: '2026-12-08', steps: 9000 }, { localDate: '2026-12-09', steps: 4000 }] });
-  service.submitSocialSteps(b, { days: [{ localDate: '2026-12-09', steps: 13000 }] });
-  assert.throws(() => service.submitSocialSteps(a, { days: [{ localDate: '2026-12-09', steps: 100001 }] }), /0 to 100,000/);
-  assert.throws(() => service.submitSocialSteps(a, { days: [{ localDate: '2026-10-01', steps: 10 }] }), /last 35 days/);
-  assert.throws(() => service.submitSocialSteps(a, { days: [{ localDate: '2026-12-09', steps: -1 }] }), /whole number/);
+  assert.throws(() => service.submitSocialSteps(a, { deviceId: 'dev-a-111111', days: [{ localDate: '2026-12-09', steps: 5000 }] }), /Turn on step sharing/);
+  service.setSocialSharing(a, { enabled: true, deviceId: 'dev-a-111111' }); service.setSocialSharing(b, { enabled: true, deviceId: 'dev-b-111111' });
+  service.submitSocialSteps(a, { deviceId: 'dev-a-111111', days: [{ localDate: '2026-12-08', steps: 9000 }, { localDate: '2026-12-09', steps: 4000 }] });
+  service.submitSocialSteps(b, { deviceId: 'dev-b-111111', days: [{ localDate: '2026-12-09', steps: 13000 }] });
+  assert.throws(() => service.submitSocialSteps(a, { deviceId: 'dev-a-111111', days: [{ localDate: '2026-12-09', steps: 100001 }] }), /0 to 100,000/);
+  assert.throws(() => service.submitSocialSteps(a, { deviceId: 'dev-a-111111', days: [{ localDate: '2026-10-01', steps: 10 }] }), /last 35 days/);
+  assert.throws(() => service.submitSocialSteps(a, { deviceId: 'dev-a-111111', days: [{ localDate: '2026-12-09', steps: -1 }] }), /whole number/);
 
   const board = service.socialLeaderboard(a, community.id, '2026-12-03', '2026-12-09');
   assert.deepEqual(board.entries.map(e => [e.handle, e.steps, e.rank, e.is_you]), [['soc_a_walk', 13000, 1, true], ['soc_b_walk', 13000, 1, false]]);
@@ -454,9 +454,9 @@ test('community overview: combined totals, contribution, rank, ties, corrections
   let card = service.socialOverview(a, '2026-12-03', '2026-12-09').communities[0];
   assert.deepEqual([card.member_count, card.sharing_count, card.total_steps, card.my_steps, card.my_rank, card.goal_steps], [3, 0, 0, null, null, null]);
 
-  service.setSocialSharing(a, { enabled: true }); service.setSocialSharing(b, { enabled: true });
-  service.submitSocialSteps(a, { days: [{ localDate: '2026-12-08', steps: 6000 }, { localDate: '2026-12-09', steps: 4000 }] });
-  service.submitSocialSteps(b, { days: [{ localDate: '2026-12-09', steps: 10000 }] });
+  service.setSocialSharing(a, { enabled: true, deviceId: 'dev-a-111111' }); service.setSocialSharing(b, { enabled: true, deviceId: 'dev-b-111111' });
+  service.submitSocialSteps(a, { deviceId: 'dev-a-111111', days: [{ localDate: '2026-12-08', steps: 6000 }, { localDate: '2026-12-09', steps: 4000 }] });
+  service.submitSocialSteps(b, { deviceId: 'dev-b-111111', days: [{ localDate: '2026-12-09', steps: 10000 }] });
   card = service.socialOverview(a, '2026-12-03', '2026-12-09').communities[0];
   assert.deepEqual([card.sharing_count, card.total_steps, card.today_steps, card.my_steps, card.my_rank], [2, 20000, 14000, 10000, 1], 'tie for first place');
   assert.equal(service.socialOverview(c, '2026-12-03', '2026-12-09').communities[0].my_rank, null, 'a non-sharing member sees no rank and contributes nothing');
@@ -465,13 +465,13 @@ test('community overview: combined totals, contribution, rank, ties, corrections
   assert.equal(service.socialOverview(a, '2026-12-03', '2026-12-09').unique_total_steps, 20000, 'people in two shared communities are counted once in the headline total');
 
   // Health Connect data changed: the corrected value replaces the old one
-  service.submitSocialSteps(a, { days: [{ localDate: '2026-12-09', steps: 1000 }] });
+  service.submitSocialSteps(a, { deviceId: 'dev-a-111111', days: [{ localDate: '2026-12-09', steps: 1000 }] });
   card = service.socialOverview(a, '2026-12-03', '2026-12-09').communities[0];
   assert.deepEqual([card.total_steps, card.my_steps, card.my_rank], [17000, 7000, 2]);
 
   // account isolation: uploading as another account never changes this one
   const before = database.prepare('SELECT steps FROM social_daily_steps WHERE user_id=? ORDER BY local_date').all(a.id).map(r => r.steps);
-  service.submitSocialSteps(b, { days: [{ localDate: '2026-12-08', steps: 2 }] });
+  service.submitSocialSteps(b, { deviceId: 'dev-b-111111', days: [{ localDate: '2026-12-08', steps: 2 }] });
   assert.deepEqual(database.prepare('SELECT steps FROM social_daily_steps WHERE user_id=? ORDER BY local_date').all(a.id).map(r => r.steps), before);
 
   // goals: owner only, validated, clearable
@@ -578,5 +578,89 @@ test('DEV test challenges: Friendly Race and Team Sprint are admin-created, unfu
 
   // none of this is reward or verified evidence
   for (const table of ['verified_activity', 'reward_claims', 'testnet_demo_activity_evidence']) assert.equal(database.prepare(`SELECT COUNT(*) c FROM ${table}`).get().c, 0);
+  database.close();
+});
+
+test('SOCIAL OWNERSHIP: one install feeds one account; re-linking is dated, never duplicates, and repeats safely', () => {
+  const database = openDatabase(':memory:');
+  const clock = { now: new Date('2026-12-09T12:00:00.000Z') };
+  const service = new WalkService({ database, fiber: new MockFiber(), attestation: new MockAttestation(), now: () => clock.now });
+  const [a, b] = ['own_a', 'own_b'].map(name => service.authenticate(register(service, name).token));
+  const community = service.createCommunity(a, { name: 'Shared phone crew', visibility: 'public' });
+  service.joinPublicCommunity(b, community.id);
+  const phone = 'family-phone-0001';
+  const days = [['2026-12-05', 25000], ['2026-12-06', 19000], ['2026-12-07', 13600], ['2026-12-08', 13500], ['2026-12-09', 5000]].map(([localDate, steps]) => ({ localDate, steps }));
+
+  // A claims the phone and shares real history.
+  service.setSocialSharing(a, { enabled: true, deviceId: phone });
+  assert.equal(service.submitSocialSteps(a, { deviceId: phone, days }).saved, 5);
+
+  // REPRODUCTION of the loophole: B signs in on the same phone. Turning sharing on is refused...
+  assert.throws(() => service.setSocialSharing(b, { enabled: true, deviceId: phone }), /linked to another Walk account/);
+  assert.equal(service.socialSharing(b, phone).device, 'linked-elsewhere');
+  // ...and even if B's sharing flag were on (e.g. enabled earlier), uploads from this phone are refused.
+  database.prepare("INSERT INTO social_sharing (user_id,enabled,updated_at) VALUES (?,1,'x')").run(b.id);
+  assert.throws(() => service.submitSocialSteps(b, { deviceId: phone, days }), /linked to another Walk account/);
+  assert.equal(database.prepare('SELECT COUNT(*) c FROM social_daily_steps WHERE user_id=?').get(b.id).c, 0, 'nothing leaked to B');
+
+  // A reinstalled copy (new install id) tries the same history for B: exact-match guard refuses it.
+  service.setSocialSharing(b, { enabled: true, deviceId: 'reinstalled-phone-9' });
+  assert.throws(() => service.submitSocialSteps(b, { deviceId: 'reinstalled-phone-9', days }), /match another account/);
+  assert.equal(database.prepare('SELECT COUNT(*) c FROM social_daily_steps WHERE user_id=?').get(b.id).c, 0);
+  // Genuinely different walking from another install is fine, and so is being in several communities.
+  assert.equal(service.submitSocialSteps(b, { deviceId: 'reinstalled-phone-9', days: [{ localDate: '2026-12-09', steps: 7777 }] }).saved, 1);
+
+  // The phone changes hands: B relinks it. Confirmation is required; effect starts the next day.
+  assert.throws(() => service.relinkSocialDevice(b, { deviceId: phone }), /Confirm/);
+  const relink = service.relinkSocialDevice(b, { deviceId: phone, confirm: true });
+  assert.equal(relink.firstDate, '2026-12-10');
+  assert.equal(service.relinkSocialDevice(b, { deviceId: phone, confirm: true }).firstDate, '2026-12-10', 'repeating the confirmation is harmless');
+  // A can no longer upload from this phone; its earlier contributions are preserved.
+  assert.throws(() => service.submitSocialSteps(a, { deviceId: phone, days }), /linked to another/);
+  assert.deepEqual(database.prepare('SELECT local_date,steps FROM social_daily_steps WHERE user_id=? ORDER BY local_date').all(a.id).map(r => r.steps), [25000, 19000, 13600, 13500, 5000]);
+  // B re-uploads the whole history from the phone: every day before the effective date is ignored, nothing duplicates.
+  clock.now = new Date('2026-12-10T08:00:00.000Z');
+  const upload = service.submitSocialSteps(b, { deviceId: phone, days: [...days, { localDate: '2026-12-10', steps: 900 }] });
+  assert.deepEqual([upload.saved, upload.ignoredBeforeLink], [1, 5]);
+  assert.equal(database.prepare('SELECT steps FROM social_daily_steps WHERE user_id=? AND local_date=?').get(b.id, '2026-12-05'), undefined);
+  // Overlapping periods: the same date never exists for both accounts from this phone.
+  const sameDate = database.prepare("SELECT local_date FROM social_daily_steps WHERE local_date>='2026-12-10' GROUP BY local_date HAVING COUNT(*)>1").all();
+  assert.deepEqual(sameDate, []);
+
+  // Repeated re-linking A -> B -> A -> B: each hop moves the effective date forward; old days never come back.
+  clock.now = new Date('2026-12-12T08:00:00.000Z');
+  assert.equal(service.relinkSocialDevice(a, { deviceId: phone, confirm: true }).firstDate, '2026-12-13');
+  assert.equal(service.submitSocialSteps(a, { deviceId: phone, days: [{ localDate: '2026-12-11', steps: 3000 }, { localDate: '2026-12-13', steps: 4000 }] }).saved, 1, 'A cannot claim the days B held the phone');
+  clock.now = new Date('2026-12-14T08:00:00.000Z');
+  assert.equal(service.relinkSocialDevice(b, { deviceId: phone, confirm: true }).firstDate, '2026-12-15');
+  assert.throws(() => service.submitSocialSteps(a, { deviceId: phone, days: [{ localDate: '2026-12-13', steps: 1 }] }), /linked to another/);
+  assert.equal(database.prepare("SELECT COUNT(*) c FROM social_device_links WHERE unlinked_at IS NULL").get().c, 2, 'one active link per install (phone + reinstalled copy)');
+  assert.equal(database.prepare("SELECT COUNT(*) c FROM social_device_links WHERE device_hash=? AND unlinked_at IS NULL").get(service.socialDeviceHash(phone)).c, 1);
+
+  // Social totals are still separate from rewards.
+  assert.equal(database.prepare('SELECT COUNT(*) c FROM verified_activity').get().c, 0);
+  database.close();
+});
+
+test('SOCIAL OWNERSHIP: interleaved uploads from two accounts on one install cannot both land', () => {
+  const database = openDatabase(':memory:');
+  const service = new WalkService({ database, fiber: new MockFiber(), attestation: new MockAttestation(), now: () => new Date('2026-12-09T12:00:00.000Z') });
+  const [a, b] = ['race_a', 'race_b'].map(name => service.authenticate(register(service, name).token));
+  service.setSocialSharing(a, { enabled: true, deviceId: 'shared-install-77' });
+  database.prepare("INSERT INTO social_sharing (user_id,enabled,updated_at) VALUES (?,1,'x')").run(b.id);
+  const attempts = [a, b, a, b, b, a].map((user, index) => { try { return service.submitSocialSteps(user, { deviceId: 'shared-install-77', days: [{ localDate: '2026-12-09', steps: 4000 + index }] }); } catch (error) { return error; } });
+  assert.equal(attempts.filter(x => x instanceof Error).length, 3, 'every upload by B is refused');
+  assert.equal(database.prepare("SELECT COUNT(DISTINCT user_id) c FROM social_daily_steps").get().c, 1);
+  database.close();
+});
+
+test('TEST RACES: one install cannot contribute through several accounts in the same competition', async () => {
+  const { service, sponsor, participants, database } = await demoSetup(2);
+  const race = service.createTestRace(sponsor, { kind: 'race', title: 'Friendly Race', targetSteps: 500, durationMinutes: 60 });
+  service.joinTestRace(participants[0], race.id, { deviceId: 'one-install-xyz' });
+  assert.throws(() => service.joinTestRace(participants[1], race.id, { deviceId: 'one-install-xyz' }), /already takes part/);
+  // the same install may still take part in a different competition
+  const other = service.createTestRace(sponsor, { kind: 'race', title: 'Second race', targetSteps: 500, durationMinutes: 60 });
+  assert.ok(service.joinTestRace(participants[1], other.id, { deviceId: 'one-install-xyz' }).joined);
   database.close();
 });

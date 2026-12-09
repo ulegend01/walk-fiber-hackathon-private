@@ -288,6 +288,16 @@ export function openDatabase(path) {
       FOREIGN KEY (race_id) REFERENCES test_races(id) ON DELETE CASCADE,
       FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
     );
+    CREATE TABLE IF NOT EXISTS social_device_links (
+      id TEXT PRIMARY KEY,
+      device_hash TEXT NOT NULL,
+      user_id TEXT NOT NULL,
+      first_date TEXT NOT NULL,
+      linked_at TEXT NOT NULL,
+      unlinked_at TEXT,
+      FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+    );
+    CREATE UNIQUE INDEX IF NOT EXISTS idx_social_link_active ON social_device_links(device_hash) WHERE unlinked_at IS NULL;
     CREATE TABLE IF NOT EXISTS community_goals (
       community_id TEXT PRIMARY KEY,
       weekly_steps INTEGER NOT NULL CHECK (weekly_steps BETWEEN 1000 AND 10000000),
