@@ -1,8 +1,7 @@
 import * as SecureStore from 'expo-secure-store';
-import { datesForRecords, rememberRecordDays } from '../data/database';
 import { aggregateGroupByDuration, aggregateRecord, getChanges, getGrantedPermissions, initialize, requestPermission } from 'react-native-health-connect';
 
-import { upsertVerifiedActivity } from '../data/database';
+import { datesForRecords, rememberRecordDays, upsertVerifiedActivity } from '../data/database';
 import { addDays, dateKey } from '../domain';
 
 export type StepAccess = 'granted' | 'denied' | 'unavailable';
