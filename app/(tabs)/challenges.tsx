@@ -85,9 +85,11 @@ export default function ChallengesRoute() {
   for (const c of sponsored) {
     if (c.phase === 'funding' || c.phase === 'cancelled') continue;
     const joined = Boolean(c.joined);
+    const places = (c as unknown as { allocation?: { places?: { available?: number } } }).allocation?.places;
+    const full = !joined && places?.available === 0; // every guaranteed place is reserved: joining is closed
     const reached = joined && c.verified_steps >= c.target_steps;
     const state: Filter = c.phase === 'upcoming' ? 'upcoming' : c.phase === 'completed' ? 'completed' : 'active';
-    const pill = Number(c.claimed) > 0 ? 'REWARD CLAIMED' : reached ? 'TARGET REACHED' : joined ? (state === 'completed' ? 'ENDED' : 'IN PROGRESS') : state === 'upcoming' ? 'COMING UP' : state === 'completed' ? 'ENDED' : 'OPEN';
+    const pill = Number(c.claimed) > 0 ? 'REWARD CLAIMED' : reached ? 'TARGET REACHED' : joined ? (state === 'completed' ? 'ENDED' : 'IN PROGRESS') : state === 'upcoming' ? 'COMING UP' : state === 'completed' ? 'ENDED' : full ? 'FULL' : 'OPEN';
     items.push({ key: `r-${c.id}`, category: 'sponsored', title: c.title, art: 'summit', joined, state,
       meta: `${Number(c.target_steps).toLocaleString()} steps · ${shortDate(c.starts_on)} to ${shortDate(c.ends_on)} · by ${c.sponsor_name}`,
       pill, tone: Number(c.claimed) > 0 || reached ? 'success' : joined ? 'success' : 'neutral',
