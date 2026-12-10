@@ -297,6 +297,9 @@ export class WalkService {
     const timezone = requiredText(input.timezone, 1, 100, 'timezone');
     try { new Intl.DateTimeFormat('en-US', { timeZone: timezone }).format(this.now()); }
     catch { throw bad('The device time zone is invalid.'); }
+    // Evidence is accepted until the claim deadline (the published last day for the whole programme). A decision that arrives later is protected by the grace period in closeCampaign.
+    const lastEvidenceDay = challenge.claim_deadline && challenge.claim_deadline > challenge.ends_on ? challenge.claim_deadline : challenge.ends_on;
+    if (this.now().toISOString().slice(0, 10) > lastEvidenceDay) throw conflict(`The period for submitting activity for this campaign ended on ${lastEvidenceDay}.`);
     let records = validateDemoRecords(input.records, timezone, challenge, this.now());
     // Policy: activity must be performed after joining unless a challenge states otherwise. Late uploads are fine;
     // activity that started before the participant joined is not.

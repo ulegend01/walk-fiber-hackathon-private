@@ -2,12 +2,17 @@ import { Stack } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
+import { Text, View } from 'react-native';
 import { colors } from '../src/theme';
+
+// A build pointed at a loopback server is the isolated FIXTURE environment: say so on every screen, so it can never be mistaken for the live service.
+const FIXTURE_BUILD = /^http:\/\/(127\.0\.0\.1|localhost)/.test(process.env.EXPO_PUBLIC_WALK_API_URL ?? '');
 
 export default function RootLayout() {
   return (
     <SafeAreaProvider>
       <StatusBar style="dark" />
+      {FIXTURE_BUILD ? <View accessibilityRole="alert" style={{ backgroundColor: '#8A2A1B', paddingTop: 30, paddingBottom: 6 }}><Text style={{ color: '#FFFFFF', fontSize: 12, fontWeight: '900', textAlign: 'center' }}>FIXTURE ENVIRONMENT · synthetic data · mock payments · not the live Walk</Text></View> : null}
       <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: colors.background } }}>
         <Stack.Screen name="index" />
         <Stack.Screen name="onboarding" />

@@ -24,6 +24,7 @@ const notFound = message => httpError(404, message);
 
 export const CUSTODY_DISCLOSURE = 'Custodial testnet wallet. Walk holds the funds and the keys; you hold a claim on them. Balances are test tokens with no real-world value, backed by testnet CKB on a Walk-operated Fiber node. Credits from challenges are ledger entries, not Fiber payments. Withdrawals pay a Fiber testnet invoice that you provide.';
 
+const CLAIM_GRACE_DAYS = 3;
 export class WalkWallet {
   constructor(service, { enabled = false } = {}) {
     this.service = service;
@@ -298,6 +299,12 @@ export class WalkWallet {
     if (this.db.prepare("SELECT 1 FROM reward_claims WHERE challenge_id=? AND status IN ('queued','paying')").get(challengeId)) throw conflict('A payout is still in progress, so the outcome is not certain yet.');
     // A sponsor cannot sit on a review to reclaim someone's reward: while evidence is undecided, nothing is released.
     if (this.db.prepare("SELECT 1 FROM testnet_demo_activity_evidence WHERE challenge_id=? AND status='pending'").get(challengeId)) throw conflict('Some activity evidence is still waiting for your review. Approve or reject it first; until then those rewards stay reserved.');
+    // Grace after a late decision: someone approved after the deadline keeps 3 days to claim, so a slow review never costs them the reward.
+    const lateApproval = this.db.prepare("SELECT MAX(reviewed_at) at FROM testnet_demo_activity_evidence WHERE challenge_id=? AND status='approved' AND substr(reviewed_at,1,10)>?").get(challengeId, lastDay)?.at;
+    if (lateApproval) {
+      const until = new Date(Date.parse(lateApproval) + CLAIM_GRACE_DAYS * 86400000);
+      if (this.service.now() < until) throw conflict(`Evidence was approved after the claim deadline, so those participants can claim until ${until.toISOString().slice(0, 10)}. Close the campaign after that.`);
+    }
     let released = 0n;
     transaction(this.db, () => {
       const fresh = this.service.getChallenge(challengeId);

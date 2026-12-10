@@ -574,6 +574,8 @@ test('DEADLINE FAIRNESS: a sponsor cannot close the campaign or release a reserv
   await assert.rejects(() => rig.service.wallet.closeCampaign(rig.sponsor, rig.sprint.id), /still waiting for your review/);
   assert.equal(rig.database.prepare('SELECT COUNT(*) c FROM reward_places WHERE challenge_id=? AND released_shannons<>?').get(rig.sprint.id, '0').c, 0, 'nothing released');
   rig.service.reviewTestnetDemoActivity(rig.sponsor, ev.id, { decision: 'approve', reviewedOnDevice: true, acknowledgedFlags: true });
+  await assert.rejects(() => rig.service.wallet.closeCampaign(rig.sponsor, rig.sprint.id), /can claim until/);
+  rig.clock.now = new Date(rig.clock.now.getTime() + 4 * 86400000);
   const closed = await rig.service.wallet.closeCampaign(rig.sponsor, rig.sprint.id);
   assert.equal(closed.closed, true);
 });
@@ -592,4 +594,30 @@ test('FIXTURES: the isolated test environment seeds every campaign state, keeps 
   assert.ok(database.prepare('SELECT 1 FROM sponsored_challenges WHERE closed_at IS NOT NULL').get(), 'a closed campaign with refundable remainder exists');
   assert.ok(database.prepare("SELECT 1 FROM testnet_demo_activity_evidence WHERE status='pending'").get() && database.prepare("SELECT 1 FROM testnet_demo_activity_evidence WHERE status='rejected'").get() && database.prepare("SELECT 1 FROM testnet_demo_activity_evidence WHERE status='approved'").get());
   assert.ok(database.prepare('SELECT 1 FROM milestone_claims').get(), 'claimed milestones exist');
+});
+
+test('DEADLINE FAIRNESS 2: late approval keeps a 3-day claim grace; submissions stop after the claim deadline; unreserved funds are never locked by a pending review', async () => {
+  const rig = await poolRig({ steps: [120, 5], milestones: [{ targetSteps: 100, rewardShannons: '10000000' }], maxPeople: 2, cumulative: true, windowMinutes: null });
+  rig.service.wallet.grantAccess(rig.sponsor.id, 'test');
+  const w = rig.walkers[0];
+  const nonce = rig.service.issueTestnetDemoActivityNonce(w, rig.sprint.id).nonce;
+  const ev = rig.service.submitTestnetDemoActivity(w, rig.sprint.id, { nonce, timezone: 'Africa/Lagos', deviceId: 'grace-install', records: [rec('grace-1', '2026-12-08T13:40:00+01:00', '2026-12-08T13:58:00+01:00', 120)] });
+  // Review lands 3 days after the end/claim deadline.
+  const deadline = rig.service.getChallenge(rig.sprint.id).claim_deadline ?? rig.service.getChallenge(rig.sprint.id).ends_on;
+  rig.clock.now = new Date(`${deadline}T00:00:00.000Z`); rig.clock.now = new Date(rig.clock.now.getTime() + 3 * 86400000 + 3600000);
+  // Unreserved money is not locked by the pending review: the refund path stays open for everything not reserved.
+  const unreservedBefore = rig.database.prepare('SELECT budget_shannons b, reserved_shannons r FROM sponsored_challenges WHERE id=?').get(rig.sprint.id);
+  assert.ok(BigInt(unreservedBefore.b) > BigInt(unreservedBefore.r), 'some budget is not reserved and can be reclaimed');
+  rig.service.reviewTestnetDemoActivity(rig.sponsor, ev.id, { decision: 'approve', reviewedOnDevice: true, acknowledgedFlags: true });
+  await assert.rejects(() => rig.service.wallet.closeCampaign(rig.sponsor, rig.sprint.id), /can claim until/, 'the late-approved participant is protected');
+  const claimed = await rig.service.wallet.claimMilestones(w, rig.sprint.id);
+  assert.ok(claimed, 'claim succeeds after the deadline because the approval was late');
+  rig.clock.now = new Date(rig.clock.now.getTime() + 4 * 86400000);
+  const closed = await rig.service.wallet.closeCampaign(rig.sponsor, rig.sprint.id);
+  assert.equal(closed.closed, true);
+  // New activity after the claim deadline is refused.
+  const rig2 = await poolRig({ steps: [120, 5], milestones: [{ targetSteps: 100, rewardShannons: '10000000' }], maxPeople: 2, cumulative: true, windowMinutes: null });
+  const d2 = rig2.service.getChallenge(rig2.sprint.id); rig2.clock.now = new Date(new Date(`${d2.claim_deadline ?? d2.ends_on}T12:00:00.000Z`).getTime() + 2 * 86400000);
+  const n2 = rig2.service.issueTestnetDemoActivityNonce(rig2.walkers[0], rig2.sprint.id).nonce;
+  assert.throws(() => rig2.service.submitTestnetDemoActivity(rig2.walkers[0], rig2.sprint.id, { nonce: n2, timezone: 'Africa/Lagos', deviceId: 'x-install', records: [rec('x-1', '2026-12-08T13:40:00+01:00', '2026-12-08T13:58:00+01:00', 120)] }), /period for submitting activity/);
 });

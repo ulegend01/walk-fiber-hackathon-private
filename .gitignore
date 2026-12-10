@@ -61,3 +61,4 @@ testnet-demo-policy.json
 .env.local
 
 backend/test-env/data/
+backend/test-env/data-server.log
