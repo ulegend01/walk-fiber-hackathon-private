@@ -40,7 +40,7 @@
     "ios": "expo run:ios",
     "web": "expo start --web",
     "lint": "expo lint",
-    "test": "tsc -p tsconfig.domain-test.json && node tests/domain.test.cjs && node tests/qr.test.cjs && node --no-warnings tests/isolation.test.cjs && node --test backend/test/*.test.mjs",
+    "test": "tsc -p tsconfig.domain-test.json && node tests/domain.test.cjs && node tests/qr.test.cjs && node --no-warnings tests/isolation.test.cjs && node --no-warnings tests/upgrade.test.cjs && node --test backend/test/*.test.mjs",
     "backend:test": "node --test backend/test/*.test.mjs",
     "backend:start": "node backend/src/server.mjs",
     "backend:grant-testnet-sponsor": "node backend/src/grant-testnet-sponsor.mjs",
