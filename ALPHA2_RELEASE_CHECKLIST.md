@@ -76,3 +76,6 @@ Fresh `git clone` of commit after `.npmrc` fix, then exactly the README steps: `
 
 ## Primary phone (Xiaomi 13T)
 Not updated: the phone was not connected (only the Xiaomi 12X was visible to `adb`). Plan when connected: confirm device model, then `adb install -r artifacts/Walk-1.4.0-alpha2-arm64.apk` (no uninstall, no data clearing), verify the installed file's md5 and that accounts, goals and history are intact.
+
+## Primary phone (Xiaomi 13T, model 2306EPN60G, Android 16): Alpha 2 installed over the existing app (2026-12-10, 16:48)
+Before: candidate 9 (md5 `3e1ec5b2…8dc820`), first install 2026-12-07. `adb install -r artifacts/Walk-1.4.0-alpha2-arm64.apk` -> Success; first-install time unchanged (not a reinstall); installed md5 `c660e6c3ebb714f450ac905cdec0a4da` equals the published file. No uninstall, no data cleared. After launch (Walk verified as the foreground app before capture): opens straight on Home as "Hi, [ACCOUNT IDENTIFIER REDACTED]", [ACTIVITY TOTAL REDACTED] today, 8-day streak, goal 2,000, 7-day history intact, wallet shortcut with its attention dot present, no crash. Screenshot `artifacts/shots/primary-13t-alpha2-home.png`. Accounts, communities, challenges, wallet and rewards were not touched by the install; only Home was inspected, the other screens were not re-checked. This supersedes the "pending" note above.
