@@ -7,19 +7,19 @@ import { getOrCreateLocalSubjectId } from '../src/data/session';
 import { colors } from '../src/theme';
 
 export default function EntryRoute() {
-  const [destination, setDestination] = useState<'onboarding' | 'app' | null>(null);
+  const [destination, setDestination] = useState<'welcome' | 'app' | null>(null);
 
   useEffect(() => {
     let mounted = true;
     void (async () => {
       const subjectId = await getOrCreateLocalSubjectId();
       const profile = await getProfile(subjectId);
-      if (mounted) setDestination(profile ? 'app' : 'onboarding');
+      if (mounted) setDestination(profile ? 'app' : 'welcome');
     })();
     return () => { mounted = false; };
   }, []);
 
-  if (destination === 'onboarding') return <Redirect href="/onboarding" />;
+  if (destination === 'welcome') return <Redirect href="/welcome" />;
   if (destination === 'app') return <Redirect href="/(tabs)" />;
   return (
     <View style={styles.loading}>

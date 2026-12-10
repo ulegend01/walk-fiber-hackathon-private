@@ -10,6 +10,7 @@ import { emitDataChanged } from '../src/data/refresh';
 import { KeyboardAwareScrollView } from '../src/components/keyboard';
 import { ActionButton, Avatar, StatePanel } from '../src/components/ui';
 import { addDays, dateKey, weekStart } from '../src/domain';
+import { ACCOUNT_REASONS, accountHref } from '../src/data/authPrompt';
 import { colors } from '../src/theme';
 
 type Person = { requestId?: string; userId: string; displayName: string; handle: string };
@@ -55,7 +56,7 @@ export default function Friends() {
       <Pressable accessibilityRole="button" accessibilityLabel="Back" onPress={() => router.back()} style={styles.back}><ArrowLeft color={colors.forest} size={22} /></Pressable>
       <Text style={styles.eyebrow}>WALK TOGETHER</Text>
       <Text style={styles.heading}>Friends</Text>
-      {signedIn === false ? <StatePanel title="Sign in to add friends" body="Friends are connected through Walk accounts." action={<ActionButton label="Sign in" onPress={() => router.push('/auth')} />} /> : null}
+      {signedIn === false ? <StatePanel title="Add friends with a Walk account" body={ACCOUNT_REASONS.friends} action={<View style={{ gap: 10 }}><ActionButton label="Create account" onPress={() => router.push(accountHref('friends', '/friends'))} /><ActionButton label="Sign in" tone="light" onPress={() => router.push(accountHref('friends', '/friends', 'login'))} /></View>} /> : null}
       {signedIn ? <>
         <Text style={styles.label}>Find a friend by handle</Text>
         <View style={styles.searchRow}><TextInput accessibilityLabel="Friend handle" value={query} onChangeText={value => { setQuery(value); setResults(null); }} autoCapitalize="none" autoCorrect={false} placeholder="@handle (3+ letters)" placeholderTextColor={colors.muted} style={styles.input} returnKeyType="search" onSubmitEditing={search} /><ActionButton label="Search" disabled={query.trim().replace('@', '').length < 3} onPress={search} /></View>

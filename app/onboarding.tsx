@@ -21,18 +21,18 @@ export default function OnboardingRoute() {
     finally { setBusy(false); }
   }
   return <SafeAreaView edges={['top']} style={styles.screen}><KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={styles.flex}><ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
-    <Text style={styles.logo}>walk.</Text><Text style={styles.eyebrow}>A FRESH START</Text><Text style={styles.title}>Fitness that fits your life.</Text><Text style={styles.intro}>Set up your private profile. You can track steps and use free challenges without creating an account or connecting a wallet.</Text>
+    <Text style={styles.logo}>walk.</Text><Text style={styles.eyebrow}>EXPLORE WALK</Text><Text style={styles.title}>Set up your profile</Text><Text style={styles.intro}>Track your steps, set a goal and try free challenges. Create an account whenever you want friends and communities. Everything you record here comes with you.</Text>
     <Text style={styles.label}>Name</Text><TextInput accessibilityLabel="Name" autoCapitalize="words" onChangeText={setDisplayName} placeholder="What should we call you?" placeholderTextColor={colors.muted} style={styles.input} value={displayName}/>
     <Text style={styles.label}>Handle</Text><TextInput accessibilityLabel="Handle" autoCapitalize="none" autoCorrect={false} onChangeText={setHandle} placeholder="Choose a handle" placeholderTextColor={colors.muted} style={styles.input} value={handle}/>
     <Text style={styles.label}>Daily step goal</Text><TextInput accessibilityLabel="Daily step goal" keyboardType="number-pad" maxLength={6} onChangeText={value => setGoal(value.replace(/\D/g, ''))} placeholder="8,000" placeholderTextColor={colors.muted} style={styles.input} value={goal}/>
     <Text style={styles.factsTitle}>What to expect</Text>
     <Text style={styles.fact}>• Steps: Walk asks Android’s Health Connect for permission, then reads steps on this phone. You can say no and still use the app.</Text>
     <Text style={styles.fact}>• Sharing is off until you turn it on. Only daily totals are shared, and only with the communities and friends you choose. You can switch it off any time, which deletes what you shared.</Text>
-    <Text style={styles.fact}>• Free challenges need no wallet. Some challenges are sponsored on a test network: the rewards are test tokens with no real-world value, and Walk never holds your money.</Text>
+    <Text style={styles.fact}>• Free challenges need nothing extra. Some challenges are sponsored and give test rewards with no real-world value; they are optional.</Text>
     <Text style={styles.fact}>• This is an early test version. Use Settings → Send feedback to tell us what is broken or confusing.</Text>
     {error ? <Text accessibilityRole="alert" style={styles.error}>{error}</Text> : null}
-    <ActionButton busy={busy} disabled={displayName.trim().length < 2 || handle.trim().length < 3} label="Continue privately" onPress={save}/>
-    <Link href="/auth" style={styles.link}>Have a shared account? Sign in</Link>
+    <ActionButton busy={busy} disabled={displayName.trim().length < 2 || handle.trim().length < 3} label="Continue" onPress={save}/>
+    <Link href="/auth" style={styles.link}>Already have an account? Sign in</Link>
   </ScrollView></KeyboardAvoidingView></SafeAreaView>;
 }
 

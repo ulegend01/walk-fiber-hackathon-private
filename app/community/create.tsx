@@ -6,8 +6,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { apiRequest, getSharedUser } from '../../src/api/client';
 import { ActionButton } from '../../src/components/ui';
-import { createLocalCommunity, getProfile } from '../../src/data/database';
-import { getOrCreateLocalSubjectId } from '../../src/data/session';
+import { accountHref } from '../../src/data/authPrompt';
 import { colors } from '../../src/theme';
 
 export default function CommunityCreateRoute() {
@@ -19,15 +18,10 @@ export default function CommunityCreateRoute() {
     try {
       setBusy(true); setError('');
       const account = await getSharedUser();
-      let communityId: string;
-      if (account) {
-        const community = await apiRequest<{ id: string }>('/v1/communities', { method: 'POST', body: JSON.stringify({ name, description, visibility }) });
-        communityId = community.id;
-      } else {
-        const subject = await getOrCreateLocalSubjectId(); const profile = await getProfile(subject);
-        if (!profile) { router.push('/onboarding'); return; }
-        communityId = await createLocalCommunity(profile.id, { name, description, visibility });
-      }
+      // Communities are shared, so they need an account (the server enforces this too). Ask for one, then come back here.
+      if (!account) { router.push(accountHref('community', '/community/create')); return; }
+      const community = await apiRequest<{ id: string }>('/v1/communities', { method: 'POST', body: JSON.stringify({ name, description, visibility }) });
+      const communityId = community.id;
       router.replace({ pathname: '/community/[id]', params: { id: communityId } });
     } catch (caught) { setError(caught instanceof Error ? caught.message : 'Could not create this community.'); }
     finally { setBusy(false); }

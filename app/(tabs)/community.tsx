@@ -9,7 +9,8 @@ import { apiRequest, getSharedUser, type SharedUser } from '../../src/api/client
 import { formatSteps } from '../../src/components/charts';
 import { SharingPanel } from '../../src/components/social';
 import type { SharingState } from '../../src/data/social';
-import { Avatar, SectionTitle, StatePanel, StatusPill } from '../../src/components/ui';
+import { ActionButton, Avatar, SectionTitle, StatePanel, StatusPill } from '../../src/components/ui';
+import { ACCOUNT_REASONS, accountHref } from '../../src/data/authPrompt';
 import { getProfile, listUserCommunities, type LocalCommunity } from '../../src/data/database';
 import { getOrCreateLocalSubjectId } from '../../src/data/session';
 import { useActivity } from '../../src/data/useActivity';
@@ -37,11 +38,12 @@ export default function SocialRoute() {
   const [friendsInfo, setFriendsInfo] = useState<{ friends: number; incoming: number } | null>(null);
   const [local, setLocal] = useState<LocalCommunity[]>([]);
   const [error, setError] = useState('');
+  const [offline, setOffline] = useState(false);
   const [loading, setLoading] = useState(true);
   const lastAccountId = useRef<string | null | undefined>(undefined);
 
   const load = useCallback(async (which: Period) => {
-    setLoading(true); setError('');
+    setLoading(true); setError(''); setOffline(false);
     try {
       const profile = await getProfile(await getOrCreateLocalSubjectId());
       setLocal(profile ? await listUserCommunities(profile.id) : []);
@@ -59,7 +61,7 @@ export default function SocialRoute() {
         setFriendsInfo({ friends: people.friends.length, incoming: people.incoming.length });
         setOverview(mine); setDiscover(open.communities.filter(group => !group.joined));
       } else { setOverview(null); setDiscover([]); setFriendsInfo(null); }
-    } catch (caught) { setError(caught instanceof Error ? caught.message : 'Communities could not be refreshed.'); }
+    } catch (caught) { setOffline(!(caught as { status?: number }).status); setError(caught instanceof Error ? caught.message : 'Communities could not be refreshed.'); }
     finally { setLoading(false); }
   }, []);
   const reload = useCallback(() => load(period), [load, period]);
@@ -79,7 +81,7 @@ export default function SocialRoute() {
         </View>
       </View>
 
-      {account === undefined ? <StatePanel title="Loading your communities" body="Checking your account…" /> : !account ? <StatePanel title="Sign in to walk together" body="Communities, shared step totals and rankings need a Walk account. Your steps stay on this phone until you choose to share them." action={<Link href="/auth" style={styles.link}>Create account or sign in</Link>} /> : <>
+      {account === undefined && !loading && offline ? <StatePanel title="Can’t reach Walk" body="Friends and communities need an internet connection. You are still signed in, and your steps, goals and challenges keep working. Try again when you’re back online." action={<ActionButton label="Try again" onPress={() => void load(period)} />} /> : account === undefined ? <StatePanel title="Loading your communities" body="Checking your account…" /> : !account ? <StatePanel title="Walk together" body={ACCOUNT_REASONS.community} action={<View style={{ gap: 10 }}><ActionButton label="Create account" onPress={() => router.push(accountHref('community', '/(tabs)/community'))} /><ActionButton label="Sign in" tone="light" onPress={() => router.push(accountHref('community', '/(tabs)/community', 'login'))} /></View>} /> : <>
         <Pressable accessibilityRole="button" accessibilityLabel={friendsInfo?.incoming ? `Friends, ${friendsInfo.incoming} requests waiting` : 'Friends'} onPress={() => router.push('/friends')} style={styles.friendsRow}>
           <View style={styles.friendsIcon}><UserRoundPlus color={colors.forest} size={20} /></View>
           <View style={{ flex: 1 }}><Text style={styles.friendsTitle}>Friends</Text><Text style={styles.friendsSub}>{friendsInfo ? `${friendsInfo.friends} friend${friendsInfo.friends === 1 ? '' : 's'} · find people by username` : 'Find people by username'}</Text></View>

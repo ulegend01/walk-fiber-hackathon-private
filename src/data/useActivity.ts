@@ -18,6 +18,8 @@ export type ActivityState = {
   syncing: boolean;
   lastSync: number | null;
   error: string;
+  /** The last explicit permission request was refused; Android may not show its dialog again. */
+  requestDenied: boolean;
   refresh: (requestAccess?: boolean) => Promise<void>;
 };
 
@@ -36,6 +38,7 @@ export function useActivity(): ActivityState {
   const [syncing, setSyncing] = useState(false);
   const [lastSync, setLastSync] = useState<number | null>(null);
   const [error, setError] = useState('');
+  const [requestDenied, setRequestDenied] = useState(false);
   const [today, setToday] = useState(dateKey(new Date()));
 
   const load = useCallback(async () => {
@@ -57,6 +60,7 @@ export function useActivity(): ActivityState {
       if (!local) return;
       const result = await syncRecentHistory(local.id, local.dailyStepGoal, requestAccess);
       setAccess(result.access);
+      if (result.access === 'granted') setRequestDenied(false); else if (requestAccess) setRequestDenied(result.access === 'denied');
       if (result.error) setError('Could not refresh from Health Connect. Showing what is saved on this phone.');
       else if (result.access === 'granted') setLastSync(Date.now());
       const fresh = await load();
@@ -75,12 +79,13 @@ export function useActivity(): ActivityState {
   useEffect(() => { gateRunners.add(sync); return () => { gateRunners.delete(sync); }; }, [sync]);
 
   useEffect(() => { reloaders.add(load); return () => { reloaders.delete(load); }; }, [load]);
-  useFocusEffect(useCallback(() => { void refresh(false, true); }, [refresh]));
+  // The permission can change in Android settings while Walk is away, so it is re-read from Health Connect itself on every focus and foreground, never trusted from memory or the sync rate limit.
+  const recheck = useCallback(async () => { const current = await stepAccess(false); setAccess(current); if (current === 'granted') setRequestDenied(false); return current; }, []);
+  useFocusEffect(useCallback(() => { void recheck().then(() => refresh(false, true)); }, [recheck, refresh]));
   useEffect(() => {
-    const subscription = AppState.addEventListener('change', state => { if (state === 'active') void refresh(false, true); });
+    const subscription = AppState.addEventListener('change', state => { if (state === 'active') void recheck().then(() => refresh(false, true)); });
     return () => subscription.remove();
-  }, [refresh]);
-  useEffect(() => { void stepAccess(false).then(setAccess); }, []);
+  }, [recheck, refresh]);
 
-  return { profile, totals, today, goal: profile?.dailyStepGoal ?? 8000, access, syncing, lastSync, error, refresh: (request = false) => refresh(request, false) };
+  return { profile, totals, today, goal: profile?.dailyStepGoal ?? 8000, access, syncing, lastSync, error, requestDenied, refresh: (request = false) => refresh(request, false) };
 }

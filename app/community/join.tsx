@@ -6,6 +6,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { apiRequest, getApiToken } from '../../src/api/client';
 import { ActionButton, StatePanel } from '../../src/components/ui';
+import { accountHref } from '../../src/data/authPrompt';
 import { colors } from '../../src/theme';
 
 type JoinedCommunity = { id: string; name: string };
@@ -16,7 +17,7 @@ export default function CommunityJoinRoute() {
   async function join() {
     try {
       setBusy(true); setError('');
-      if (!(await getApiToken())) { router.push('/auth'); return; }
+      if (!(await getApiToken())) { router.push(accountHref('invitation', '/community/join')); return; }
       const community = await apiRequest<JoinedCommunity>('/v1/invitations/accept', { method: 'POST', body: JSON.stringify({ token: token.trim() }) });
       router.replace({ pathname: '/community/[id]', params: { id: community.id } });
     } catch (caught) { setError(caught instanceof Error ? caught.message : 'That invitation could not be accepted.'); }
@@ -28,7 +29,7 @@ export default function CommunityJoinRoute() {
     {!error && !busy ? null : error ? <StatePanel title="Invitation not accepted" body={error}/> : null}
     <TextInput accessibilityLabel="Invitation code" autoCapitalize="none" autoCorrect={false} onChangeText={setToken} placeholder="Paste invitation code" placeholderTextColor={colors.muted} style={styles.input} value={token}/>
     <ActionButton busy={busy} disabled={token.trim().length < 10} label="Join community" onPress={join}/>
-    {!signedIn ? <Link href="/auth" style={styles.auth}>Sign in to sync invitations</Link> : null}
+    {!signedIn ? <Link href={accountHref('invitation', '/community/join')} style={styles.auth}>Create an account or sign in to use an invitation</Link> : null}
   </ScrollView></SafeAreaView>;
 }
 

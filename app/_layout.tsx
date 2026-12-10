@@ -25,6 +25,7 @@ export default function RootLayout() {
       {FIXTURE_BUILD ? <View accessibilityRole="alert" style={{ backgroundColor: '#8A2A1B', paddingTop: 30, paddingBottom: 6 }}><Text style={{ color: '#FFFFFF', fontSize: 12, fontWeight: '900', textAlign: 'center' }}>FIXTURE ENVIRONMENT · synthetic data · mock payments · not the live Walk</Text></View> : null}
       <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: colors.background } }}>
         <Stack.Screen name="index" />
+        <Stack.Screen name="welcome" />
         <Stack.Screen name="onboarding" />
         <Stack.Screen name="auth" />
         <Stack.Screen name="friends" />

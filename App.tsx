@@ -6,6 +6,7 @@ import Svg, { Circle } from 'react-native-svg';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { BarChart, formatSteps } from './src/components/charts';
+import { HealthAccessPanel } from './src/components/healthAccess';
 import { ActionButton, SectionTitle, StatePanel } from './src/components/ui';
 import { getSharedUser } from './src/api/client';
 import { useRefreshOn } from './src/data/refresh';
@@ -55,7 +56,8 @@ export default function Home() {
       <Text style={styles.date}>{new Date().toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long' })}</Text>
       </View>{wallet.enabled ? <Pressable accessibilityRole="button" accessibilityLabel="Open Walk Wallet" hitSlop={8} onPress={() => router.push('/wallet')} style={styles.walletButton}><WalletCards color={colors.forest} size={22} />{wallet.attention ? <View style={styles.walletDot} /> : null}</Pressable> : null}</View>
 
-      {noAccess ? <View style={{ marginTop: 16 }}><StatePanel title={access === 'unavailable' ? 'Health Connect is not available' : 'Step access is off'} body={access === 'unavailable' ? 'Install or update Health Connect, then pull down to refresh. Your saved history stays on this phone.' : 'Walk cannot read new steps, so today and the days since your last sync are unknown, not zero. Allow step access to continue. Your saved history is kept.'} action={<ActionButton label="Allow step access" onPress={() => refresh(true)} />} /></View> : null}
+      {!noAccess && error ? <View style={{ marginTop: 16 }}><HealthAccessPanel activity={activity} compact /></View> : null}
+      {noAccess ? <View style={{ marginTop: 16 }}><HealthAccessPanel activity={activity} compact /></View> : null}
       {error ? <Text accessibilityRole="alert" style={styles.error}>{error}</Text> : null}
 
       <View style={styles.hero}>
