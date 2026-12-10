@@ -16,7 +16,7 @@ type Dashboard = {
     id: string; title: string; status: string; fundingStatus: string; startsOn: string; endsOn: string; targetSteps: number; windowMinutes: number | null;
     rewardPerUser: string; rewardSlots: number; requiredFundingShannons: string; reservedShannons: string; paidShannons: string; remainingShannons: string;
     participants: number; rewardsLeft: number; evidence: Record<string, number>; reviews?: Record<string, number>;
-    allocation?: { policy: string; modelMilestones: string | null; placesTotal: number | null; placesReserved: number; placesAvailable: number | null; rewardedParticipants: number; claimedShannons: string; reservedShannons: string; releasedShannons: string; refundableShannons: string | null; claimDeadline: string | null; closedAt: string | null; milestoneCompletion: { index: number; title: string; targetSteps: number; claimedBy: number }[] };
+    allocation?: { maxPerParticipantShannons?: string | null; policy: string; modelMilestones: string | null; placesTotal: number | null; placesReserved: number; placesAvailable: number | null; rewardedParticipants: number; claimedShannons: string; reservedShannons: string; releasedShannons: string; refundableShannons: string | null; claimDeadline: string | null; closedAt: string | null; milestoneCompletion: { index: number; title: string; targetSteps: number; claimedBy: number }[] };
     claims: { id: string; status: string; amountShannons: string; participant: string; handle: string; paidAt: string | null; receipt: string | null; failureReason: string | null }[];
   }[];
 };
@@ -25,7 +25,7 @@ const ckb = (shannons: string) => `${(Number(shannons) / 100_000_000).toLocaleSt
 export default function SponsorDashboard() {
   const [data, setData] = useState<Dashboard | null>(null);
   const [error, setError] = useState('');
-  useEffect(() => { let live = true; apiRequest<Dashboard>('/v1/sponsor/dashboard').then(r => { if (live) setData(r); }).catch(() => { if (live) setError('The sponsor dashboard is only available to authorised sponsor accounts.'); }); return () => { live = false; }; }, []);
+  useEffect(() => { let live = true; apiRequest<Dashboard>('/v1/sponsor/dashboard').then(r => { if (live) setData(r); }).catch((caught: unknown) => { if (live) setError((caught as { status?: number }).status === 403 ? 'The sponsor dashboard is only available to authorised sponsor accounts.' : caught instanceof Error ? caught.message : 'Could not load the dashboard. Try again.'); }); return () => { live = false; }; }, []);
   return <SafeAreaView style={styles.safe} edges={['top', 'bottom']}>
     <KeyboardAwareScrollView contentContainerStyle={styles.content}>
       <Pressable accessibilityRole="button" accessibilityLabel="Back" onPress={() => router.back()} style={styles.back}><ArrowLeft color={colors.forest} size={22} /></Pressable>
@@ -49,7 +49,7 @@ export default function SponsorDashboard() {
             <Text style={styles.moneyLine}>Reserved for claims <Text style={styles.moneyValue}>{ckb(c.reservedShannons)}</Text></Text>
             <Text style={styles.moneyLine}>Paid out <Text style={styles.moneyValue}>{ckb(c.paidShannons)}</Text></Text>
             <Text style={styles.moneyLine}>Remaining <Text style={styles.moneyValue}>{ckb(c.remainingShannons)}</Text></Text>
-            <Text style={styles.small}>{ckb(c.rewardPerUser)} per finisher{c.allocation?.policy === 'reserved-at-join' ? '' : ` · ${c.rewardsLeft} of ${c.rewardSlots} rewards unpaid (older first-valid-claim campaign)`}</Text>
+            <Text style={styles.small}>{c.allocation?.modelMilestones ? `Up to ${ckb(c.allocation.maxPerParticipantShannons ?? c.rewardPerUser)} per person (${c.allocation.modelMilestones === 'cumulative' ? 'every milestone reached pays' : 'only the highest milestone reached pays'})` : `${ckb(c.rewardPerUser)} per finisher`}{c.allocation?.policy === 'reserved-at-join' ? '' : ` · ${c.rewardsLeft} of ${c.rewardSlots} rewards unpaid (older first-valid-claim campaign)`}</Text>
           </View>
           {c.allocation?.policy === 'reserved-at-join' ? <View style={styles.money}>
             <Text style={styles.moneyLine}>Guaranteed places <Text style={styles.moneyValue}>{c.allocation.placesReserved} of {c.allocation.placesTotal} taken · {c.allocation.placesAvailable} open</Text></Text>
