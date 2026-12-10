@@ -7,9 +7,9 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { apiRequest } from '../../src/api/client';
 import { ActionButton, Avatar, SectionTitle, StatePanel, StatusPill } from '../../src/components/ui';
-import { getProfile, getVerifiedActivity, joinLocalChallenge, listLocalChallenges, type LocalChallenge } from '../../src/data/database';
-import { getOrCreateLocalSubjectId } from '../../src/data/session';
-import { dateKey, FREE_CHALLENGES, freeChallengeProgress } from '../../src/domain';
+import { joinLocalChallenge, type LocalChallenge } from '../../src/data/database';
+import { FREE_CHALLENGES, type FreeChallengeStatus } from '../../src/domain';
+import { loadLocalChallengeViews } from '../../src/data/localChallenges';
 import { stepAccess, stepsBetween } from '../../src/health/activity';
 import { submitChallengeActivityForTestnetReview } from '../../src/health/testnet-demo-evidence';
 import { colors } from '../../src/theme';
@@ -37,6 +37,7 @@ export default function ChallengeDetailRoute() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const [detail, setDetail] = useState<Challenge | null>(null);
   const [local, setLocal] = useState<LocalChallenge | null>(null);
+  const [localStatus, setLocalStatus] = useState<FreeChallengeStatus | null>(null);
   const [eligibility, setEligibility] = useState<Eligibility | null>(null);
   const [participants, setParticipants] = useState<Participant[]>([]);
   const [demoReviews, setDemoReviews] = useState<DemoReview[]>([]);
@@ -50,20 +51,14 @@ export default function ChallengeDetailRoute() {
     if (!id) return;
     setLoading(true); setError('');
     try {
-      const localChallenge = (await listLocalChallenges()).find(item => item.id === id) ?? null;
-      setLocal(localChallenge);
+      const view = (await loadLocalChallengeViews()).find(item => item.challenge.id === id) ?? null;
+      const localChallenge = view?.challenge ?? null;
+      setLocal(localChallenge); setLocalStatus(view?.status ?? null);
       if (localChallenge) {
         setDetail(null); setEligibility(null);
         setParticipants([]);
         setDemoReviews([]);
-        if (localChallenge.joinedAt) {
-          const template = FREE_CHALLENGES.find(item => item.id === localChallenge.id);
-          const subject = await getOrCreateLocalSubjectId(); const profile = await getProfile(subject);
-          const todayKey = dateKey(new Date());
-          const rows = profile ? await getVerifiedActivity(profile.id, '2000-01-01', todayKey) : [];
-          const totals = rows.map(row => ({ localDate: row.local_date, steps: row.steps, goal: row.goal_steps }));
-          setProgress(template && profile ? freeChallengeProgress(template, dateKey(new Date(localChallenge.joinedAt)), totals, profile.dailyStepGoal, todayKey).value : 0);
-        } else setProgress(0);
+        setProgress(view?.status?.value ?? 0);
       } else {
         const response = await apiRequest<{ challenge: Challenge }>(`/v1/challenges/${id}`);
         setDetail(response.challenge); setProgress(response.challenge.verified_steps ?? 0);
@@ -146,7 +141,7 @@ export default function ChallengeDetailRoute() {
   const percent = Math.min(value / Math.max(target, 1), 1);
   const isLocal = Boolean(local);
   const joined = detail ? Boolean(detail.joined) : Boolean(local?.joinedAt);
-  const phase = detail?.phase ?? (joined && value >= target ? 'completed' : joined ? 'active' : 'upcoming');
+  const phase = detail?.phase ?? (localStatus ? (localStatus.state === 'active' ? 'active' : 'completed') : 'upcoming');
   const funded = detail?.funding_status === 'confirmed';
   const canVerifyFunding = Boolean(detail?.can_manage_funding && detail.funding_status !== 'confirmed');
   const demoParticipant = Boolean(detail?.activity_policy && joined);
@@ -155,7 +150,7 @@ export default function ChallengeDetailRoute() {
   const canSubmitDemoActivity = demoParticipant && !['pending', 'approved'].includes(demoStatus);
   const hostedId = detail?.id ?? String(id);
   const hostedTitle = detail?.title ?? challenge.title;
-  const phaseLabel = isLocal ? (phase === 'completed' ? 'COMPLETE' : joined ? 'IN PROGRESS' : 'READY TO JOIN') : phase === 'active' ? 'IN PROGRESS' : phase === 'upcoming' ? (funded === false && detail ? 'FUNDING IN PROGRESS' : 'COMING UP') : phase.toUpperCase();
+  const phaseLabel = isLocal ? (localStatus?.state === 'completed' ? 'COMPLETED' : localStatus?.state === 'expired' ? 'NOT COMPLETED' : joined ? 'IN PROGRESS' : 'READY TO JOIN') : phase === 'active' ? 'IN PROGRESS' : phase === 'upcoming' ? (funded === false && detail ? 'FUNDING IN PROGRESS' : 'COMING UP') : phase.toUpperCase();
 
   return <SafeAreaView edges={['top']} style={styles.screen}>
     <ScrollView contentContainerStyle={styles.content}>
@@ -167,12 +162,12 @@ export default function ChallengeDetailRoute() {
       </View>
 
       <SectionTitle>Progress</SectionTitle>
-      <View style={styles.progressCard}><View style={styles.progressTop}><View style={styles.progressIcon}><Footprints color={colors.forest} size={17}/></View><Text style={styles.progressCaption}>{isLocal ? 'ON-DEVICE ACTIVITY' : 'REWARD-ELIGIBLE STEPS'}</Text></View><Text style={styles.progressValue}>{value.toLocaleString()} <Text style={styles.progressTarget}>/ {target.toLocaleString()} steps</Text></Text><View style={styles.track}><View style={[styles.fill, { width: `${Math.round(percent * 100)}%` }]} /></View><Text style={styles.helper}>{isLocal ? 'Activity read on this phone helps you track progress. Local challenges do not create reward eligibility.' : eligibility?.reason || (joined ? 'Verified Health Connect activity counts for this challenge.' : 'Join this challenge to begin tracking eligible progress.')}</Text></View>
+      <View style={styles.progressCard}><View style={styles.progressTop}><View style={styles.progressIcon}><Footprints color={colors.forest} size={17}/></View><Text style={styles.progressCaption}>{isLocal ? (localStatus?.unit === 'days' ? 'DAYS AT YOUR GOAL, IN A ROW' : 'STEPS RECORDED ON THIS PHONE') : 'REWARD-ELIGIBLE STEPS'}</Text></View><Text style={styles.progressValue}>{value.toLocaleString()} <Text style={styles.progressTarget}>/ {target.toLocaleString()} {isLocal && localStatus?.unit === 'days' ? 'days' : 'steps'}</Text></Text><View style={styles.track}><View style={[styles.fill, { width: `${Math.round(percent * 100)}%` }]} /></View><Text style={styles.helper}>{isLocal ? (localStatus ? `Joined ${shortDay(localStatus.joinedOn)} · ${localStatus.state === 'completed' ? `completed${localStatus.completedOn ? ' ' + shortDay(localStatus.completedOn) : ''}` : localStatus.state === 'expired' ? `ended ${shortDay(localStatus.endsOn)} without reaching the target` : `ends ${shortDay(localStatus.endsOn)} · ${localStatus.daysLeft} day${localStatus.daysLeft === 1 ? '' : 's'} left · ${localStatus.remaining.toLocaleString()} ${localStatus.unit} to go`}. Steps come from Health Connect on this phone and the whole day you joined counts. Free challenges never create reward eligibility.` : 'Join to start. Steps recorded on this phone count from the day you join, including that whole day. Free challenges never create reward eligibility.') : eligibility?.reason || (joined ? 'Verified Health Connect activity counts for this challenge.' : 'Join this challenge to begin tracking eligible progress.')}</Text></View>
 
       {!isLocal && joined && recorded !== null ? <Text style={styles.recorded}>Recorded on this phone since you joined: {recorded.toLocaleString()} steps. These are not yet reviewed, so they do not count toward the reward until the sponsor approves your activity.</Text> : null}
 
       <SectionTitle>What to know</SectionTitle>
-      <View style={styles.rules}><Rule label="Your goal" value={`${target.toLocaleString()} ${isLocal ? (localTemplate?.unit ?? 'steps') + ' (tracked on this phone)' : 'reward-eligible steps'}`} /><Rule label="Time window" value={detail?.starts_on && detail.ends_on ? `${formatDate(detail.starts_on)} to ${formatDate(detail.ends_on)}` : `${local?.durationDays} days after joining`} /><Rule label="People walking" value={detail ? `${detail.participant_count ?? 0}` : 'Just you'} />{detail ? <Rule label="Reward pool" value={`${formatCkb(detail.budget_shannons ?? '0')} CKB total`} /> : <Rule label="Cost" value="Free" />}</View>
+      <View style={styles.rules}><Rule label="Your goal" value={`${target.toLocaleString()} ${isLocal ? (localTemplate?.unit ?? 'steps') + ' (tracked on this phone)' : 'reward-eligible steps'}`} /><Rule label="Time window" value={detail?.starts_on && detail.ends_on ? `${formatDate(detail.starts_on)} to ${formatDate(detail.ends_on)}` : localStatus ? `${shortDay(localStatus.joinedOn)} to ${shortDay(localStatus.endsOn)} (${local?.durationDays} calendar days, including the day you joined)` : `${local?.durationDays} calendar days from the day you join, including that day`} /><Rule label="People walking" value={detail ? `${detail.participant_count ?? 0}` : 'Just you'} />{detail ? <Rule label="Reward pool" value={`${formatCkb(detail.budget_shannons ?? '0')} CKB total`} /> : <Rule label="Cost" value="Free" />}</View>
 
       {!isLocal && detail?.funding_status === 'confirmed' && poolIsExhausted(detail) ? <View style={styles.pool}><Text style={styles.poolTitle}>Reward pool fully claimed</Text><Text style={styles.poolAmount}>{formatCkb(detail.paid_shannons ?? '0')} CKB <Text style={styles.poolSub}>paid out</Text></Text><Text style={styles.poolNote}>Every testnet reward in this challenge has been claimed. You can keep walking for fun, but no further rewards are available.</Text></View> : null}
       {!isLocal && !detail?.milestones && detail?.funding_status === 'confirmed' && !poolIsExhausted(detail) ? <View style={styles.pool}><Text style={styles.poolTitle}>Sponsor reward</Text><Text style={styles.poolAmount}>{formatCkb(detail.reward_per_user ?? '0')} CKB <Text style={styles.poolSub}>per eligible finisher</Text></Text>{detail.allocation?.policy === 'guaranteed-places' && detail.allocation.places ? <View>
@@ -211,3 +206,5 @@ const styles = StyleSheet.create({
   hero: { backgroundColor: colors.forest, borderRadius: 22, padding: 20 }, heroTop: { alignItems: 'center', flexDirection: 'row', justifyContent: 'space-between' }, byline: { color: '#D6E0DA', fontSize: 11, fontWeight: '700' }, title: { color: '#FFFFFF', fontSize: 25, fontWeight: '900', letterSpacing: -0.7, lineHeight: 30, marginTop: 16 }, description: { color: '#DAE4DE', fontSize: 14, lineHeight: 21, marginTop: 8 }, heroMeta: { borderTopColor: '#385E4F', borderTopWidth: 1, gap: 12, marginTop: 17, paddingTop: 14 }, heroMetaItem: { alignItems: 'center', flexDirection: 'row', gap: 8 }, heroMetaText: { color: '#FFFFFF', fontSize: 12, fontWeight: '700' },
   progressCard: { backgroundColor: '#FFFEFA', borderColor: colors.border, borderRadius: 18, borderWidth: 1, padding: 18 }, progressTop: { alignItems: 'center', flexDirection: 'row', gap: 9 }, progressIcon: { alignItems: 'center', backgroundColor: colors.lime, borderRadius: 12, height: 32, justifyContent: 'center', width: 32 }, progressCaption: { color: colors.muted, fontSize: 10, fontWeight: '900', letterSpacing: 1 }, progressValue: { color: colors.forest, fontSize: 26, fontWeight: '900', marginTop: 14 }, progressTarget: { color: colors.muted, fontSize: 13, fontWeight: '700' }, track: { backgroundColor: '#E7EBE2', borderRadius: 7, height: 8, marginTop: 12, overflow: 'hidden' }, fill: { backgroundColor: colors.moss, borderRadius: 7, height: 8 }, helper: { color: colors.muted, fontSize: 12, lineHeight: 18, marginTop: 11 }, rules: { backgroundColor: '#FFFEFA', borderColor: colors.border, borderRadius: 17, borderWidth: 1, paddingHorizontal: 16 }, rule: { alignItems: 'center', borderBottomColor: colors.border, borderBottomWidth: 1, flexDirection: 'row', justifyContent: 'space-between', minHeight: 48 }, ruleLabel: { color: colors.muted, fontSize: 12 }, ruleValue: { color: colors.ink, fontSize: 12, fontWeight: '800', maxWidth: '58%', textAlign: 'right' }, pool: { backgroundColor: '#E8F0D6', borderRadius: 17, marginTop: 16, padding: 17 }, poolTitle: { color: colors.forest, fontSize: 14, fontWeight: '900' }, poolAmount: { color: colors.forest, fontSize: 22, fontWeight: '900', marginTop: 6 }, poolSub: { color: colors.forestSoft, fontSize: 12, fontWeight: '700' }, poolNote: { color: colors.forestSoft, fontSize: 12, lineHeight: 18, marginTop: 5 }, waitPanel: { backgroundColor: '#F5E7BD', borderRadius: 16, gap: 9, marginTop: 14, padding: 15 }, waitTitle: { color: '#624C15', fontSize: 14, fontWeight: '900' }, waitCopy: { color: '#624C15', fontSize: 12, lineHeight: 18 }, invoiceLabel: { color: '#624C15', fontSize: 11, fontWeight: '900', marginTop: 5 }, invoice: { backgroundColor: '#FFFEFA', borderRadius: 9, color: colors.ink, fontSize: 9, lineHeight: 15, padding: 9 }, participant: { alignItems: 'center', backgroundColor: '#FFFEFA', borderColor: colors.border, borderRadius: 14, borderWidth: 1, flexDirection: 'row', gap: 8, marginBottom: 7, padding: 10 }, participantRank: { color: colors.moss, fontSize: 14, fontWeight: '900', width: 18 }, participantCopy: { flex: 1 }, participantName: { color: colors.ink, fontSize: 12, fontWeight: '900' }, participantHandle: { color: colors.muted, fontSize: 10, marginTop: 3 }, participantSteps: { color: colors.forest, fontSize: 12, fontWeight: '900' }, error: { color: colors.danger, fontSize: 13, marginVertical: 10 }, success: { backgroundColor: '#E8F0D6', borderRadius: 15, marginTop: 15, padding: 15 }, successText: { color: colors.forest, fontSize: 13, fontWeight: '800', lineHeight: 19 },
 });
+
+function shortDay(date: string) { return new Date(`${date}T12:00:00`).toLocaleDateString(undefined, { day: 'numeric', month: 'short' }); }

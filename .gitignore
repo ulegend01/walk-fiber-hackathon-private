@@ -59,3 +59,5 @@ walk-*snapshot*
 *-evidence-export*
 testnet-demo-policy.json
 .env.local
+
+backend/test-env/data/

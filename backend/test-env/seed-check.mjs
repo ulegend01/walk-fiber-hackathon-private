@@ -1,0 +1,10 @@
+import { openDatabase } from '../src/database.mjs';
+import { WalkService } from '../src/walk-service.mjs';
+import { DenyAllAttestationVerifier } from '../src/attestation.mjs';
+import { MockFiber } from './mock-fiber.mjs';
+import { seedFixtures } from './fixtures.mjs';
+const database = openDatabase(':memory:'); const clock = { value: null }; const fiber = new MockFiber();
+const service = new WalkService({ walletEnabled: true, database, fiber, attestation: new DenyAllAttestationVerifier(), rewardNetwork: 'testnet', networkVerifier: async () => true, now: () => clock.value ?? new Date() });
+const out = await seedFixtures({ service, database, clock, fiber });
+console.log(out.campaigns.length, 'campaigns', out.accounts.length, 'accounts');
+const sum = database.prepare('SELECT COALESCE(SUM(delta_shannons),0) s FROM wallet_ledger').get(); console.log('ledger sum', sum);

@@ -35,6 +35,10 @@ export default function CampaignFunding() {
     Alert.alert('Fund this campaign from your wallet?', `${ckb(funding?.amountShannons ?? '0')} moves from your Walk Wallet into this campaign's reserve. This is an internal ledger entry, not a Fiber payment. Unused funds return to your wallet after the campaign ends.`,
       [{ text: 'Cancel', style: 'cancel' }, { text: 'Fund campaign', onPress: () => { void payFromWallet(); } }]);
   }
+  function confirmCancel() {
+    Alert.alert('Cancel this unfunded campaign?', 'Nothing has been paid, so nothing is lost. The campaign is cancelled and its testnet allowance becomes available again. Do not pay its invoice afterwards: a payment made after cancelling would not be matched to any campaign.',
+      [{ text: 'Keep it', style: 'cancel' }, { text: 'Cancel campaign', style: 'destructive', onPress: () => { void (async () => { setBusy(true); try { await apiRequest(`/v1/challenges/${id}/cancel-unfunded`, { method: 'POST', body: '{}' }); emitDataChanged('challenges'); router.replace('/(tabs)/challenges'); } catch (caught) { setError(caught instanceof Error ? caught.message : 'Could not cancel. If the invoice was paid, verify the funding instead.'); } finally { setBusy(false); } })(); } }]);
+  }
   const enough = Boolean(wallet?.enabled && BigInt(wallet.availableShannons ?? '0') >= BigInt(funding?.amountShannons ?? '1'));
   const funded = funding?.status === 'funded';
   return <SafeAreaView style={styles.safe} edges={['top', 'bottom']}><KeyboardAwareScrollView contentContainerStyle={styles.content}>
@@ -57,6 +61,7 @@ export default function CampaignFunding() {
           <Text style={styles.note}>Receiving liquidity on Walk’s node: {funding.receivingLiquidity}. {funding.note}</Text>
           <Pressable accessibilityRole="button" onPress={() => setMode('choose')}><Text style={styles.link}>Back to funding options</Text></Pressable>
         </>}
+      {!funded && funding.status !== 'expired' ? <Pressable accessibilityRole="button" disabled={busy} onPress={confirmCancel} style={{ minHeight: 48, justifyContent: 'center' }}><Text style={styles.cancelLink}>Cancel this campaign and free its allowance</Text></Pressable> : null}
     </> : error ? null : <Text style={styles.body}>Loading…</Text>}
   </KeyboardAwareScrollView></SafeAreaView>;
 }
@@ -69,5 +74,5 @@ const styles = StyleSheet.create({
   card: { backgroundColor: '#FFFFFF', borderColor: colors.border, borderRadius: 20, borderWidth: 1, gap: 12, padding: 16 }, row: { alignItems: 'center', flexDirection: 'row', gap: 12 },
   icon: { alignItems: 'center', backgroundColor: '#E6EFDD', borderRadius: 14, height: 40, justifyContent: 'center', width: 40 },
   label: { color: colors.ink, fontSize: 16, fontWeight: '800' }, body: { color: colors.muted, fontSize: 14, lineHeight: 20 }, note: { color: colors.muted, fontSize: 13, lineHeight: 18 },
-  mono: { color: colors.ink, fontFamily: 'monospace', fontSize: 12 }, error: { color: '#A33A2C', fontSize: 14, lineHeight: 20 }, link: { color: colors.forest, fontWeight: '700', textDecorationLine: 'underline' },
+  cancelLink: { color: '#8A2A1B', fontSize: 14, fontWeight: '800', textDecorationLine: 'underline' }, mono: { color: colors.ink, fontFamily: 'monospace', fontSize: 12 }, error: { color: '#A33A2C', fontSize: 14, lineHeight: 20 }, link: { color: colors.forest, fontWeight: '700', textDecorationLine: 'underline' },
 });

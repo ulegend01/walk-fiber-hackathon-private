@@ -113,6 +113,12 @@ async function migrate(database: SQLite.SQLiteDatabase) {
       FOREIGN KEY (user_id) REFERENCES profiles(id) ON DELETE CASCADE
     );
 
+    CREATE TABLE IF NOT EXISTS sponsor_drafts (
+      account_id TEXT PRIMARY KEY,
+      body TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    );
+
     CREATE TABLE IF NOT EXISTS achievement_unlocks (
       user_id TEXT NOT NULL,
       achievement_id TEXT NOT NULL,
@@ -434,4 +440,19 @@ export async function listTestAttempts(userId: string): Promise<TestAttempt[]> {
 export async function updateTestAttempt(id: number, steps: number, state: TestAttempt['state']) {
   const database = await getDatabase();
   await database.runAsync("UPDATE test_challenge_attempts SET steps=?, state=?, finished_at=CASE WHEN ?='active' THEN NULL ELSE ? END WHERE id=? AND state='active'", steps, state, state, Date.now(), id);
+}
+
+/** Sponsor campaign drafts live on this phone, one per signed-in Walk account. They hold no allowance and create no obligation. */
+export async function loadSponsorDraft(accountId: string): Promise<{ body: string; updatedAt: string } | null> {
+  const database = await getDatabase();
+  const row = await database.getFirstAsync<{ body: string; updated_at: string }>('SELECT body, updated_at FROM sponsor_drafts WHERE account_id = ?', accountId);
+  return row ? { body: row.body, updatedAt: row.updated_at } : null;
+}
+export async function saveSponsorDraft(accountId: string, body: string) {
+  const database = await getDatabase();
+  await database.runAsync('INSERT INTO sponsor_drafts (account_id, body, updated_at) VALUES (?, ?, ?) ON CONFLICT(account_id) DO UPDATE SET body = excluded.body, updated_at = excluded.updated_at', accountId, body, new Date().toISOString());
+}
+export async function deleteSponsorDraft(accountId: string) {
+  const database = await getDatabase();
+  await database.runAsync('DELETE FROM sponsor_drafts WHERE account_id = ?', accountId);
 }

@@ -10,7 +10,7 @@ import { ActionButton } from '../src/components/ui';
 import { DateField, addDaysTo, humanDate, isoOf } from '../src/components/DateField';
 import { useWalletStatus } from '../src/data/walletAccess';
 import { emitDataChanged, useRefreshOn } from '../src/data/refresh';
-import { clearSponsorDraft, getSponsorDraft, setSponsorDraft } from '../src/data/sponsorDraft';
+import { deleteSponsorDraft, loadSponsorDraft, saveSponsorDraft } from '../src/data/database';
 import { colors } from '../src/theme';
 
 type Ms = { steps: string; ckb: string };
@@ -22,13 +22,31 @@ const today0 = isoOf(new Date());
 const freshForm = (): Form => ({ title: '', description: '', startsOn: today0, endsOn: addDaysTo(today0, 7), useMilestones: false, cumulative: true, target: '50000', rewardCkb: '1', ms: [{ steps: '5000', ckb: '0.1' }, { steps: '10000', ckb: '0.2' }, { steps: '20000', ckb: '0.3' }], budgetCkb: '1', maxPeople: '', claimDeadline: '', step: 0 });
 
 export default function SponsorRoute() {
-  const [form, setForm] = useState<Form>(() => getSponsorDraft<Form>()?.form ?? freshForm());
-  const [owner, setOwner] = useState<string | null>(null);
+  const [form, setForm] = useState<Form>(freshForm);
+  const [owner, setOwner] = useState<string | null | undefined>(undefined);
+  const [draftSaved, setDraftSaved] = useState<string | null>(null);
   const [grant, setGrant] = useState<Grant | undefined>(undefined);
   const [error, setError] = useState(''); const [busy, setBusy] = useState(false);
   const wallet = useWalletStatus();
-  const patch = (next: Partial<Form>) => setForm(current => { const merged = { ...current, ...next }; setSponsorDraft(owner, merged); return merged; });
-  useEffect(() => { void getSharedUser().then(user => { setOwner(user?.id ?? null); const saved = getSponsorDraft<Form>(); if (saved && saved.owner !== null && saved.owner !== (user?.id ?? null)) { clearSponsorDraft(); setForm(freshForm()); } }); }, []);
+  const patch = (next: Partial<Form>) => setForm(current => { const merged = { ...current, ...next }; if (owner) { void saveSponsorDraft(owner, JSON.stringify(merged)).then(() => setDraftSaved(new Date().toISOString())); } return merged; });
+  useEffect(() => {
+    let live = true;
+    void getSharedUser().then(async user => {
+      if (!live) return;
+      setOwner(user?.id ?? null);
+      if (!user) return;
+      const saved = await loadSponsorDraft(user.id);
+      if (!saved || !live) return;
+      try {
+        const parsed = { ...freshForm(), ...(JSON.parse(saved.body) as Partial<Form>) };
+        // A stale draft can never bypass today's rules: past dates move to today, and the server re-validates everything on create.
+        if (parsed.startsOn < today0) { parsed.endsOn = addDaysTo(today0, Math.max(0, daysSpan(parsed.startsOn, parsed.endsOn))); parsed.startsOn = today0; }
+        if (parsed.claimDeadline && parsed.claimDeadline < parsed.endsOn) parsed.claimDeadline = '';
+        setForm(parsed); setDraftSaved(saved.updatedAt);
+      } catch { /* an unreadable draft is ignored */ }
+    });
+    return () => { live = false; };
+  }, []);
   const loadGrant = useCallback(async () => { try { const result = await apiRequest<{ grant: Grant }>('/v1/sponsor/dashboard'); setGrant(result.grant); } catch { setGrant(null); } }, []);
   useRefreshOn(loadGrant, { topics: ['challenges', 'account'] });
 
@@ -63,7 +81,7 @@ export default function SponsorRoute() {
     try {
       setBusy(true); setError('');
       const result = await apiRequest<{ id: string }>('/v1/sponsor/challenges', { method: 'POST', body: JSON.stringify({ title: title.trim(), description, targetSteps: useMilestones ? Number(ms[ms.length - 1].steps) : Number(target), startsOn, endsOn, rewardPerUser: useMilestones ? perPerson.toString() : ckbToShannons(rewardCkb), budgetShannons: ckbToShannons(budgetCkb), ...(typedPeople !== null ? { maxRewardedParticipants: Number(typedPeople) } : {}), claimDeadline, ...(useMilestones ? { cumulative, milestones: ms.map(row => ({ targetSteps: Number(row.steps), rewardShannons: ckbToShannons(row.ckb) })) } : {}) }) });
-      clearSponsorDraft(); emitDataChanged('challenges');
+      if (owner) await deleteSponsorDraft(owner); emitDataChanged('challenges');
       router.replace({ pathname: '/campaign-funding', params: { id: result.id } });
     } catch (caught) { setError(caught instanceof Error ? caught.message : 'Could not create this campaign.'); }
     finally { setBusy(false); }
@@ -74,17 +92,15 @@ export default function SponsorRoute() {
   return <SafeAreaView edges={['top']} style={styles.screen}><ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
     <Pressable accessibilityRole="button" onPress={() => router.back()} style={styles.back}><Text style={styles.backText}>‹  Back</Text></Pressable>
     <Text style={styles.pageTitle}>Sponsor a walk</Text>
+    {draftSaved ? <View style={styles.draftRow}><Text style={styles.draftText}>Saved draft · stays on this phone, uses no allowance</Text><Pressable accessibilityRole="button" onPress={() => { if (owner) void deleteSponsorDraft(owner); setForm(freshForm()); setDraftSaved(null); }} style={styles.edit}><Text style={styles.editText}>Discard</Text></Pressable></View> : null}
     <View style={styles.steps} accessibilityLabel={`Step ${step + 1} of 4: ${STEP_NAMES[step]}`}>
       {STEP_NAMES.map((name, i) => <Pressable key={name} accessibilityRole="button" disabled={i > step} onPress={() => patch({ step: i })} style={styles.stepCell}>
         <View style={[styles.stepBar, i <= step && styles.stepBarOn]} /><Text style={[styles.stepName, i === step && styles.stepNameOn]}>{i < step ? '✓ ' : ''}{name}</Text>
       </Pressable>)}
     </View>
 
-    <View style={[styles.allowance, !allowanceOk && styles.allowanceBad]}>
-      <Text style={styles.allowanceTitle}>Testnet allowance</Text>
-      <Text style={styles.allowanceBody}>{grant === undefined ? 'Checking your allowance…' : grant === null ? 'No sponsor allowance found for this account.' : `${ckbText(BigInt(grant.availableShannons))} CKB left of ${ckbText(BigInt(grant.capShannons))} CKB (${ckbText(BigInt(grant.allocatedShannons))} CKB already allocated to campaigns).`}{wallet.availableShannons !== null ? ` Walk Wallet balance: ${ckbText(BigInt(wallet.availableShannons))} CKB.` : ''}</Text>
-      {!allowanceOk ? <Text style={styles.allowanceWarn}>This budget ({ckbText(budgetS)} CKB) is more than your remaining allowance. You can keep preparing the campaign, but it cannot be created until the host raises your allowance or you lower the budget.</Text> : null}
-    </View>
+    <Text style={styles.allowanceLine}>{grant === undefined ? 'Checking your testnet allowance…' : grant === null ? 'No sponsor allowance on this account.' : `Testnet allowance: ${ckbText(BigInt(grant.availableShannons))} of ${ckbText(BigInt(grant.capShannons))} CKB left`}{wallet.availableShannons !== null ? ` · Wallet: ${ckbText(BigInt(wallet.availableShannons))} CKB` : ''}</Text>
+    {step === 3 && !allowanceOk ? <View style={styles.allowanceBad}><Text style={styles.allowanceWarn}>{allowanceLeft !== null && allowanceLeft === 0n ? 'Your testnet sponsorship allowance has been fully used. You can prepare a draft, but funding is unavailable until additional allowance is authorized.' : `This budget is above your remaining testnet allowance of ${ckbText(allowanceLeft ?? 0n)} CKB. Lower the budget to ${ckbText(allowanceLeft ?? 0n)} CKB or less, or ask the host to authorize more.`}</Text></View> : null}
 
     <Text style={styles.stepHeading}>{['1. Campaign details', '2. Activity and rewards', '3. Participants and budget', '4. Review and fund'][step]}</Text>
 
@@ -137,7 +153,7 @@ export default function SponsorRoute() {
       {!validCkb(budgetCkb) ? <Text style={styles.fieldError}>Enter an amount above zero.</Text> : null}
       <Text style={styles.label}>Number of guaranteed places <Text style={styles.opt}>(optional)</Text></Text>
       <TextInput accessibilityLabel="Guaranteed rewarded places" keyboardType="number-pad" onChangeText={v => patch({ maxPeople: v })} placeholder="Leave empty to use what the budget funds" placeholderTextColor="#5F6E67" style={styles.input} value={maxPeople}/>
-      <Text style={styles.hint}>Each place is a person whose full reward is guaranteed. When every place is taken, joining closes. Walk does not take on unrewarded participants.</Text>
+      <Text style={styles.hint}>Joining reserves a person’s potential reward. They receive it only after completing the activity requirements and passing verification. When every place is taken, joining closes; Walk does not take on extra participants without funding.</Text>
       <View style={styles.table}>
         <Row k="Total campaign budget" v={`${ckbText(budgetS)} CKB`}/>
         <Row k={maxLabel === 'Reward per finisher' ? 'Maximum reward per person' : maxLabel} v={perPerson > 0n ? `${ckbText(perPerson)} CKB` : '–'}/>
@@ -170,13 +186,13 @@ export default function SponsorRoute() {
       <Section title="Deadlines">
         <Row k="Campaign ends" v={humanDate(endsOn)}/><Row k="Last day to claim" v={humanDate(claimDeadline)}/>
       </Section>
-      <DateField label="Claim deadline" value={claimDeadline} min={endsOn} onChange={v => patch({ claimDeadline: v })} presets={[{ label: 'Same day', value: endsOn }, ...[3, 7, 14].map(n => ({ label: `+${n} days`, value: addDaysTo(endsOn, n) }))]}/>
-      {!claimOk ? <Text style={styles.fieldError}>The claim deadline can’t be before the campaign ends.</Text> : <Text style={styles.hint}>Recommended: 7 days after the end, so approvals that arrive late still count. Participants see this date before they join.</Text>}
+      <DateField label="Claim deadline" value={claimDeadline} min={endsOn} onChange={v => patch({ claimDeadline: v })} presets={[...[3, 7, 14, 30].map(n => ({ label: `+${n} days`, value: addDaysTo(endsOn, n) }))]}/>
+      {!claimOk ? <Text style={styles.fieldError}>The claim deadline can’t be before the campaign ends.</Text> : <Text style={styles.hint}>Recommended: 7 days after the end. This is the latest day anyone can claim; if your review of someone’s evidence is still pending then, their reward stays reserved for them until you decide (see below). Participants see this date before they join.</Text>}
       <View style={styles.policy}>
         <Text style={styles.policyTitle}>What happens to the money</Text>
         <Text style={styles.policyLine}>• Each person who joins gets their maximum reward reserved straight away.</Text>
-        <Text style={styles.policyLine}>• Earned rewards stay claimable until the claim deadline. After it, anything unclaimed expires.</Text>
-        <Text style={styles.policyLine}>• When you close the campaign after the deadline, expired and unreserved funds return to your Walk Wallet. Funds tied to a payment that is still uncertain are held.</Text>
+        <Text style={styles.policyLine}>• Earned rewards stay claimable until the claim deadline. If evidence is still waiting for your review, that person’s reward stays reserved until it is decided, so a late review can’t cost them their reward.</Text>
+        <Text style={styles.policyLine}>• You can close the campaign once the deadline has passed and no evidence is pending. Expired and unreserved funds then return to your Walk Wallet. Funds tied to a payment that is still uncertain are held.</Text>
         <Text style={styles.policyLine}>• Next you choose how to pay: from your Walk Wallet, or from an external Fiber wallet. The campaign opens only once the payment is received.</Text>
       </View>
     </View> : null}
@@ -186,8 +202,7 @@ export default function SponsorRoute() {
       {step > 0 ? <View style={styles.flex}><ActionButton label="Back" tone="light" onPress={() => patch({ step: step - 1 })}/></View> : null}
       <View style={styles.flex}>{step < 3 ? <ActionButton disabled={!stepOk[step]} label="Next" onPress={() => { setError(''); patch({ step: step + 1 }); }}/> : <ActionButton busy={busy} disabled={!valid || !allowanceOk} label={!allowanceOk ? 'Allowance too low' : 'Create and choose payment'} onPress={create}/>}</View>
     </View>
-    {step === 3 && !allowanceOk ? <Text style={styles.fieldError}>Funding is unavailable: this budget is above your remaining testnet allowance. Your draft is saved while the app is open; lower the budget on step 3 or ask the host to raise the allowance.</Text> : null}
-    <Text style={styles.hint}>Testnet only. Nothing is created and no allowance is used until you tap “Create and choose payment”.</Text>
+        <Text style={styles.hint}>Testnet only. Nothing is created and no allowance is used until you tap “Create and choose payment”.</Text>
   </ScrollView></SafeAreaView>;
 }
 
@@ -204,6 +219,7 @@ function Section({ title, onEdit, children }: { title: string; onEdit?: () => vo
   return <View style={styles.section}><View style={styles.sectionHead}><Text style={styles.sectionTitle}>{title}</Text>{onEdit ? <Pressable accessibilityRole="button" accessibilityLabel={`Edit ${title}`} onPress={onEdit} style={styles.edit}><Text style={styles.editText}>Edit</Text></Pressable> : null}</View>{children}</View>;
 }
 
+function daysSpan(from: string, to: string) { return Math.round((Date.parse(`${to}T12:00:00Z`) - Date.parse(`${from}T12:00:00Z`)) / 86400000); }
 function validCkb(value: string) { return /^\d+(\.\d{1,8})?$/.test(value.trim()) && Number(value) > 0; }
 function ckbToShannons(value: string) { const [whole = '0', fraction = ''] = value.trim().split('.'); return (BigInt(whole || '0') * 100000000n + BigInt((fraction + '00000000').slice(0, 8))).toString(); }
 
@@ -213,8 +229,8 @@ const styles = StyleSheet.create({
   pageTitle: { color: colors.ink, fontSize: 26, fontWeight: '900' },
   steps: { flexDirection: 'row', gap: 6, marginTop: 12 }, stepCell: { flex: 1, minHeight: 44, justifyContent: 'center' }, stepBar: { backgroundColor: '#D5DBD3', borderRadius: 3, height: 6 }, stepBarOn: { backgroundColor: colors.forest },
   stepName: { color: '#4A5A53', fontSize: 12, fontWeight: '700', marginTop: 5 }, stepNameOn: { color: colors.forest, fontWeight: '900' },
-  allowance: { backgroundColor: '#EEF3E4', borderRadius: 14, marginTop: 6, padding: 12 }, allowanceBad: { backgroundColor: '#FBE9E4' },
-  allowanceTitle: { color: colors.forest, fontSize: 13, fontWeight: '900' }, allowanceBody: { color: '#2F3F38', fontSize: 13, lineHeight: 19, marginTop: 2 }, allowanceWarn: { color: '#8A2A1B', fontSize: 13, fontWeight: '700', lineHeight: 19, marginTop: 6 },
+  allowanceLine: { color: '#3E4E47', fontSize: 13, marginTop: 8 }, allowanceBad: { backgroundColor: '#FBE9E4', borderRadius: 14, marginTop: 12, padding: 12 },
+  allowanceWarn: { color: '#8A2A1B', fontSize: 13, fontWeight: '700', lineHeight: 19, marginTop: 6 },
   stepHeading: { color: colors.ink, fontSize: 20, fontWeight: '900', marginTop: 18 },
   label: { color: colors.forest, fontSize: 14, fontWeight: '800', marginBottom: 6, marginTop: 16 }, req: { color: '#8A2A1B', fontSize: 12, fontWeight: '700' }, opt: { color: '#4A5A53', fontSize: 12, fontWeight: '700' },
   input: { backgroundColor: '#FFFEFA', borderColor: '#B9C3BC', borderRadius: 12, borderWidth: 1, color: colors.ink, fontSize: 15, minHeight: 48, paddingHorizontal: 13 }, multiline: { minHeight: 80, paddingTop: 12, textAlignVertical: 'top' },
@@ -230,5 +246,6 @@ const styles = StyleSheet.create({
   section: { backgroundColor: '#FFFFFF', borderColor: colors.border, borderRadius: 14, borderWidth: 1, marginTop: 12, paddingHorizontal: 12, paddingBottom: 4 }, sectionHead: { alignItems: 'center', flexDirection: 'row', justifyContent: 'space-between', minHeight: 44 }, sectionTitle: { color: colors.forest, fontSize: 14, fontWeight: '900' },
   edit: { alignItems: 'center', justifyContent: 'center', minHeight: 44, minWidth: 44 }, editText: { color: colors.forest, fontSize: 14, fontWeight: '800', textDecorationLine: 'underline' },
   policy: { backgroundColor: '#F1EFE6', borderRadius: 14, marginTop: 14, padding: 12 }, policyTitle: { color: colors.ink, fontSize: 14, fontWeight: '900', marginBottom: 4 }, policyLine: { color: '#2F3F38', fontSize: 13, lineHeight: 19, marginTop: 3 },
+  draftRow: { alignItems: 'center', flexDirection: 'row', justifyContent: 'space-between' }, draftText: { color: '#3E4E47', flexShrink: 1, fontSize: 13 },
   navRow: { flexDirection: 'row', gap: 10, marginTop: 20 },
 });

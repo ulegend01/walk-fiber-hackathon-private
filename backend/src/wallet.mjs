@@ -296,6 +296,8 @@ export class WalkWallet {
     const lastDay = challenge.claim_deadline && challenge.claim_deadline > challenge.ends_on ? challenge.claim_deadline : challenge.ends_on;
     if (today <= lastDay) throw conflict(`Participants can still earn or claim until ${lastDay}. Close the campaign after that.`);
     if (this.db.prepare("SELECT 1 FROM reward_claims WHERE challenge_id=? AND status IN ('queued','paying')").get(challengeId)) throw conflict('A payout is still in progress, so the outcome is not certain yet.');
+    // A sponsor cannot sit on a review to reclaim someone's reward: while evidence is undecided, nothing is released.
+    if (this.db.prepare("SELECT 1 FROM testnet_demo_activity_evidence WHERE challenge_id=? AND status='pending'").get(challengeId)) throw conflict('Some activity evidence is still waiting for your review. Approve or reject it first; until then those rewards stay reserved.');
     let released = 0n;
     transaction(this.db, () => {
       const fresh = this.service.getChallenge(challengeId);

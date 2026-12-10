@@ -563,3 +563,33 @@ test('ALLOWANCE: an unfunded campaign can be cancelled and returns its allowance
   await assert.rejects(() => service.cancelUnfundedCampaign(sponsor, c.id), /has been paid/);
   assert.equal(allocated(), 100000000n); assert.equal(service.getChallenge(c.id).status, 'draft');
 });
+
+test('DEADLINE FAIRNESS: a sponsor cannot close the campaign or release a reservation while evidence is still waiting for review', async () => {
+  const rig = await poolRig({ steps: [120, 5], milestones: [{ targetSteps: 100, rewardShannons: '10000000' }], maxPeople: 2, cumulative: true, windowMinutes: null });
+  const w = rig.walkers[0];
+  const nonce = rig.service.issueTestnetDemoActivityNonce(w, rig.sprint.id).nonce;
+  const ev = rig.service.submitTestnetDemoActivity(w, rig.sprint.id, { nonce, timezone: 'Africa/Lagos', deviceId: 'late-install', records: [rec('late-1', '2026-12-08T13:40:00+01:00', '2026-12-08T13:58:00+01:00', 120)] });
+  rig.service.wallet.grantAccess(rig.sponsor.id, 'test');
+  rig.clock.now = new Date('2026-12-30T09:00:00.000Z'); // long after the end and the claim deadline
+  await assert.rejects(() => rig.service.wallet.closeCampaign(rig.sponsor, rig.sprint.id), /still waiting for your review/);
+  assert.equal(rig.database.prepare('SELECT COUNT(*) c FROM reward_places WHERE challenge_id=? AND released_shannons<>?').get(rig.sprint.id, '0').c, 0, 'nothing released');
+  rig.service.reviewTestnetDemoActivity(rig.sponsor, ev.id, { decision: 'approve', reviewedOnDevice: true, acknowledgedFlags: true });
+  const closed = await rig.service.wallet.closeCampaign(rig.sponsor, rig.sprint.id);
+  assert.equal(closed.closed, true);
+});
+
+test('FIXTURES: the isolated test environment seeds every campaign state, keeps the ledger balanced, and refuses the live sponsor path', async () => {
+  const { MockFiber } = await import('../test-env/mock-fiber.mjs');
+  const { seedFixtures } = await import('../test-env/fixtures.mjs');
+  const database = openDatabase(':memory:'); const clock = { value: null }; const fiber = new MockFiber();
+  const service = new WalkService({ walletEnabled: true, database, fiber, attestation: { async verify() { throw new Error('unavailable'); } }, rewardNetwork: 'testnet', networkVerifier: async () => true, now: () => clock.value ?? new Date() });
+  const out = await seedFixtures({ service, database, clock, fiber });
+  assert.ok(out.campaigns.length >= 8);
+  assert.ok(out.accounts.every(a => a.email.endsWith('@fixtures.invalid')), 'only synthetic accounts');
+  assert.equal(BigInt(database.prepare('SELECT COALESCE(SUM(delta_shannons),0) s FROM wallet_ledger').get().s), 0n, 'double-entry ledger balances');
+  const states = database.prepare("SELECT status, funding_status, COUNT(*) c FROM sponsored_challenges GROUP BY status, funding_status").all();
+  assert.ok(states.some(r => r.funding_status === 'pending'), 'an unfunded campaign exists'); assert.ok(states.some(r => r.status === 'active'));
+  assert.ok(database.prepare('SELECT 1 FROM sponsored_challenges WHERE closed_at IS NOT NULL').get(), 'a closed campaign with refundable remainder exists');
+  assert.ok(database.prepare("SELECT 1 FROM testnet_demo_activity_evidence WHERE status='pending'").get() && database.prepare("SELECT 1 FROM testnet_demo_activity_evidence WHERE status='rejected'").get() && database.prepare("SELECT 1 FROM testnet_demo_activity_evidence WHERE status='approved'").get());
+  assert.ok(database.prepare('SELECT 1 FROM milestone_claims').get(), 'claimed milestones exist');
+});

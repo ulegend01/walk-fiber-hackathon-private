@@ -10,8 +10,7 @@ import { StepSourceNotice } from '../../src/components/StepSourceNotice';
 import { apiRequest, getSharedUser, type SharedUser } from '../../src/api/client';
 import { ChallengeArt } from '../../src/components/challengeArt';
 import { ActionButton, PageHeader, StatePanel, StatusPill } from '../../src/components/ui';
-import { listLocalChallenges, type LocalChallenge } from '../../src/data/database';
-import { FREE_CHALLENGES } from '../../src/domain';
+import { loadLocalChallengeViews, type LocalChallengeView } from '../../src/data/localChallenges';
 import { colors } from '../../src/theme';
 
 type Phase = 'active' | 'upcoming' | 'completed' | 'funding' | 'cancelled';
@@ -29,11 +28,9 @@ type Category = 'personal' | 'social' | 'sponsored';
 type Item = { key: string; category: Category; title: string; art: string; meta: string; joined: boolean; state: Filter; pill: string; tone: 'success' | 'warning' | 'neutral'; progress?: number; progressText?: string; reward?: string; people?: number; onPress: () => void };
 
 const CATEGORY_LABEL: Record<Category, string> = { personal: 'Personal challenges', social: 'Friends and communities', sponsored: 'Sponsored' };
-const todayIso = () => new Date().toISOString().slice(0, 10);
-const addDaysIso = (date: string, days: number) => { const d = new Date(`${date}T12:00:00Z`); d.setUTCDate(d.getUTCDate() + days); return d.toISOString().slice(0, 10); };
 
 export default function ChallengesRoute() {
-  const [freeChallenges, setFreeChallenges] = useState<LocalChallenge[]>([]);
+  const [freeChallenges, setFreeChallenges] = useState<LocalChallengeView[]>([]);
   const [sponsored, setSponsored] = useState<SponsoredChallenge[]>([]);
   const [others, setOthers] = useState<Others[]>([]);
   const [code, setCode] = useState('');
@@ -49,7 +46,7 @@ export default function ChallengesRoute() {
   const refresh = useCallback(async () => {
     setLoading(true); setError('');
     try {
-      const [local, user] = await Promise.all([listLocalChallenges(), getSharedUser()]);
+      const [local, user] = await Promise.all([loadLocalChallengeViews(), getSharedUser()]);
       setFreeChallenges(local); setAccount(user);
       if (lastAccountId.current !== (user?.id ?? null)) { lastAccountId.current = user?.id ?? null; setSponsored([]); setOthers([]); }
       if (user) {
@@ -64,16 +61,16 @@ export default function ChallengesRoute() {
   useRefreshOn(refresh, { topics: ['challenges', 'friends'] });
 
   const isSponsor = account?.role === 'sponsor';
-  const today = todayIso();
   const items: Item[] = [];
-  for (const c of freeChallenges) {
-    const template = FREE_CHALLENGES.find(item => item.id === c.id);
-    const joined = Boolean(c.joinedAt);
-    const endsOn = joined && c.joinedAt ? addDaysIso(c.joinedAt.slice(0, 10), c.durationDays - 1) : null;
-    const state: Filter = joined && endsOn && today > endsOn ? 'completed' : 'active';
-    items.push({ key: `p-${c.id}`, category: 'personal', title: c.title, art: 'forest', joined, state,
-      meta: `${c.targetSteps.toLocaleString()} ${template?.unit ?? 'steps'} · ${c.durationDays} days · just you`,
-      pill: !joined ? 'FREE' : state === 'completed' ? 'ENDED' : 'JOINED', tone: !joined ? 'neutral' : state === 'completed' ? 'neutral' : 'success',
+  for (const view of freeChallenges) {
+    const c = view.challenge; const st = view.status; const isDays = st?.unit === 'days';
+    const unit = isDays ? 'days' : 'steps';
+    const state: Filter = st ? (st.state === 'active' ? 'active' : 'completed') : 'active';
+    const pill = !st ? 'FREE' : st.state === 'completed' ? 'COMPLETED' : st.state === 'expired' ? 'NOT COMPLETED' : 'IN PROGRESS';
+    items.push({ key: `p-${c.id}`, category: 'personal', title: c.title, art: 'forest', joined: view.joined, state,
+      meta: st ? (st.state === 'completed' ? `Completed ${st.completedOn ? shortDate(st.completedOn) : ''} · ${c.targetSteps.toLocaleString()} ${unit}` : st.state === 'expired' ? `Ended ${shortDate(st.endsOn)} · ${st.value.toLocaleString()} of ${st.target.toLocaleString()} ${unit}` : `${st.remaining.toLocaleString()} ${unit} to go · ${st.daysLeft} day${st.daysLeft === 1 ? '' : 's'} left`) : `${c.targetSteps.toLocaleString()} ${isDays || view.template?.kind === 'goal-streak' ? 'days in a row' : 'steps'} · ${c.durationDays} days · just you`,
+      pill, tone: !st ? 'neutral' : st.state === 'completed' ? 'success' : st.state === 'expired' ? 'neutral' : 'success',
+      progress: st ? st.fraction : undefined, progressText: st ? `${st.value.toLocaleString()} of ${st.target.toLocaleString()} ${unit} · ${Math.round(st.fraction * 100)}%` : undefined,
       onPress: () => router.push({ pathname: '/challenges/[id]', params: { id: c.id } }) });
   }
   for (const c of others) {

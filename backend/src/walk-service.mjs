@@ -1401,7 +1401,8 @@ export class WalkService {
     const invoice = await this.fiber.getInvoice(challenge.funding_payment_hash);
     if (invoice.status === 'Paid') throw conflict('This campaign’s invoice has been paid. Verify the funding instead of cancelling.');
     const changed = this.db.prepare("UPDATE sponsored_challenges SET status='cancelled',funding_status='failed' WHERE id=? AND funding_status='pending' AND status='draft'").run(challengeId).changes;
-    if (changed) { this.releaseSponsorBudget(user.id, BigInt(challenge.budget_shannons)); this.audit(user.id, 'challenge.unfunded_cancelled', 'challenge', challengeId, { released: challenge.budget_shannons }); }
+    if (!changed) throw conflict('This campaign was funded or changed just now, so it was not cancelled.');
+    this.releaseSponsorBudget(user.id, BigInt(challenge.budget_shannons)); this.audit(user.id, 'challenge.unfunded_cancelled', 'challenge', challengeId, { released: challenge.budget_shannons });
     return this.getChallenge(challengeId);
   }
 

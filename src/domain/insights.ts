@@ -266,15 +266,38 @@ export const FREE_CHALLENGES: readonly FreeChallengeTemplate[] = [
   { id: 'local-250k-month', title: '250K in a month', description: 'Reach 250,000 steps across thirty days.', kind: 'period-total', target: 250000, durationDays: 30, unit: 'steps', tag: 'Monthly total' },
 ];
 
-export function freeChallengeProgress(template: FreeChallengeTemplate, joinedOn: string, totals: readonly DayTotal[], goal: number, today: string) {
+export type FreeChallengeStatus = {
+  value: number; target: number; fraction: number; done: boolean; endsOn: string; joinedOn: string; daysLeft: number; expired: boolean;
+  /** 'completed' once the target is met (kept for good), 'expired' if the window closed first, otherwise 'active'. */
+  state: 'active' | 'completed' | 'expired'; completedOn: string | null; remaining: number; unit: 'steps' | 'days'; unitLabel: string;
+};
+
+/**
+ * One source of truth for a joined free challenge, used by the list, the detail page and the filter counts.
+ * Rules: the window is the join day plus durationDays-1 more calendar days; the whole join day counts; nothing before it does.
+ * period-total sums steps in the window; best-day is the highest single day; goal-streak is the longest run of days that met
+ * each day's own recorded goal (not today's goal), inside the window. completedOn is the first day the target was reached.
+ */
+export function freeChallengeProgress(template: FreeChallengeTemplate, joinedOn: string, totals: readonly DayTotal[], goal: number, today: string): FreeChallengeStatus {
   const endsOn = addDays(joinedOn, template.durationDays - 1);
-  const window = totals.filter(row => row.localDate >= joinedOn && row.localDate <= endsOn);
+  const window = totals.filter(row => row.localDate >= joinedOn && row.localDate <= endsOn).sort((x, y) => x.localDate.localeCompare(y.localDate));
   let value = 0;
   if (template.kind === 'period-total') value = window.reduce((sum, row) => sum + row.steps, 0);
   else if (template.kind === 'best-day') value = window.reduce((max, row) => Math.max(max, row.steps), 0);
   else value = longestStreak(window, goal);
   const done = value >= template.target;
-  return { value, target: template.target, fraction: Math.min(value / template.target, 1), done, endsOn, daysLeft: Math.max(0, daysBetween(today, endsOn)), expired: !done && today > endsOn };
+  let completedOn: string | null = null;
+  if (done) {
+    for (let i = 0; i < window.length && !completedOn; i += 1) {
+      const upto = window.slice(0, i + 1);
+      const reached = template.kind === 'period-total' ? upto.reduce((sum, row) => sum + row.steps, 0) : template.kind === 'best-day' ? upto.reduce((max, row) => Math.max(max, row.steps), 0) : longestStreak(upto, goal);
+      if (reached >= template.target) completedOn = window[i].localDate;
+    }
+  }
+  const expired = !done && today > endsOn;
+  const unit = template.kind === 'goal-streak' ? 'days' : 'steps';
+  return { value, target: template.target, fraction: Math.min(value / template.target, 1), done, endsOn, joinedOn, daysLeft: Math.max(0, daysBetween(today, endsOn)), expired,
+    state: done ? 'completed' : expired ? 'expired' : 'active', completedOn, remaining: Math.max(0, template.target - value), unit, unitLabel: template.kind === 'goal-streak' ? 'days in a row at your goal' : template.kind === 'best-day' ? 'steps in your best day' : 'steps' };
 }
 
 // ---------- short-duration TEST challenges (development only) ----------

@@ -314,3 +314,27 @@ console.log('Walk domain tests: 25 assertions passed');
   assert.ok(ratio('#FFFFFF', token('forest')) >= 7 && ratio(token('lime'), token('forest')) >= 7, 'light text on forest cards');
   console.log("Contrast assertions passed");
 }
+
+{ // free challenge lifecycle: one status model for list, detail and counts
+  const T = id => domain.FREE_CHALLENGES.find(item => item.id === id);
+  const days = rows => rows.map(([localDate, steps, goal]) => ({ localDate, steps, goal: goal ?? 8000 }));
+  const history = days([['2026-12-05', 9000], ['2026-12-06', 9000], ['2026-12-07', 9000], ['2026-12-08', 9000], ['2026-12-09', 9000], ['2026-12-10', 13643]]);
+  const month = domain.freeChallengeProgress(T('local-250k-month'), '2026-12-10', history, 8000, '2026-12-10');
+  assert.equal(month.value, 13643, 'joined today: only today counts, earlier history is excluded');
+  const week = domain.freeChallengeProgress(T('local-56000-seven-days'), '2026-12-08', history, 8000, '2026-12-10');
+  assert.equal(week.value, 9000 + 9000 + 13643, 'joined on the 8th: the 8th (whole join day) onward counts');
+  assert.equal(week.state, 'active'); assert.equal(week.unit, 'steps'); assert.equal(week.remaining, 56000 - 31643);
+  const big = domain.freeChallengeProgress(T('local-10k-day'), '2026-12-10', history, 8000, '2026-12-10');
+  assert.equal(big.state, 'completed'); assert.equal(big.completedOn, '2026-12-10'); assert.equal(big.fraction, 1);
+  const bigLater = domain.freeChallengeProgress(T('local-10k-day'), '2026-12-10', history, 8000, '2026-12-30');
+  assert.equal(bigLater.state, 'completed', 'completion persists after the window closes');
+  const streak = domain.freeChallengeProgress(T('local-streak-5'), '2026-12-05', history, 8000, '2026-12-10');
+  assert.equal(streak.unit, 'days'); assert.equal(streak.value, 6); assert.equal(streak.state, 'completed'); assert.equal(streak.completedOn, '2026-12-09');
+  const missed = domain.freeChallengeProgress(T('local-streak-5'), '2026-12-05', days([['2026-12-05', 9000], ['2026-12-06', 9000], ['2026-12-07', 100], ['2026-12-08', 9000], ['2026-12-09', 9000]]), 8000, '2026-12-10');
+  assert.equal(missed.value, 2, 'a missed day breaks the run; the best run in the window is shown'); assert.equal(missed.state, 'active');
+  const oldGoalDay = domain.freeChallengeProgress(T('local-streak-5'), '2026-12-05', days([['2026-12-05', 5000, 5000], ['2026-12-06', 5000, 5000]]), 9000, '2026-12-10');
+  assert.equal(oldGoalDay.value, 2, 'each day is judged against the goal recorded that day, not today’s goal');
+  const expired = domain.freeChallengeProgress(T('local-56000-seven-days'), '2026-11-01', days([['2026-11-02', 1000]]), 8000, '2026-12-10');
+  assert.equal(expired.state, 'expired'); assert.equal(expired.completedOn, null);
+  console.log('Free challenge lifecycle assertions passed');
+}
