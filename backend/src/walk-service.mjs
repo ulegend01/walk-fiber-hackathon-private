@@ -11,6 +11,7 @@ const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 export const FREE_CHALLENGE_TEMPLATES = ['sunrise', 'forest', 'city', 'summit', 'ocean', 'night'];
 
+export const REVIEW_DEADLINE_HOURS = 72;
 export class WalkService {
   constructor({ walletEnabled = false, database, fiber, attestation, rewardNetwork = 'disabled', demoPolicy = null, networkVerifier = async () => { throw new Error('Testnet network verification is not configured.'); }, now = () => new Date() }) {
     this.db = database;
@@ -398,13 +399,14 @@ export class WalkService {
       displayName: row.display_name, handle: row.handle, totalSteps: row.total_steps,
       evidenceHash: row.evidence_hash, summary: JSON.parse(row.summary_json), status: row.status,
       reviewAcknowledged: Boolean(row.review_acknowledged), createdAt: row.created_at, reviewedAt: row.reviewed_at,
+      reviewDueAt: this.reviewDueAt(row).toISOString(), reviewState: this.reviewState(row),
     }));
   }
 
   reviewTestnetDemoActivity(user, evidenceId, input) {
     const row = this.db.prepare('SELECT * FROM testnet_demo_activity_evidence WHERE id=?').get(evidenceId);
     if (!row) throw notFound('Activity review not found.');
-    const challenge = this.assertDemoReviewer(user, row.challenge_id, row.user_id);
+    const { escalated } = this.assertReviewerOrEscalation(user, row);
     if (row.status !== 'pending') throw conflict('This activity evidence has already been reviewed.');
     const decision = input.decision;
     if (!['approve', 'reject'].includes(decision)) throw bad('Choose approve or reject.');
@@ -421,8 +423,8 @@ export class WalkService {
       throw conflict('This participant already has a reward claim for the challenge.');
     }
     transaction(this.db, () => {
-      const result = this.db.prepare(`UPDATE testnet_demo_activity_evidence SET status=?,reviewed_by=?,review_acknowledged=1,reviewed_at=?
-        WHERE id=? AND status='pending'`).run(decision === 'approve' ? 'approved' : 'rejected', user.id, this.iso(), evidenceId);
+      const result = this.db.prepare(`UPDATE testnet_demo_activity_evidence SET status=?,reviewed_by=?,review_acknowledged=1,reviewed_at=?,resolved_via=?
+        WHERE id=? AND status='pending'`).run(decision === 'approve' ? 'approved' : 'rejected', user.id, this.iso(), escalated ? 'escalation' : null, evidenceId);
       if (result.changes !== 1) throw conflict('This activity evidence has already been reviewed.');
       // A declined review must not burn the participant's records: release them so genuine, longer evidence can be resubmitted.
       if (decision === 'reject') {
@@ -430,7 +432,7 @@ export class WalkService {
         this.db.prepare('DELETE FROM testnet_demo_record_registry WHERE evidence_id=?').run(evidenceId);
       }
       this.db.prepare('INSERT INTO testnet_demo_review_events (id,evidence_id,reviewer_id,action,note,created_at) VALUES (?,?,?,?,?,?)').run(id('rev'), evidenceId, user.id, decision, note, this.iso());
-      this.audit(user.id, `testnet_demo.activity_${decision === 'approve' ? 'approved' : 'rejected'}`, 'challenge', row.challenge_id, { evidenceHash: row.evidence_hash, participantId: row.user_id });
+      this.audit(user.id, `testnet_demo.activity_${decision === 'approve' ? 'approved' : 'rejected'}`, 'challenge', row.challenge_id, { evidenceHash: row.evidence_hash, participantId: row.user_id, escalated });
     });
     return this.demoEvidence(evidenceId);
   }
@@ -443,7 +445,7 @@ export class WalkService {
   assessTestnetDemoEvidence(user, evidenceId) {
     const row = this.db.prepare('SELECT * FROM testnet_demo_activity_evidence WHERE id=?').get(evidenceId);
     if (!row) throw notFound('Activity review not found.');
-    const challenge = this.assertDemoReviewer(user, row.challenge_id, row.user_id);
+    const { challenge } = this.assertReviewerOrEscalation(user, row);
     const participant = this.db.prepare('SELECT display_name,handle FROM users WHERE id=?').get(row.user_id);
     const joinedAt = this.db.prepare('SELECT joined_at FROM challenge_participations WHERE challenge_id=? AND user_id=?').get(row.challenge_id, row.user_id)?.joined_at ?? null;
     const summary = JSON.parse(row.summary_json);
@@ -567,6 +569,42 @@ export class WalkService {
       && challenge.sponsor_id === user.id);
   }
 
+  reviewDueAt(row) { return new Date(Date.parse(row.created_at) + REVIEW_DEADLINE_HOURS * 3600000); }
+
+  /** pending | overdue | requires-clarification | approved | rejected | resolved-through-escalation */
+  reviewState(row) {
+    if (row.status === 'approved' || row.status === 'rejected') return row.resolved_via === 'escalation' ? 'resolved-through-escalation' : row.status;
+    if (this.now() > this.reviewDueAt(row)) return 'overdue';
+    const last = this.db.prepare('SELECT action FROM testnet_demo_review_events WHERE evidence_id=? ORDER BY created_at DESC, rowid DESC LIMIT 1').get(row.id)?.action;
+    return last === 'request_evidence' ? 'requires-clarification' : 'pending';
+  }
+
+  isDemoAdmin(user, challengeId) {
+    return Boolean(this.rewardNetwork === 'testnet' && this.demoPolicy?.mode === 'human-review-v1'
+      && this.demoPolicy.challengeIds.has(challengeId) && this.demoPolicy.adminReviewerIds?.has(user.id));
+  }
+
+  /** The campaign's sponsor reviewer, or - only for evidence past its review deadline - the host-authorized administrative reviewer. */
+  assertReviewerOrEscalation(user, row) {
+    const challenge = this.assertDemoChallenge(row.challenge_id);
+    if (this.isDemoReviewer(user, challenge)) { if (user.id === row.user_id) throw forbidden('A participant cannot review their own activity.'); return { challenge, escalated: false }; }
+    if (this.isDemoAdmin(user, row.challenge_id)) {
+      if (user.id === row.user_id) throw forbidden('A participant cannot review their own activity.');
+      if (row.status === 'pending' && this.now() <= this.reviewDueAt(row)) throw forbidden(`The sponsor still has until ${this.reviewDueAt(row).toISOString()} to review this. Escalation opens afterwards.`);
+      return { challenge, escalated: true };
+    }
+    throw forbidden('Only the host-authorized sponsor can review this testnet evidence.');
+  }
+
+  /** Administrative reviewer's queue: evidence past its review deadline, across the authorised demonstration campaigns. */
+  listOverdueReviews(user) {
+    const ids = this.demoPolicy?.challengeIds ? [...this.demoPolicy.challengeIds].filter(c => this.isDemoAdmin(user, c)) : [];
+    if (!ids.length) throw forbidden('Administrative review access is required.');
+    return ids.flatMap(cid => this.db.prepare("SELECT * FROM testnet_demo_activity_evidence WHERE challenge_id=? AND status='pending'").all(cid))
+      .filter(row => this.reviewState(row) === 'overdue')
+      .map(row => ({ id: row.id, challengeId: row.challenge_id, totalSteps: row.total_steps, submittedAt: row.created_at, dueAt: this.reviewDueAt(row).toISOString() }));
+  }
+
   assertDemoReviewer(user, challengeId, participantId) {
     const challenge = this.assertDemoChallenge(challengeId);
     if (!this.isDemoReviewer(user, challenge)) throw forbidden('Only the host-authorized sponsor can review this testnet evidence.');
@@ -581,6 +619,7 @@ export class WalkService {
       id: row.id, challengeId: row.challenge_id, totalSteps: row.total_steps,
       evidenceHash: row.evidence_hash, summary: JSON.parse(row.summary_json), status: row.status,
       reviewAcknowledged: Boolean(row.review_acknowledged), createdAt: row.created_at, reviewedAt: row.reviewed_at,
+      reviewDueAt: this.reviewDueAt(row).toISOString(), reviewState: this.reviewState(row),
     };
   }
 
@@ -1363,6 +1402,7 @@ export class WalkService {
         })(),
         participants, rewardsLeft: Math.max(0, slots - claims.filter(claim => claim.status !== 'failed').length),
         evidence: Object.fromEntries(evidence.map(row => [row.status, Number(row.c)])),
+        reviews: (() => { const counts = { pending: 0, overdue: 0, approved: 0, rejected: 0, 'requires-clarification': 0, 'resolved-through-escalation': 0 }; for (const e of this.db.prepare('SELECT * FROM testnet_demo_activity_evidence WHERE challenge_id=?').all(challenge.id)) counts[this.reviewState(e)] += 1; return { ...counts, reviewDeadlineHours: REVIEW_DEADLINE_HOURS }; })(),
         claims: claims.map(claim => ({ id: claim.id, status: claim.status, amountShannons: claim.amount_shannons, participant: claim.display_name, handle: claim.handle, paidAt: claim.paid_at, receipt: claim.fiber_payment_hash ?? null, failureReason: claim.failure_reason ?? null })),
       };
     });
@@ -1820,6 +1860,7 @@ function normalizeDemoPolicy(value) {
     challengeIds: collect(value.challengeIds, 'challenge', 5),
     participantIds: collect(value.participantIds, 'participant', 5),
     reviewerIds: collect(value.reviewerIds, 'reviewer', 2),
+    adminReviewerIds: value.adminReviewerIds ? new Set(value.adminReviewerIds) : new Set(),
   };
   for (const idValue of policy.challengeIds) if (!/^chl_[a-z0-9-]{8,80}$/.test(idValue)) throw new Error('Testnet human-review challenge id is invalid.');
   for (const idValue of [...policy.participantIds, ...policy.reviewerIds]) if (!/^usr_[a-z0-9-]{8,80}$/.test(idValue)) throw new Error('Testnet human-review account id is invalid.');

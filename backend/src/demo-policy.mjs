@@ -19,7 +19,9 @@ export function parseDemoPolicy(raw) {
   const participantIds = list(raw.participantIds, 1, 5, USER, 'participant ids');
   const reviewerIds = list(raw.reviewerIds, 1, 2, USER, 'reviewer ids');
   if (participantIds.some(id => reviewerIds.includes(id))) throw new Error('Participants and sponsor reviewers must be different accounts.');
-  return { mode: 'human-review-v1', challengeIds: new Set(challengeIds), participantIds: new Set(participantIds), reviewerIds: new Set(reviewerIds) };
+  const adminReviewerIds = raw.adminReviewerIds === undefined ? [] : list(raw.adminReviewerIds, 1, 1, USER, 'admin reviewer ids');
+  if (adminReviewerIds.some(id => participantIds.includes(id))) throw new Error('An administrative reviewer cannot also be a participant.');
+  return { mode: 'human-review-v1', challengeIds: new Set(challengeIds), participantIds: new Set(participantIds), reviewerIds: new Set(reviewerIds), adminReviewerIds: new Set(adminReviewerIds) };
 }
 
 export function loadDemoPolicyFile(path) {

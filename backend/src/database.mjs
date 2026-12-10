@@ -433,6 +433,8 @@ export function openDatabase(path) {
   if (!challengeColumns.includes('allocation_mode')) database.exec("ALTER TABLE sponsored_challenges ADD COLUMN allocation_mode TEXT CHECK (allocation_mode IS NULL OR allocation_mode IN ('reserved-at-join'))");
   if (!challengeColumns.includes('max_per_participant')) database.exec('ALTER TABLE sponsored_challenges ADD COLUMN max_per_participant TEXT');
   if (!challengeColumns.includes('claim_deadline')) database.exec('ALTER TABLE sponsored_challenges ADD COLUMN claim_deadline TEXT');
+  const evidenceColumns = database.prepare('PRAGMA table_info(testnet_demo_activity_evidence)').all().map(c => c.name);
+  if (!evidenceColumns.includes('resolved_via')) database.exec('ALTER TABLE testnet_demo_activity_evidence ADD COLUMN resolved_via TEXT');
   if (!challengeColumns.includes('closed_at')) database.exec('ALTER TABLE sponsored_challenges ADD COLUMN closed_at TEXT');
   database.exec(`
     CREATE TABLE IF NOT EXISTS reward_places (

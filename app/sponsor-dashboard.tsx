@@ -15,7 +15,7 @@ type Dashboard = {
   challenges: {
     id: string; title: string; status: string; fundingStatus: string; startsOn: string; endsOn: string; targetSteps: number; windowMinutes: number | null;
     rewardPerUser: string; rewardSlots: number; requiredFundingShannons: string; reservedShannons: string; paidShannons: string; remainingShannons: string;
-    participants: number; rewardsLeft: number; evidence: Record<string, number>;
+    participants: number; rewardsLeft: number; evidence: Record<string, number>; reviews?: Record<string, number>;
     allocation?: { policy: string; modelMilestones: string | null; placesTotal: number | null; placesReserved: number; placesAvailable: number | null; rewardedParticipants: number; claimedShannons: string; reservedShannons: string; releasedShannons: string; refundableShannons: string | null; claimDeadline: string | null; closedAt: string | null; milestoneCompletion: { index: number; title: string; targetSteps: number; claimedBy: number }[] };
     claims: { id: string; status: string; amountShannons: string; participant: string; handle: string; paidAt: string | null; receipt: string | null; failureReason: string | null }[];
   }[];
@@ -62,6 +62,7 @@ export default function SponsorDashboard() {
             <Text style={styles.small}>{c.allocation.closedAt ? `Closed ${new Date(c.allocation.closedAt).toLocaleDateString()}` : `Claims open until ${c.allocation.claimDeadline ?? c.endsOn}, then you can close the campaign to release unclaimed reservations.`}</Text>
           </View> : null}
           <Text style={styles.small}>{c.participants} joined · evidence: {Object.keys(c.evidence).length ? Object.entries(c.evidence).map(([k, v]) => `${v} ${k}`).join(', ') : 'none submitted'}</Text>
+          {c.reviews ? <Text style={styles.small}>Reviews (due {c.reviews.reviewDeadlineHours} hours after submission): {[['pending', 'pending'], ['overdue', 'OVERDUE'], ['requires-clarification', 'need clarification'], ['approved', 'approved'], ['rejected', 'rejected'], ['resolved-through-escalation', 'resolved by escalation']].filter(([k]) => (c.reviews?.[k] ?? 0) > 0).map(([k, label]) => `${c.reviews?.[k]} ${label}`).join(' · ') || 'none yet'}. Approved participants always get at least 72 hours to claim; overdue reviews are escalated to the host&apos;s administrative reviewer.</Text> : null}
           {c.evidence.pending ? <ActionButton label={`Review ${c.evidence.pending} pending evidence`} onPress={() => router.push({ pathname: '/challenges/[id]', params: { id: c.id } })} /> : null}
           {c.claims.map(claim => <View key={claim.id} style={styles.claim}>
             <Text style={styles.name}>{claim.participant} <Text style={styles.small}>@{claim.handle}</Text></Text>

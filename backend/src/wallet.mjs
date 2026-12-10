@@ -299,12 +299,18 @@ export class WalkWallet {
     if (this.db.prepare("SELECT 1 FROM reward_claims WHERE challenge_id=? AND status IN ('queued','paying')").get(challengeId)) throw conflict('A payout is still in progress, so the outcome is not certain yet.');
     // A sponsor cannot sit on a review to reclaim someone's reward: while evidence is undecided, nothing is released.
     if (this.db.prepare("SELECT 1 FROM testnet_demo_activity_evidence WHERE challenge_id=? AND status='pending'").get(challengeId)) throw conflict('Some activity evidence is still waiting for your review. Approve or reject it first; until then those rewards stay reserved.');
-    // Grace after a late decision: someone approved after the deadline keeps 3 days to claim, so a slow review never costs them the reward.
-    const lateApproval = this.db.prepare("SELECT MAX(reviewed_at) at FROM testnet_demo_activity_evidence WHERE challenge_id=? AND status='approved' AND substr(reviewed_at,1,10)>?").get(challengeId, lastDay)?.at;
-    if (lateApproval) {
-      const until = new Date(Date.parse(lateApproval) + CLAIM_GRACE_DAYS * 86400000);
-      if (this.service.now() < until) throw conflict(`Evidence was approved after the claim deadline, so those participants can claim until ${until.toISOString().slice(0, 10)}. Close the campaign after that.`);
+    // Effective claim deadline per approved participant = the later of the campaign's claim deadline (end of that UTC day) and 72 hours after their latest approval.
+    // Nobody's entitlement is released before then, whether the approval came late or just before the deadline.
+    const deadlineEnd = Date.parse(`${lastDay}T23:59:59.999Z`);
+    let holdUntil = 0;
+    for (const place of this.db.prepare('SELECT user_id,reserved_shannons,claimed_shannons,released_shannons FROM reward_places WHERE challenge_id=?').all(challengeId)) {
+      if (BigInt(place.reserved_shannons) - BigInt(place.claimed_shannons) - BigInt(place.released_shannons) <= 0n) continue;
+      const approvedAt = this.db.prepare("SELECT MAX(reviewed_at) at FROM testnet_demo_activity_evidence WHERE challenge_id=? AND user_id=? AND status='approved'").get(challengeId, place.user_id)?.at;
+      if (!approvedAt) continue;
+      const effective = Math.max(deadlineEnd, Date.parse(approvedAt) + CLAIM_GRACE_DAYS * 86400000);
+      if (this.service.now().getTime() <= effective) holdUntil = Math.max(holdUntil, effective);
     }
+    if (holdUntil) throw conflict(`Approved participants can claim until ${new Date(holdUntil).toISOString().slice(0, 16).replace('T', ' ')} UTC (the later of the claim deadline and 72 hours after approval). Participants can claim until then; close the campaign after that.`);
     let released = 0n;
     transaction(this.db, () => {
       const fresh = this.service.getChallenge(challengeId);

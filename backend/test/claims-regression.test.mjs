@@ -435,6 +435,8 @@ test('MILESTONES (cumulative, guaranteed): the full maximum is reserved at join,
   // Close after the end: unclaimed potential is released, claimed amounts untouched, then the sponsor can reclaim exactly the unused remainder.
   await assert.rejects(() => rig.service.wallet.closeCampaign(rig.sponsor, rig.sprint.id), /can still earn or claim/);
   rig.clock.now = new Date('2026-12-09T09:00:00.000Z');
+  await assert.rejects(() => rig.service.wallet.closeCampaign(rig.sponsor, rig.sprint.id), /can claim until/, 'approvals earn 72 hours to claim');
+  rig.clock.now = new Date('2026-12-12T09:00:00.000Z');
   const closed = await rig.service.wallet.closeCampaign(rig.sponsor, rig.sprint.id);
   assert.equal(closed.releasedReservationShannons, '40000000');
   assert.equal(chRow(rig).r, '0');
@@ -620,4 +622,59 @@ test('DEADLINE FAIRNESS 2: late approval keeps a 3-day claim grace; submissions 
   const d2 = rig2.service.getChallenge(rig2.sprint.id); rig2.clock.now = new Date(new Date(`${d2.claim_deadline ?? d2.ends_on}T12:00:00.000Z`).getTime() + 2 * 86400000);
   const n2 = rig2.service.issueTestnetDemoActivityNonce(rig2.walkers[0], rig2.sprint.id).nonce;
   assert.throws(() => rig2.service.submitTestnetDemoActivity(rig2.walkers[0], rig2.sprint.id, { nonce: n2, timezone: 'Africa/Lagos', deviceId: 'x-install', records: [rec('x-1', '2026-12-08T13:40:00+01:00', '2026-12-08T13:58:00+01:00', 120)] }), /period for submitting activity/);
+});
+
+const cfg = { steps: [120, 5], milestones: [{ targetSteps: 100, rewardShannons: '10000000' }], maxPeople: 2, cumulative: true, windowMinutes: null };
+const submitFor = (rig, i, tag = 'ov') => { const w = rig.walkers[i]; const nonce = rig.service.issueTestnetDemoActivityNonce(w, rig.sprint.id).nonce;
+  return rig.service.submitTestnetDemoActivity(w, rig.sprint.id, { nonce, timezone: 'Africa/Lagos', deviceId: `${tag}-${rig.tag}-${i}`, records: [rec(`${tag}-${rig.tag}-${i}`, `2026-12-08T13:${10 + i * 30}:00+01:00`, `2026-12-08T13:${28 + i * 30}:00+01:00`, 120)] }); };
+const at = (rig, iso) => { rig.clock.now = new Date(iso); };
+
+test('CLAIM WINDOW: effective claim deadline is the later of the campaign deadline and 72h after approval, to the millisecond', async () => {
+  // Approval lands the day of the deadline: 72h after approval is later than the deadline.
+  const a = await poolRig(cfg); a.service.wallet.grantAccess(a.sponsor.id, 'test'); const ev = submitFor(a, 0); at(a, '2026-12-08T22:00:00.000Z');
+  a.service.reviewTestnetDemoActivity(a.sponsor, ev.id, { decision: 'approve', reviewedOnDevice: true, acknowledgedFlags: true });
+  at(a, '2026-12-11T21:59:59.999Z'); await assert.rejects(() => a.service.wallet.closeCampaign(a.sponsor, a.sprint.id), /can claim until 2026-12-11 22:00 UTC/);
+  at(a, '2026-12-11T22:00:00.000Z'); await assert.rejects(() => a.service.wallet.closeCampaign(a.sponsor, a.sprint.id), /can claim until/, 'the final instant is still protected');
+  at(a, '2026-12-11T22:00:00.001Z'); assert.equal((await a.service.wallet.closeCampaign(a.sponsor, a.sprint.id)).closed, true);
+  // Approval long before a later deadline: the campaign deadline wins (end of that UTC day).
+  const b = await poolRig(cfg); b.service.wallet.grantAccess(b.sponsor.id, 'test'); b.database.prepare("UPDATE sponsored_challenges SET claim_deadline='2026-12-20' WHERE id=?").run(b.sprint.id);
+  const evb = submitFor(b, 0); at(b, '2026-12-08T22:00:00.000Z');
+  b.service.reviewTestnetDemoActivity(b.sponsor, evb.id, { decision: 'approve', reviewedOnDevice: true, acknowledgedFlags: true });
+  at(b, '2026-12-20T23:59:59.000Z'); await assert.rejects(() => b.service.wallet.closeCampaign(b.sponsor, b.sprint.id), /can still earn or claim|can claim until/);
+  at(b, '2026-12-21T00:00:00.000Z'); assert.equal((await b.service.wallet.closeCampaign(b.sponsor, b.sprint.id)).closed, true);
+  // Approval one day before the deadline: 72h after approval extends past the deadline.
+  const c = await poolRig(cfg); c.service.wallet.grantAccess(c.sponsor.id, 'test'); c.database.prepare("UPDATE sponsored_challenges SET claim_deadline='2026-12-20' WHERE id=?").run(c.sprint.id);
+  const evc = submitFor(c, 0); at(c, '2026-12-19T12:00:00.000Z');
+  c.service.reviewTestnetDemoActivity(c.sponsor, evc.id, { decision: 'approve', reviewedOnDevice: true, acknowledgedFlags: true });
+  at(c, '2026-12-22T11:59:59.000Z'); await assert.rejects(() => c.service.wallet.closeCampaign(c.sponsor, c.sprint.id), /can claim until 2026-12-22 12:00 UTC/);
+  at(c, '2026-12-22T12:00:01.000Z'); assert.equal((await c.service.wallet.closeCampaign(c.sponsor, c.sprint.id)).closed, true);
+  assert.equal(BigInt(c.database.prepare('SELECT COALESCE(SUM(delta_shannons),0) s FROM wallet_ledger').get().s), 0n);
+});
+
+test('OVERDUE REVIEWS: 72h deadline, overdue state, no automatic decision, funds stay reserved, administrative escalation resolves them', async () => {
+  const rig = await poolRig(cfg); rig.service.wallet.grantAccess(rig.sponsor.id, 'test'); const ev = submitFor(rig, 0); const ev2 = submitFor(rig, 1, 'ov2');
+  const adminSession = register(rig.service, `${rig.tag}_adm`); const admin = rig.service.authenticate(adminSession.token);
+  rig.service.demoPolicy.adminReviewerIds = new Set([admin.id]);
+  const state = id => rig.service.demoEvidence(id).reviewState;
+  assert.equal(state(ev.id), 'pending');
+  rig.service.recordTestnetDemoReviewAction(rig.sponsor, ev2.id, { action: 'request_evidence', note: 'Please add the morning walk' });
+  assert.equal(state(ev2.id), 'requires-clarification');
+  at(rig, '2026-12-11T13:59:00.000Z'); // 71h59 after submission at 14:00 on the 8th
+  assert.equal(state(ev.id), 'pending');
+  assert.throws(() => rig.service.reviewTestnetDemoActivity(admin, ev.id, { decision: 'approve', reviewedOnDevice: true, acknowledgedFlags: true }), /still has until/, 'no escalation before the deadline');
+  at(rig, '2026-12-11T14:01:00.000Z'); assert.equal(state(ev.id), 'overdue');
+  // Nothing happens automatically, and the reservation is untouched.
+  at(rig, '2026-12-30T00:00:00.000Z'); assert.equal(rig.database.prepare('SELECT status FROM testnet_demo_activity_evidence WHERE id=?').get(ev.id).status, 'pending', 'never auto-approved or auto-rejected');
+  assert.equal(place(rig, 0).released_shannons, '0'); await assert.rejects(() => rig.service.wallet.closeCampaign(rig.sponsor, rig.sprint.id), /waiting for your review/);
+  const dash = rig.service.sponsorDashboard(rig.sponsor).challenges.find(c => c.id === rig.sprint.id).reviews; assert.equal(dash.overdue, 2); assert.equal(dash.reviewDeadlineHours, 72);
+  const stranger = rig.service.authenticate(register(rig.service, `${rig.tag}_x`).token);
+  assert.throws(() => rig.service.reviewTestnetDemoActivity(stranger, ev.id, { decision: 'approve', reviewedOnDevice: true, acknowledgedFlags: true }), /host-authorized/);
+  assert.equal(rig.service.listOverdueReviews(admin).length, 2); assert.throws(() => rig.service.listOverdueReviews(rig.sponsor), /Administrative/);
+  rig.service.reviewTestnetDemoActivity(admin, ev.id, { decision: 'approve', reviewedOnDevice: true, acknowledgedFlags: true });
+  rig.service.reviewTestnetDemoActivity(admin, ev2.id, { decision: 'reject', reviewedOnDevice: true, note: 'Evidence not sufficient after the deadline' });
+  assert.equal(state(ev.id), 'resolved-through-escalation'); assert.equal(state(ev2.id), 'resolved-through-escalation');
+  const after = rig.service.sponsorDashboard(rig.sponsor).challenges.find(c => c.id === rig.sprint.id).reviews; assert.equal(after['resolved-through-escalation'], 2); assert.equal(after.overdue, 0);
+  // The escalated approval still earns the 72-hour claim window.
+  await assert.rejects(() => rig.service.wallet.closeCampaign(rig.sponsor, rig.sprint.id), /can claim until 2027-01-02 00:00 UTC/);
+  assert.ok(await rig.service.wallet.claimMilestones(rig.walkers[0], rig.sprint.id), 'escalated approval is claimable');
 });
