@@ -1,4 +1,5 @@
 import * as SecureStore from 'expo-secure-store';
+import { AppState } from 'react-native';
 import { aggregateGroupByDuration, aggregateRecord, getChanges, getGrantedPermissions, initialize, requestPermission } from 'react-native-health-connect';
 
 import { clearVerifiedDays, datesForRecords, getVerifiedActivity, rememberRecordDays, upsertVerifiedActivity } from '../data/database';
@@ -24,6 +25,32 @@ export async function stepAccess(requestAccess = false): Promise<StepAccess> {
     return (await allowed()) ? 'granted' : 'denied';
   } catch {
     return 'unavailable';
+  }
+}
+
+export type AccessRequest = { access: StepAccess; dialog: 'shown' | 'not-shown' | 'error'; error?: string };
+
+/**
+ * The explicit permission request. It reports whether Android actually showed its dialog: while the dialog is up Walk is paused (AppState leaves
+ * 'active'). A request that finishes at once, or is still pending after 2 s with Walk never leaving the foreground, did not show a dialog
+ * (Android stops showing it after repeated refusals), so the caller sends the person to Health Connect's own settings instead of doing nothing.
+ */
+export async function requestStepAccess(): Promise<AccessRequest> {
+  try {
+    if (!(await initialize())) return { access: 'unavailable', dialog: 'not-shown' };
+    const allowed = async () => (await getGrantedPermissions()).some(item => item.recordType === 'Steps' && item.accessType === 'read');
+    if (await allowed()) return { access: 'granted', dialog: 'not-shown' };
+    let left = false;
+    const subscription = AppState.addEventListener('change', next => { if (next !== 'active') left = true; });
+    try {
+      const pending = requestPermission([{ accessType: 'read', recordType: 'Steps' }]).then(() => 'done' as const);
+      const first = await Promise.race([pending, new Promise<'wait'>(resolve => setTimeout(() => resolve('wait'), 2000))]);
+      if (first === 'wait' && !left) return { access: (await allowed()) ? 'granted' : 'denied', dialog: 'not-shown' };
+      if (first === 'wait') await pending;
+    } finally { subscription.remove(); }
+    return { access: (await allowed()) ? 'granted' : 'denied', dialog: left ? 'shown' : 'not-shown' };
+  } catch (error) {
+    return { access: 'denied', dialog: 'error', error: error instanceof Error ? error.message : undefined };
   }
 }
 

@@ -1,14 +1,14 @@
 import { StyleSheet, Text, View } from 'react-native';
-import { openHealthConnectSettings } from 'react-native-health-connect';
 
-import type { ActivityState } from '../data/useActivity';
+import { useActivity, type ActivityState } from '../data/useActivity';
 import { colors } from '../theme';
 import { ActionButton, StatePanel } from './ui';
 
-export type HealthStatus = 'connected' | 'no-activity' | 'permission-required' | 'access-revoked' | 'unavailable' | 'sync-failed' | 'checking';
+export type HealthStatus = 'requesting' | 'connected' | 'no-activity' | 'permission-required' | 'access-revoked' | 'unavailable' | 'sync-failed' | 'checking';
 
 /** One honest status for Health Connect, from the real granted-permission result, not a cached flag. */
-export function healthStatus(activity: Pick<ActivityState, 'access' | 'error' | 'totals' | 'today' | 'requestDenied'>): HealthStatus {
+export function healthStatus(activity: Pick<ActivityState, 'access' | 'error' | 'totals' | 'today' | 'requestDenied' | 'requesting'>): HealthStatus {
+  if (activity.requesting) return 'requesting';
   if (activity.access === 'unknown') return 'checking';
   if (activity.access === 'unavailable') return 'unavailable';
   if (activity.access === 'denied') return activity.totals.length > 0 && !activity.requestDenied ? 'access-revoked' : 'permission-required';
@@ -17,6 +17,7 @@ export function healthStatus(activity: Pick<ActivityState, 'access' | 'error' | 
 }
 
 const COPY: Record<HealthStatus, { title: string; body: string }> = {
+  requesting: { title: 'Waiting for Android…', body: 'Choose Allow in the Android permission window.' },
   checking: { title: 'Checking step access…', body: 'One moment.' },
   connected: { title: 'Connected', body: 'Walk is reading your steps from Health Connect. Distance and calories are estimated from steps.' },
   'no-activity': { title: 'Connected, no steps recorded yet today', body: 'Health Connect has no step records for today yet. Days without records show as "no data", not zero.' },
@@ -34,17 +35,23 @@ export function HealthAccessPanel({ activity, compact = false }: { activity: Act
   // After a request that was refused, Android may not show its dialog again; point to Health Connect's own settings instead of re-asking.
   const action = needsAccess ? <View style={styles.actions}>
     {activity.requestDenied
-      ? <ActionButton label="Open Health Connect settings" onPress={() => openHealthConnectSettings()} />
-      : <ActionButton label="Allow step access" onPress={() => activity.refresh(true)} />}
+      ? <ActionButton label="Open Health Connect settings" onPress={() => activity.openSettings()} />
+      : <ActionButton busy={activity.requesting} label="Allow step access" onPress={() => activity.refresh(true)} />}
     {activity.requestDenied ? <ActionButton label="Check again" tone="light" onPress={() => activity.refresh(false)} /> : null}
   </View>
     : status === 'sync-failed' ? <ActionButton label="Try again" onPress={() => activity.refresh(false)} />
     : status === 'unavailable' ? <ActionButton label="Check again" tone="light" onPress={() => activity.refresh(false)} />
     : undefined;
   return <View>
-    <StatePanel title={title} body={activity.requestDenied && needsAccess ? 'Step access is still off. Open Health Connect, choose App permissions, then Walk, and allow Steps. Then return here.' : body} action={action} />
+    <StatePanel title={title} body={activity.permissionError || (activity.requestDenied && needsAccess ? 'Step access is still off. Open Health Connect, choose App permissions, then Walk, and allow Steps. Then return here.' : body)} action={action} />
     {!compact && activity.lastSync ? <Text style={styles.updated}>Last updated {new Date(activity.lastSync).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}</Text> : null}
   </View>;
 }
 
 const styles = StyleSheet.create({ actions: { gap: 10 }, updated: { color: colors.muted, fontSize: 12, marginTop: 8 } });
+
+/** Drop-in notice for any screen that depends on step access: shows nothing when access works, otherwise the same panel and recovery action everywhere. */
+export function ActivityAccessNotice() {
+  const activity = useActivity();
+  return <HealthAccessPanel activity={activity} compact />;
+}

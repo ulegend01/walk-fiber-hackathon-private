@@ -8,3 +8,4 @@ export * from './models';
 export * from './profiles';
 export * from './accountEpoch';
 export * from './syncGate';
+export * from './inputs';

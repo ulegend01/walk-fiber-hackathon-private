@@ -387,3 +387,15 @@ console.log('Walk domain tests: 25 assertions passed');
   assert.equal(await gate.request(false, true), 'ran'); clock = 10; assert.equal(await gate.request(false, true), 'skipped', 'automatic runs are rate limited'); clock = 70000; assert.equal(await gate.request(false, true), 'ran');
   console.log('Sync gate assertions passed');
 })().catch(e => { console.error(e); process.exit(1); });
+
+{ // INPUT NORMALISATION: a stray space must never block someone; passwords are never altered.
+  assert.equal(domain.normalizeEmail('  Sly@Example.COM '), 'sly@example.com');
+  assert.equal(domain.normalizeHandle(' @Sly_Walker '), 'sly_walker');
+  assert.equal(domain.normalizeCode(' abc def\n123 '), 'abcdef123');
+  assert.equal(domain.authProblem('register', { email: 'a@b.co ', password: 'abcdefghij', displayName: ' Sly ', handle: ' sly_1 ' }), null, 'trailing spaces are normalised, not rejected');
+  assert.match(domain.authProblem('register', { email: 'nope', password: 'abcdefghij', displayName: 'Sly', handle: 'sly' }), /email/i);
+  assert.match(domain.authProblem('register', { email: 'a@b.co', password: 'short', displayName: 'Sly', handle: 'sly' }), /10 characters/);
+  assert.match(domain.authProblem('register', { email: 'a@b.co', password: 'abcdefghij', displayName: 'Sly', handle: 'Bad Name' }), /username/);
+  assert.equal(domain.authProblem('login', { email: 'a@b.co', password: ' spaced pass ' }), null, 'a login password with spaces is accepted untouched');
+  console.log('Input normalisation assertions passed');
+}

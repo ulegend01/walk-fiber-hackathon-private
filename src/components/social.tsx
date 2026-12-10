@@ -25,14 +25,26 @@ export function SharingPanel({ activity, onChange, onState }: { activity: Activi
     finally { setBusy(false); }
   }
   const blocked = state?.device === 'linked-elsewhere';
+  const [askAccess, setAskAccess] = useState(false);
+  // The saved preference and the real sharing status are different things: sharing is only effective while Walk can read steps.
+  const canRead = activity.access === 'granted';
+  const active = Boolean(state?.enabled) && !blocked && canRead;
+  const paused = Boolean(state?.enabled) && !blocked && !canRead && activity.access !== 'unknown';
   return <View style={styles.panel}>
     <View style={styles.panelRow}>
       <View style={styles.panelCopy}>
         <Text style={styles.panelTitle}>Share my daily steps</Text>
-        <Text style={styles.panelBody}>{blocked ? 'Paused on this account: this phone’s steps belong to another Walk account.' : state?.enabled ? 'On: members of your communities see your daily totals. Social only, never used for rewards.' : 'Off: nobody sees your steps, so you are not counted in community totals or rankings. Turning it on shares only daily totals; turning it off deletes them.'}</Text>
+        <Text style={styles.panelBody}>{blocked ? 'Paused on this account: this phone’s steps belong to another Walk account.' : paused ? 'Paused: Walk cannot read your steps, so nothing new is shared. Your earlier shared totals stay. Allow step access, then turn sharing back on.' : active ? 'On: members of your communities see your daily totals. Social only, never used for rewards.' : 'Off: nobody sees your steps, so you are not counted in community totals or rankings. Turning it on shares only daily totals; turning it off deletes them.'}</Text>
       </View>
-      <Switch accessibilityLabel="Share my daily steps with my communities" disabled={busy || state === null || Boolean(blocked)} value={Boolean(state?.enabled) && !blocked} onValueChange={value => void run(() => setSharing(value, activity.totals, activity.today))} trackColor={{ true: colors.forest, false: '#C9D0C8' }} thumbColor={state?.enabled && !blocked ? colors.lime : '#F4F3EC'} />
+      <Switch accessibilityLabel="Share my daily steps with my communities" disabled={busy || state === null || Boolean(blocked)} value={active} onValueChange={value => { if (value && !canRead) { setAskAccess(true); return; } void run(() => setSharing(value, activity.totals, activity.today)); }} trackColor={{ true: colors.forest, false: '#C9D0C8' }} thumbColor={active ? colors.lime : '#F4F3EC'} />
     </View>
+    {askAccess && !blocked && !canRead ? <View style={styles.notice}>
+      <Text style={styles.noticeTitleText}>Connect your activity</Text>
+      <Text style={styles.noticeText}>{activity.access === 'unavailable' ? 'Health Connect is not available on this phone, so Walk cannot read your steps to share them.' : 'Allow Walk to read your steps so you can contribute to community goals, join challenges and share your progress with friends. You stay in control of what is shared.'}</Text>
+      {activity.access !== 'unavailable' ? <Pressable accessibilityRole="button" disabled={activity.requesting} onPress={() => void (activity.requestDenied ? activity.openSettings() : activity.refresh(true))} style={styles.noticeButton}><Text style={styles.noticeButtonText}>{activity.requestDenied ? 'Open Health Connect settings' : 'Connect Health Connect'}</Text></Pressable> : null}
+      {activity.permissionError ? <Text style={styles.noticeText}>{activity.permissionError}</Text> : null}
+      <Pressable accessibilityRole="button" onPress={() => setAskAccess(false)} style={styles.noticeLink}><Text style={styles.noticeLinkText}>Not now</Text></Pressable>
+    </View> : null}
     {blocked ? <View style={styles.notice}>
       <Text style={styles.noticeText}>This phone’s activity is connected to {state?.linkedHandle ? `@${state.linkedHandle}` : 'another Walk account'}.</Text>
       <Pressable accessibilityRole="button" onPress={() => setLearn(value => !value)} style={styles.noticeLink}><Text style={styles.noticeLinkText}>{learn ? 'Hide details' : 'Learn more'}</Text></Pressable>
@@ -148,6 +160,7 @@ export function CommunityMovement({ communityId, today, canSetGoal }: { communit
 }
 
 const styles = StyleSheet.create({
+  noticeTitleText: { color: '#5C4A12', fontSize: 14, fontWeight: '900' },
   notice: { backgroundColor: '#FFF6DD', borderRadius: 12, marginTop: 10, padding: 12 }, noticeText: { color: '#5C4A12', fontSize: 13, lineHeight: 19, marginTop: 4 }, noticeLink: { alignSelf: 'flex-start', minHeight: 36, justifyContent: 'center' }, noticeLinkText: { color: colors.forest, fontSize: 13, fontWeight: '800', textDecorationLine: 'underline' }, noticeButton: { alignItems: 'center', backgroundColor: colors.forest, borderRadius: 10, marginTop: 10, minHeight: 44, justifyContent: 'center' }, noticeButtonText: { color: '#FFFFFF', fontSize: 13, fontWeight: '800' },
   input: { borderColor: colors.border, borderRadius: 10, borderWidth: 1, color: colors.ink, fontSize: 15, marginTop: 10, minHeight: 46, paddingHorizontal: 12 },
   weekRow: { alignItems: 'center', flexDirection: 'row', marginBottom: 10 }, weekButton: { alignItems: 'center', height: 44, justifyContent: 'center', width: 44 }, weekArrow: { color: colors.forest, fontSize: 28, fontWeight: '900' },

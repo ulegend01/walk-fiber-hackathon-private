@@ -1,3 +1,4 @@
+import { ActivityAccessNotice } from '../../src/components/healthAccess';
 import { router, useLocalSearchParams } from 'expo-router';
 import { emitDataChanged, useRefreshOn } from '../../src/data/refresh';
 import { ArrowLeft, CalendarDays, Footprints, Users } from 'lucide-react-native';
@@ -155,6 +156,7 @@ export default function ChallengeDetailRoute() {
   return <SafeAreaView edges={['top']} style={styles.screen}>
     <ScrollView contentContainerStyle={styles.content}>
       <Back onPress={() => router.back()} />
+      <ActivityAccessNotice />
       <View style={styles.hero}>
         <View style={styles.heroTop}><StatusPill label={phaseLabel} tone={phase === 'active' || (isLocal && joined) ? 'success' : phase === 'upcoming' || phase === 'funding' ? 'warning' : 'neutral'} />{detail?.sponsor_name ? <Text style={styles.byline}>with {detail.sponsor_name}</Text> : <Text style={styles.byline}>a free Walk challenge</Text>}</View>
         <Text style={styles.title}>{challenge.title}</Text><Text style={styles.description}>{challenge.description}</Text>

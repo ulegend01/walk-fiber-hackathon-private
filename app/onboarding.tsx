@@ -7,14 +7,14 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { ActionButton } from '../src/components/ui';
 import { getProfile, saveProfile } from '../src/data/database';
 import { getOrCreateLocalSubjectId } from '../src/data/session';
-import { validateProfileInput } from '../src/domain';
+import { normalizeHandle, normalizeName, validateProfileInput } from '../src/domain';
 import { colors } from '../src/theme';
 
 export default function OnboardingRoute() {
   const [displayName, setDisplayName] = useState(''); const [handle, setHandle] = useState(''); const [goal, setGoal] = useState('8000'); const [error, setError] = useState(''); const [busy, setBusy] = useState(false);
   useEffect(() => { void getOrCreateLocalSubjectId().then(getProfile).then(profile => { if (!profile) return; setDisplayName(profile.displayName); setHandle(profile.handle); setGoal(String(profile.dailyStepGoal)); }); }, []);
   async function save() {
-    const result = validateProfileInput({ displayName, handle, bio: '', dailyStepGoal: Number(goal) });
+    const result = validateProfileInput({ displayName: normalizeName(displayName), handle: normalizeHandle(handle), bio: '', dailyStepGoal: Number(goal) });
     if (!result.valid) { setError(result.errors[0]); return; }
     try { setBusy(true); setError(''); const subject = await getOrCreateLocalSubjectId(); const existing = await getProfile(subject); await saveProfile(subject, { ...result.value, bio: existing?.bio ?? '', avatarUri: existing?.avatarUri ?? null }); router.replace('/(tabs)'); }
     catch (caught) { setError(caught instanceof Error ? caught.message : 'Your profile could not be saved.'); }
@@ -31,7 +31,7 @@ export default function OnboardingRoute() {
     <Text style={styles.fact}>• Free challenges need nothing extra. Some challenges are sponsored and give test rewards with no real-world value; they are optional.</Text>
     <Text style={styles.fact}>• This is an early test version. Use Settings → Send feedback to tell us what is broken or confusing.</Text>
     {error ? <Text accessibilityRole="alert" style={styles.error}>{error}</Text> : null}
-    <ActionButton busy={busy} disabled={displayName.trim().length < 2 || handle.trim().length < 3} label="Continue" onPress={save}/>
+    <ActionButton busy={busy} label="Continue" onPress={save}/>
     <Link href="/auth" style={styles.link}>Already have an account? Sign in</Link>
   </ScrollView></KeyboardAvoidingView></SafeAreaView>;
 }

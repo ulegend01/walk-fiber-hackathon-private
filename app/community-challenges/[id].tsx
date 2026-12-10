@@ -1,3 +1,4 @@
+import { ActivityAccessNotice } from '../../src/components/healthAccess';
 import { router, useLocalSearchParams } from 'expo-router';
 import { ArrowLeft } from 'lucide-react-native';
 import { useCallback, useEffect, useState } from 'react';
@@ -50,6 +51,7 @@ export default function CommunityChallenge() {
   const fraction = challenge ? Math.min(challenge.progress / challenge.target, 1) : 0;
   return <SafeAreaView style={styles.safe} edges={['top', 'bottom']}>
     <KeyboardAwareScrollView contentContainerStyle={styles.content}>
+      <ActivityAccessNotice />
       <StepSourceNotice />
       <Pressable accessibilityRole="button" accessibilityLabel="Back" onPress={() => router.back()} style={styles.back}><ArrowLeft color={colors.forest} size={22} /></Pressable>
       {error && !challenge ? <StatePanel title="Challenge unavailable" body={error} /> : null}

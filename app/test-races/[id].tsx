@@ -1,3 +1,4 @@
+import { ActivityAccessNotice } from '../../src/components/healthAccess';
 import { router, useLocalSearchParams } from 'expo-router';
 import { ArrowLeft } from 'lucide-react-native';
 import { useEffect, useRef, useState } from 'react';
@@ -60,6 +61,7 @@ export default function TestRace() {
 
   return <SafeAreaView edges={['top']} style={styles.screen}>
     <ScrollView contentContainerStyle={styles.content}>
+      <ActivityAccessNotice />
       <Pressable accessibilityRole="button" accessibilityLabel="Back" onPress={() => router.back()} style={styles.back}><ArrowLeft color={colors.forest} size={20} /></Pressable>
       {error ? <Text accessibilityRole="alert" style={styles.error}>{error}</Text> : null}
       {!race && !error ? <StatePanel title="Loading" body="Fetching this test challenge…" /> : null}

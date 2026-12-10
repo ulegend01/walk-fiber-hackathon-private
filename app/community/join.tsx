@@ -6,6 +6,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { apiRequest, getApiToken } from '../../src/api/client';
 import { ActionButton, StatePanel } from '../../src/components/ui';
+import { normalizeCode } from '../../src/domain';
 import { accountHref } from '../../src/data/authPrompt';
 import { colors } from '../../src/theme';
 
@@ -16,9 +17,10 @@ export default function CommunityJoinRoute() {
   useFocusEffect(useCallback(() => { void checkAuth(); }, [checkAuth]));
   async function join() {
     try {
+      if (normalizeCode(token).length < 10) { setError('Paste the full invitation code you were sent.'); return; }
       setBusy(true); setError('');
       if (!(await getApiToken())) { router.push(accountHref('invitation', '/community/join')); return; }
-      const community = await apiRequest<JoinedCommunity>('/v1/invitations/accept', { method: 'POST', body: JSON.stringify({ token: token.trim() }) });
+      const community = await apiRequest<JoinedCommunity>('/v1/invitations/accept', { method: 'POST', body: JSON.stringify({ token: normalizeCode(token) }) });
       router.replace({ pathname: '/community/[id]', params: { id: community.id } });
     } catch (caught) { setError(caught instanceof Error ? caught.message : 'That invitation could not be accepted.'); }
     finally { setBusy(false); }
@@ -28,7 +30,7 @@ export default function CommunityJoinRoute() {
     <Text style={styles.eyebrow}>YOU’RE INVITED</Text><Text style={styles.title}>Join a community</Text><Text style={styles.intro}>Paste the invitation code from your friend. It stays separate from community creation.</Text>
     {!error && !busy ? null : error ? <StatePanel title="Invitation not accepted" body={error}/> : null}
     <TextInput accessibilityLabel="Invitation code" autoCapitalize="none" autoCorrect={false} onChangeText={setToken} placeholder="Paste invitation code" placeholderTextColor={colors.muted} style={styles.input} value={token}/>
-    <ActionButton busy={busy} disabled={token.trim().length < 10} label="Join community" onPress={join}/>
+    <ActionButton busy={busy} label="Join community" onPress={join}/>
     {!signedIn ? <Link href={accountHref('invitation', '/community/join')} style={styles.auth}>Create an account or sign in to use an invitation</Link> : null}
   </ScrollView></SafeAreaView>;
 }

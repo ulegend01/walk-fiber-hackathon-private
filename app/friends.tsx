@@ -48,7 +48,7 @@ export default function Friends() {
   }
   async function search() {
     setError(''); setMessage('');
-    try { setResults((await apiRequest<{ people: Found[] }>(`/v1/friends/search?q=${encodeURIComponent(query.trim())}`)).people); } catch (caught) { setError(caught instanceof Error ? caught.message : 'Search failed.'); }
+    try { setResults((await apiRequest<{ people: Found[] }>(`/v1/friends/search?q=${encodeURIComponent(query.trim().replace(/^@+/, ""))}`)).people); } catch (caught) { setError(caught instanceof Error ? caught.message : 'Search failed.'); }
   }
 
   return <SafeAreaView style={styles.safe} edges={['top', 'bottom']}>

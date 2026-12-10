@@ -1,3 +1,4 @@
+import { ActivityAccessNotice } from '../../src/components/healthAccess';
 import { CalendarDays, ChevronLeft, ChevronRight } from 'lucide-react-native';
 import { useEffect, useMemo, useState } from 'react';
 import { Modal, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
@@ -101,7 +102,7 @@ export default function ActivityRoute() {
         <Pressable accessibilityRole="button" accessibilityLabel={`Next ${kind}`} accessibilityState={{ disabled: atEnd }} disabled={atEnd} onPress={() => go(1)} style={[styles.navButton, atEnd && styles.navDisabled]}><ChevronRight color={colors.forest} size={20} /></Pressable>
       </View>
 
-      {noAccess ? <StatePanel title={access === 'unavailable' ? 'Health Connect is not available' : 'Step access is off'} body={totals.length ? 'Showing what Walk saved earlier. New steps will not appear until access is back.' : 'Allow step access to see your activity. Your steps stay on this phone.'} action={<ActionButton label="Allow step access" onPress={() => refresh(true)} />} /> : null}
+      <ActivityAccessNotice />
       {error ? <Text accessibilityRole="alert" style={styles.error}>{error}</Text> : null}
 
       {kind === 'day' ? <View>

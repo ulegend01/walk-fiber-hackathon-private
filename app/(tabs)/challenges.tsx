@@ -1,3 +1,4 @@
+import { ActivityAccessNotice } from '../../src/components/healthAccess';
 import { router } from 'expo-router';
 import { useRefreshOn } from '../../src/data/refresh';
 import { ChevronRight, Footprints, Heart, Plus, Ticket, Users, Wallet } from 'lucide-react-native';
@@ -110,6 +111,7 @@ export default function ChallengesRoute() {
 
   return <SafeAreaView edges={['top']} style={styles.screen}>
     <ScrollView contentContainerStyle={styles.content} refreshControl={<RefreshControl refreshing={loading} onRefresh={() => void refresh()} tintColor={colors.forest} colors={[colors.forest]} />}>
+      <ActivityAccessNotice />
       <PageHeader eyebrow="MOVE WITH PURPOSE" title="Challenges" intro="Find something to join, or start your own." />
       <View style={styles.actions}>
         <Pressable accessibilityRole="button" accessibilityLabel="Create a challenge" onPress={() => router.push(account ? '/community-challenges/new' : '/auth')} style={[styles.action, styles.actionPrimary]}><Plus color="#FFFFFF" size={18} /><Text style={styles.actionPrimaryText}>Create</Text></Pressable>
