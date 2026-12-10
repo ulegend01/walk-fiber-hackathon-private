@@ -12,7 +12,7 @@ export function getAccountGeneration() { return accountEpoch.current(); }
 function announceAccountChange() { accountEpoch.bump(); accountListeners.forEach(listener => listener()); }
 
 const TOKEN_KEY = 'walk.shared-session-token';
-const API_URL = (process.env.EXPO_PUBLIC_WALK_API_URL ?? '').replace(/\/$/, '');
+export const API_URL = (process.env.EXPO_PUBLIC_WALK_API_URL ?? '').replace(/\/$/, '');
 
 export type SharedUser = {
   id: string;

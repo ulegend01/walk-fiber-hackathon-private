@@ -364,3 +364,19 @@ test('http: analytics accepts only whitelisted events and drops anything else', 
     assert.ok(!rows.includes('fibt1secret') && !rows.includes('steps'));
   } finally { c.close(); }
 });
+
+test('pending deposit can be reopened with the same original invoice, never regenerated', async () => {
+  const c = await faucetCtx();
+  const again = c.service.wallet.depositView(c.dep.id);
+  assert.equal(again.invoice, c.dep.invoice);
+  assert.ok(again.createdAt && again.asset);
+  const n = c.database.prepare('SELECT COUNT(*) n FROM wallet_deposits').get().n;
+  await c.service.wallet.checkDeposit(c.tester, c.dep.id);
+  assert.equal(c.database.prepare('SELECT COUNT(*) n FROM wallet_deposits').get().n, n, 'reopening creates nothing');
+  c.service.wallet.dismissDeposit(c.tester, c.dep.id);
+  assert.equal(c.service.wallet.depositView(c.dep.id).invoice, c.dep.invoice, 'removed-from-list request still valid');
+  c.node.inv.get(c.dep.invoice).status = 'Paid';
+  assert.equal((await c.service.wallet.checkDeposit(c.tester, c.dep.id)).status, 'credited');
+  await c.service.wallet.checkDeposit(c.tester, c.dep.id);
+  assert.equal(c.service.wallet.available(c.tester.id), 10n * CKB, 'credited exactly once');
+});

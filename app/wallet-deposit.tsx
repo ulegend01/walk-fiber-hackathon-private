@@ -1,24 +1,31 @@
-import { router } from 'expo-router';
+import { router, useLocalSearchParams } from 'expo-router';
 import { ArrowLeft, CheckCircle2 } from 'lucide-react-native';
 import { useEffect, useState } from 'react';
-import { Pressable, StyleSheet, Text, TextInput, View , Linking} from 'react-native';
+import { Alert, Pressable, StyleSheet, Text, TextInput, View, Linking } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
-import { apiRequest } from '../src/api/client';
+import { API_URL, apiRequest } from '../src/api/client';
 import { InvoiceReceive, ckb, toShannons } from '../src/components/invoice';
 import { KeyboardAwareScrollView } from '../src/components/keyboard';
 import { Pill } from '../src/components/walletUi';
 import { ActionButton } from '../src/components/ui';
 import { colors } from '../src/theme';
 
-type Deposit = { id: string; amountShannons: string; status: string; invoice?: string; expiresAt: string; network: string };
+type Deposit = { id: string; amountShannons: string; asset?: string; status: string; invoice?: string; createdAt?: string; removedFromList?: boolean; returnOfOriginalReward?: boolean; expiresAt: string; network: string };
 const PRESETS = ['1', '2', '5', '10'];
 const countdown = (iso: string, now: number) => { const s = Math.max(0, Math.floor((new Date(iso).getTime() - now) / 1000)); return `${Math.floor(s / 3600)}h ${String(Math.floor((s % 3600) / 60)).padStart(2, '0')}m`; };
 
 export default function WalletDeposit() {
   const [amount, setAmount] = useState('2'); const [deposit, setDeposit] = useState<Deposit | null>(null);
+  const { id: openId } = useLocalSearchParams<{ id?: string }>();
+  const [checking, setChecking] = useState(false);
   const [busy, setBusy] = useState(false); const [error, setError] = useState(''); const [now, setNow] = useState(() => Date.now());
   useEffect(() => { const t = setInterval(() => setNow(Date.now()), 30000); return () => clearInterval(t); }, []);
+  // Reopening a pending request shows the ORIGINAL invoice: it is loaded from the server, never regenerated.
+  useEffect(() => { if (!openId) return; let live = true; apiRequest<Deposit>(`/v1/wallet/deposits/${openId}`).then(d => { if (live) setDeposit(d); }).catch(() => { if (live) setError('We could not load this request. Check your connection and try again.'); }); return () => { live = false; }; }, [openId]);
+  async function recheck() { if (!deposit) return; setChecking(true); setError(''); try { setDeposit(await apiRequest<Deposit>(`/v1/wallet/deposits/${deposit.id}`)); } catch { setError('We could not check the payment right now. Try again in a moment.'); } finally { setChecking(false); } }
+  function removeFromList() { if (!deposit) return; Alert.alert('Remove from your wallet?', 'This only hides the request. The invoice stays valid until it expires, and if it is still paid, the money is credited to your wallet.', [{ text: 'Keep', style: 'cancel' }, { text: 'Remove', style: 'destructive', onPress: () => { void apiRequest(`/v1/wallet/deposits/${deposit.id}/dismiss`, { method: 'POST', body: '{}' }).then(() => router.back()).catch(() => setError('Could not remove the request.')); } }]); }
+  const faucetUrl = deposit?.invoice ? `${API_URL}/faucet#invoice=${encodeURIComponent(deposit.invoice)}` : '';
   async function create() {
     const shannons = toShannons(amount); if (!shannons) { setError('Enter an amount like 2 or 1.5.'); return; }
     setBusy(true); setError('');
@@ -47,8 +54,14 @@ export default function WalletDeposit() {
       </> : <>
         <Pill text={deposit.status === 'expired' ? 'EXPIRED' : 'WAITING FOR PAYMENT'} tone={deposit.status === 'expired' ? 'neutral' : 'warn'} />
         <InvoiceReceive invoice={deposit.invoice ?? ''} amountShannons={deposit.amountShannons} expiresAt={deposit.expiresAt} status={deposit.status} network={deposit.network} />
-        <Text style={styles.small}>{deposit.status === 'expired' ? 'This request expired.' : `Expires in ${countdown(deposit.expiresAt, now)}. Your balance changes only after Fiber confirms the payment.`}</Text>
-        {deposit.status === 'expired' ? <ActionButton label="Create a new request" onPress={() => setDeposit(null)} /> : null}
+        <Text style={styles.small}>{deposit.status === 'expired' ? 'This request expired.' : `Created ${deposit.createdAt ? new Date(deposit.createdAt).toLocaleString() : ''}. Expires in ${countdown(deposit.expiresAt, now)}. Your balance changes only after Fiber confirms the payment.`}</Text>
+        {deposit.status === 'pending' ? <>
+          <ActionButton label={checking ? 'Checking…' : 'Check payment status'} tone="light" busy={checking} onPress={() => void recheck()} />
+          {faucetUrl ? <ActionButton label="Get testnet CKB (Walk faucet)" onPress={() => void Linking.openURL(faucetUrl)} /> : null}
+          <Text style={styles.small}>The faucet opens in your browser with this invoice filled in. You still choose to press its Request button. Testnet CKB has no real-world value. Deposits arrive over Fiber, not as an on-chain transfer.</Text>
+          {deposit.returnOfOriginalReward ? null : <Pressable accessibilityRole="button" onPress={removeFromList} hitSlop={10}><Text style={[styles.small, { textDecorationLine: 'underline' }]}>Remove from my wallet (does not cancel the invoice)</Text></Pressable>}
+        </> : null}
+        {deposit.status === 'expired' ? <ActionButton label="Generate a new invoice" onPress={() => { setDeposit(null); router.setParams({ id: undefined }); }} /> : null}
       </>}
       {error ? <Text style={styles.error}>{error}</Text> : null}
     </KeyboardAwareScrollView>

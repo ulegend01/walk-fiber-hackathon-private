@@ -107,7 +107,7 @@ export class WalkWallet {
 
   depositView(depositId) {
     const row = this.db.prepare('SELECT * FROM wallet_deposits WHERE id=?').get(depositId);
-    return { id: row.id, amountShannons: String(row.amount_shannons), status: this.effectiveDepositStatus(row), invoice: row.status === 'pending' ? row.invoice : undefined, expiresAt: row.expires_at, creditedAt: row.credited_at ?? null, network: 'CKB testnet (Fiber, currency Fibt)' };
+    return { id: row.id, amountShannons: String(row.amount_shannons), asset: 'CKB (testnet)', status: this.effectiveDepositStatus(row), invoice: row.status === 'pending' ? row.invoice : undefined, createdAt: row.created_at, removedFromList: Boolean(row.dismissed_at), returnOfOriginalReward: Boolean(row.origin_claim_id), expiresAt: row.expires_at, creditedAt: row.credited_at ?? null, network: 'CKB testnet (Fiber, currency Fibt)' };
   }
 
   effectiveDepositStatus(row) { return row.status === 'pending' && row.expires_at <= this.iso() ? 'expired' : row.status; }
@@ -559,7 +559,7 @@ export class WalkWallet {
     const history = this.db.prepare(`SELECT t.id,t.kind,t.ref,t.created_at,l.delta_shannons FROM wallet_ledger l JOIN wallet_txns t ON t.id=l.txn_id WHERE l.account=? ORDER BY l.created_at DESC,l.rowid DESC LIMIT 100`).all(`user:${uid}:available`)
       .map(row => ({ id: row.id, kind: row.kind === 'deposit' && this.db.prepare('SELECT origin_claim_id o FROM wallet_deposits WHERE id=?').get(row.ref)?.o ? 'recovered_reward' : row.kind, title: row.kind === 'deposit' && this.db.prepare('SELECT origin_claim_id o FROM wallet_deposits WHERE id=?').get(row.ref)?.o ? 'Original reward returned to wallet' : titleFor(row.kind, row.ref), status: 'completed', ref: row.ref, at: row.created_at, deltaShannons: String(row.delta_shannons) }))
       .map(h => this.refineWithdrawalRow(h));
-    const depositsOpen = this.db.prepare("SELECT id,amount_shannons,status,expires_at,origin_claim_id FROM wallet_deposits WHERE user_id=? AND status='pending' AND dismissed_at IS NULL AND expires_at>? ORDER BY created_at DESC").all(uid, now).map(d => ({ id: d.id, amountShannons: String(d.amount_shannons), expiresAt: d.expires_at, returnOfOriginalReward: Boolean(d.origin_claim_id) }));
+    const depositsOpen = this.db.prepare("SELECT id,amount_shannons,status,created_at,expires_at,origin_claim_id FROM wallet_deposits WHERE user_id=? AND status='pending' AND dismissed_at IS NULL AND expires_at>? ORDER BY created_at DESC").all(uid, now).map(d => ({ id: d.id, amountShannons: String(d.amount_shannons), createdAt: d.created_at, expiresAt: d.expires_at, returnOfOriginalReward: Boolean(d.origin_claim_id) }));
     const pendingWithdrawalList = this.db.prepare("SELECT id,amount_shannons,status,created_at FROM wallet_withdrawals WHERE user_id=? AND status IN ('requested','sending','uncertain') ORDER BY created_at DESC").all(uid).map(w => ({ id: w.id, amountShannons: String(w.amount_shannons), status: w.status === 'uncertain' ? 'uncertain' : 'sending', createdAt: w.created_at }));
     const awaitingFunding = this.db.prepare("SELECT id,title,budget_shannons,created_at FROM sponsored_challenges WHERE sponsor_id=? AND funding_status='pending'").all(uid).filter(c => new Date(c.created_at).getTime() + 86_400_000 > this.now().getTime()).map(c => ({ challengeId: c.id, title: c.title, amountShannons: c.budget_shannons }));
     const underReview = [];

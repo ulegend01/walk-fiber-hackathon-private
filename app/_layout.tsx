@@ -1,9 +1,10 @@
-import { Stack, router } from 'expo-router';
+import { Stack, router, usePathname } from 'expo-router';
 import { useEffect, useRef } from 'react';
 import { StatusBar } from 'expo-status-bar';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
 import { Text, View } from 'react-native';
+import { track } from '../src/data/analytics';
 import { useAccountGeneration } from '../src/data/refresh';
 import { colors } from '../src/theme';
 
@@ -14,6 +15,9 @@ export default function RootLayout() {
   // Whenever the signed-in account changes (sign-out, sign-in, expired session) every screen opened above the tabs - wallet, campaign, review, sponsor builder, friend or community pages - is closed, so nothing the previous account loaded can stay on screen. The tabs themselves are rebuilt empty.
   const generation = useAccountGeneration();
   const seen = useRef(generation);
+  const pathname = usePathname();
+  useEffect(() => { track('app_open'); }, []);
+  useEffect(() => { track('screen_view', { screen: pathname.replace(/[^A-Za-z0-9/_-]/g, '').slice(0, 38) || 'home' }); }, [pathname]);
   useEffect(() => {
     if (generation === seen.current) return;
     seen.current = generation;

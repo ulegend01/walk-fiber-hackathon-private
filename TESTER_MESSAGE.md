@@ -21,3 +21,6 @@ Hi! I'm building **Walk**, an Android fitness app. It reads your daily steps fro
 **Good to know:** it's an alpha, so bugs are likely. The server runs on my computer and can be offline for a while: if sign-up or sync says it can't reach Walk, try again later and tell me. Distance and calories are estimates from steps. Your steps stay on your phone unless you turn sharing on. No wallet or payment is needed; reward features are limited to approved test accounts using test money.
 
 Thank you!
+
+---
+**Note on money features:** Walk's fitness, friends, communities and ordinary challenges work for everyone. The testnet Wallet, deposits, sponsored campaigns and rewards are limited to testers the owner has approved (the owner does this from Walk Admin, no app update needed). Testnet CKB has no real-world value. If you want to try these, tell the owner your Walk handle.
