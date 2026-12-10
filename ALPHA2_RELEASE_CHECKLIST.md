@@ -55,3 +55,18 @@ Artifact: `artifacts/walk-alpha2-candidate11.apk`, 53,938,415 bytes, SHA-256 `7f
 | Migrations | no database migration in the app or backend since the last live restart |
 | Account isolation | isolation integration test passes; client stale-reply guard and inner-screen dismissal present in this build |
 Candidate 9's upgrade evidence is kept separately above and is NOT counted for candidate 11.
+
+## Alpha 1 -> candidate 11 upgrade, second phone (Xiaomi 12X, Android 13) - PASS (2026-12-10)
+* Phone state before: exact public Alpha 1 (md5 `094bd86c…a0`, SHA-256 `51dabf67…3928`), fresh install, local profile "Sly", goal 5,000, **signed in as @sly** (server logged the sign-in at 15:22 UTC), [ACTIVITY TOTAL REDACTED] today, 7-day chart, achievements. Screenshots `artifacts/shots/dev12/dev2-alpha1-before-update.png`, `dev2-alpha1-signedin-before.png`.
+* Candidate 11 installed with `adb install -r` (no uninstall, no data cleared; first-install time unchanged; installed md5 `c660e6c3…a4da` equals the build).
+* After: opened directly on Home ("Hi, Sly", 5,000 goal, [ACTIVITY TOTAL REDACTED], same 7-day chart), profile @sly with 5,000 goal, records and achievements intact, **still signed in** (Social shows the account's community "Waka Jebe" and sharing state), no crash, no keystore/SecureStore/FATAL entries in logcat. Screenshots `dev2-c11-after-update*.png`.
+* **Earlier "lost session" run explained:** that Alpha 1 install was never signed in (server logged no sign-in from it; Alpha 1's Settings said "Sign in or create an account") and the 12X showed only a typed local profile. The cause of the missing profile in that first run is not proven; the repeat run with a fully set-up Alpha 1 retained everything. Code diff Alpha 1 vs candidate 11: storage keys (`walk.local-session-id`, `walk.shared-session-token`, `walk.install-id`), the profile table and the startup rule are unchanged; the only schema change is `CREATE TABLE IF NOT EXISTS sponsor_drafts`.
+* Automated regression `tests/upgrade.test.cjs` (in `npm test`): runs Alpha 1's real source then the current source over the same SQLite file and secure store; asserts same subject id, profile/goal/handle kept, tracked history and per-day goal kept, new table added, token untouched, no key added or removed, startup routes an existing profile to the app and a fresh id to the welcome screen.
+* The earlier candidate 9 upgrade result stays recorded above and is not counted for candidate 11.
+
+## PUBLISHED: Walk 1.4.0 Alpha 2 (2026-12-10, 16:24 UTC restart)
+* File served: `artifacts/Walk-1.4.0-alpha2-arm64.apk` = candidate 11, 53,938,415 bytes, SHA-256 `7f9223e557a5402831e4a75853fa6f75f70fe3c659d6b7ae247f270a2def7664`.
+* Public URL check: downloaded `https://[HOSTNAME REDACTED]/download/android` (HTTP 200, 53,938,415 bytes), SHA-256 identical to the above, signer `fac61745…3b9c`. Page now says "Walk 1.4.0 alpha 2" with the new size, checksum and upgrade note. Site and `/health` return 200.
+* Safe restart: preflight pass, database integrity pass on a copy, snapshot `backend/runtime/walk-restart-20261210-162417.sqlite`, health check pass.
+* **Alpha 1 preserved:** `artifacts/Walk-1.4.0-alpha1-arm64.apk` (SHA-256 `51dabf67…3928`) untouched, tag `checkpoint-alpha1-published-20261210`; rollback = point `backend/src/server.mjs` line 34 at it and run `backend/restart-api.ps1`. Alpha 2 tag: `checkpoint-alpha2-published-20261210`.
+* Version note: Alpha 2 keeps versionCode 10 / versionName 1.4.0 (same as Alpha 1; Android updates in place because signer and package match). **The next release must use versionCode 11 or higher.**
