@@ -1,22 +1,30 @@
-# Alpha 2 release checklist (status 2026-12-10)
+# Alpha 2 release checklist (status 2026-12-10, candidate 9)
 
 Public Alpha 1 stays available as the recoverable release. Nothing below publishes anything.
+Candidate under test: `artifacts/walk-alpha2-candidate9.apk`, SHA-256 `fbacdacb0ec372be5981f52d1df678b997dfaab782e0ee6095703f084622410b` (ARM64 release, tag `checkpoint-alpha2-candidate9-20261210`).
 
-| Gate | Status | Evidence |
+| Gate | Status | Evidence / kind |
 |---|---|---|
-| Full automated suite | Passing | backend 77/77, domain and QR tests, tsc and lint clean (last run before this commit) |
-| Account isolation | Partial | Server isolation tests pass; client guard drops stale reads centrally and is unit-tested; slow/failed/rapid-switch behaviour is NOT device-tested |
-| Challenge lifecycle consistency | Auto-tested; partly device-tested by owner | one status model for list, filters and detail |
-| Campaign accounting and allocation | Auto-tested (mock Fiber) | claims-regression suite, fixtures test |
-| Fresh install | NOT done | needs a clean device or emulator |
-| Upgrade over Alpha 1 | NOT done | Candidates upgrade each other; Alpha 1 to Alpha 2 not tested |
-| Health Connect requirements | Unchanged from Alpha 1 | no new permissions |
-| Ordinary-user access (no wallet, no sponsor tools) | Auto-tested server-side; owner saw sponsor buttons only on the sponsor account | |
-| APK signature | Debug key (alpha), consistent across candidates | cert SHA-256 fac61745dc0903786fb9ede62a962b399f7348f0bb6f899b8332667591033b9c |
-| Full checksum | Candidate 7 SHA-256 74c613bceb4745d4f9fc1a08909e16caa85504e91001d778d004de0ec6cda29a | installed APK md5 equals the artifact |
-| Embedded endpoint | https://[HOSTNAME REDACTED] present; no loopback fixture endpoint in release bundle | grep of the bundle |
-| Secrets scan of tracked files | Clean (pattern scan) | not a substitute for review |
+| Full automated suite | PASS | 83 backend tests + domain, QR, isolation tests; tsc and lint clean (automated) |
+| Account isolation | Auto-tested | real client code vs real backend with slow/failing network; inner screens close on account change. Not tested on a second device |
+| Authentication / registration / onboarding | Auto (API) + owner use on phone | no fresh-install UI run yet |
+| Health Connect integration | Code + Auto for logic | no-data vs zero via dataOrigins, sync gate; revoked-permission/edit/delete NOT run against real Health Connect |
+| Personal fitness accuracy | Auto | HEALTH_CONNECT_AUDIT.md |
+| Challenge lifecycle consistency | Auto; partly owner-verified | |
+| Core friends / communities | Auto (API); Friends row seen on phone | member-removal UI not seen on a device |
+| Financial access restrictions + accounting | Auto (mock Fiber) | claims-regression suite; live ledger untouched |
+| APK signature | PASS | debug key, cert SHA-256 fac61745dc0903786fb9ede62a962b399f7348f0bb6f899b8332667591033b9c, same as Alpha 1 lineage |
+| Full checksum | PASS | above |
+| Embedded endpoint | PASS | bundle contains https://[HOSTNAME REDACTED] |
+| No fixture credentials/config in release | PASS | scan of the unpacked APK (bundle, dex, assets): no `fixture-password`, no `fixtures.invalid`, no 127.0.0.1:8788; no private-key, AWS, GitHub or API-key patterns. Two benign string hits: a UI-library identifier prefix in the JS bundle and the standard emulator host alias inside a library dex. Tracked-source scan also clean |
+| Upgrade over the published Alpha 1 file | NOT done | candidate 9 was installed over the owner's existing app (upgrade evidence of a kind), but the published Alpha 1 APK itself was not the starting point |
+| Fresh install | NOT done | needs a clean device; see blocker |
 | Release notes | Todo | |
-| Independent testers | NOT started (owner recruits) | `TESTER_FEEDBACK.md` |
+| Public download check | Todo | after publishing: download from the public page and compare SHA-256 |
 
-Decision for the owner: publish candidate 7 (or a successor) as Alpha 2 only after fresh-install and upgrade tests and a first round of independent feedback.
+## Emulator blocker (diagnosed)
+- x86-64 Android 14 image `system-images;android-34;google_apis;x86_64` (~1 GB). Disk 122 GB free; RAM ~15 GB total (only ~2 GB free at the time); CPU Intel i7-8650U x86-64; emulator acceleration check: WHPX usable (the Windows Hypervisor Platform is on; the BIOS virtualization flag reads False in WMI but WHPX works).
+- The install command (`android sdk install system-images/android-34/google_apis/x86_64`) shows no progress: zero I/O, near-zero CPU, no image files written. The SDK only has `android-sdk-license` accepted; x86 system images need further license(s) (Intel/Google). Accepting SDK licenses is accepting terms on the owner's behalf, so it was not done automatically.
+- Fix (owner, 1 minute): run `sdkmanager --sdk_root=C:\Users\[LOCAL USER PATH REDACTED]\AppData\Local\Android\Sdk --licenses` in a terminal and accept; then the install can resume.
+- Alternative: a second physical Android phone for fresh-install and upgrade testing.
+- An emulator build would be x86_64 and point at the isolated fixture server (`backend/test-env/build-emulator-apk.sh`, built: `artifacts/walk-emulator-x86_64-fixture.apk`). Results from it apply to the app code, **not** to the exact ARM64 release artifact.
