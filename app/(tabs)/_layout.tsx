@@ -2,14 +2,17 @@ import { Tabs } from 'expo-router';
 import { Award, BarChart3, House, UserRound, UsersRound } from 'lucide-react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { useAccountGeneration } from '../../src/data/refresh';
 import { colors } from '../../src/theme';
 
 const icons = { index: House, activity: BarChart3, challenges: Award, community: UsersRound, profile: UserRound } as const;
 
 export default function TabLayout() {
   const insets = useSafeAreaInsets();
+  const generation = useAccountGeneration(); // a new account gets brand-new tab screens: nothing the previous account loaded can still be on screen
   return (
     <Tabs
+      key={generation}
       screenOptions={({ route }) => ({
         headerShown: false,
         tabBarActiveTintColor: colors.forest,

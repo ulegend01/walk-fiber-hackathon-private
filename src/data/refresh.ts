@@ -1,6 +1,11 @@
 import { useFocusEffect } from 'expo-router';
-import { useCallback, useEffect, useRef } from 'react';
+import { useCallback, useEffect, useRef, useSyncExternalStore } from 'react';
 import { AppState } from 'react-native';
+
+import { getAccountGeneration, subscribeAccountChange } from '../api/client';
+
+/** Changes whenever the signed-in account does (sign-in, sign-out, expired session). Use as a React `key` to discard everything the previous account loaded. */
+export function useAccountGeneration() { return useSyncExternalStore(subscribeAccountChange, getAccountGeneration, getAccountGeneration); }
 
 /**
  * One consistent refresh strategy for every server-backed screen:

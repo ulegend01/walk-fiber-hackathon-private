@@ -4,6 +4,12 @@ import { createAccountEpoch } from '../domain/accountEpoch';
 
 /** Bumped whenever the signed-in account changes, so a slow read started for the previous account can never fill the new account's screens. */
 const accountEpoch = createAccountEpoch();
+const accountListeners = new Set<() => void>();
+/** Screens that keep server data in memory subscribe so they are rebuilt empty the moment the signed-in account changes. */
+export function subscribeAccountChange(listener: () => void) { accountListeners.add(listener); return () => { accountListeners.delete(listener); }; }
+export function getAccountGeneration() { return accountEpoch.current(); }
+// The token is changed FIRST and the generation bumped afterwards: a read that started before the change is then always stale, and a read that starts after it already carries the new token.
+function announceAccountChange() { accountEpoch.bump(); accountListeners.forEach(listener => listener()); }
 
 const TOKEN_KEY = 'walk.shared-session-token';
 const API_URL = (process.env.EXPO_PUBLIC_WALK_API_URL ?? '').replace(/\/$/, '');
@@ -25,15 +31,15 @@ export async function getApiToken() {
 }
 
 export async function saveApiToken(token: string) {
-  accountEpoch.bump();
   await SecureStore.setItemAsync(TOKEN_KEY, token, {
     keychainAccessible: SecureStore.WHEN_UNLOCKED_THIS_DEVICE_ONLY,
   });
+  announceAccountChange();
 }
 
 export async function clearApiToken() {
-  accountEpoch.bump();
   await SecureStore.deleteItemAsync(TOKEN_KEY);
+  announceAccountChange();
 }
 
 export async function apiRequest<T>(path: string, options: RequestInit = {}): Promise<T> {
