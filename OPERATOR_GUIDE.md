@@ -27,3 +27,9 @@ Set `WALK_FAUCET_RPC_URL=http://127.0.0.1:8227/` (Node A, loopback only) and res
 
 ## Never
 Expose Fiber RPC ports, put keys or the admin secret in the app/repo, or edit the database by hand.
+
+## Findings from the 2026-12-11 recovery investigation (no reboot was performed)
+- `WalkDemoTunnel` is a **legacy Cloudflare quick-tunnel task, disabled on purpose**. Public access now uses Tailscale Funnel (`https://[HOSTNAME REDACTED]` -> `127.0.0.1:8787`, status "Funnel on"), configured inside Tailscale and kept by the `Tailscale` Windows service (start type Automatic, running). The register script refuses to change that route.
+- `WalkDemoApi` (logon trigger + 1-minute repeat), `WalkFiberRecoverySupervisor` (logon trigger, restarts the Fiber nodes) and both Fiber nodes (`fnn.exe`) are running now.
+- **Gap:** the Walk tasks start at *user logon* ([LOCAL USER PATH REDACTED]), not at boot. After a Windows restart the public service returns only once [LOCAL USER PATH REDACTED] is signed in (automatic sign-in or a manual sign-in). Tailscale itself starts at boot. This is expected behaviour, not tested by rebooting.
+- To test safely: with the owner's authorization, restart Windows, sign in, and confirm `/health` on the public URL answers within ~2 minutes and the Admin finance page shows both nodes ready.
