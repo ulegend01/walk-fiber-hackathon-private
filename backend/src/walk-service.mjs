@@ -20,6 +20,7 @@ export class WalkService {
     this.attestation = attestation;
     this.rewardNetwork = rewardNetwork;
     this.demoPolicy = normalizeDemoPolicy(demoPolicy);
+    this.admin = null; // role resolver, attached by the server (see admin.mjs); without it only the legacy policy file applies
     this.networkVerifier = networkVerifier;
     this.networkVerifiedAt = 0;
     this.now = now;
@@ -564,8 +565,8 @@ export class WalkService {
 
   assertDemoChallenge(challengeId) {
     const policy = this.demoPolicy;
-    if (this.rewardNetwork !== 'testnet' || !policy || policy.mode !== 'human-review-v1'
-      || !policy.challengeIds.has(challengeId)) {
+    const inPolicy = Boolean(policy?.mode === 'human-review-v1' && policy.challengeIds.has(challengeId));
+    if (this.rewardNetwork !== 'testnet' || (!inPolicy && !this.isRoleBasedChallenge(challengeId))) {
       throw notFound('Testnet activity review is not enabled for this challenge.');
     }
     const challenge = this.getChallenge(challengeId);
@@ -584,19 +585,29 @@ export class WalkService {
     return challenge;
   }
 
+  /** Role-based review (in addition to the legacy policy file, which keeps working unchanged for the challenges it lists):
+   *  a campaign created by an authorised sponsor is reviewable once funded; its own sponsor (or an evidence reviewer) reviews, and only
+   *  accounts holding BOTH the reward_participant and wallet_user roles can submit evidence. Nobody holds these roles until an administrator grants them. */
+  hasRole(userId, role) { return Boolean(this.admin?.has(userId, role)); }
+  isRoleBasedChallenge(challengeId) {
+    if (!this.admin) return false;
+    const row = this.db.prepare('SELECT sponsor_id,funding_status FROM sponsored_challenges WHERE id=?').get(challengeId);
+    return Boolean(row && row.funding_status === 'confirmed' && this.hasRole(row.sponsor_id, 'sponsor'));
+  }
   isDemoParticipantId(user, challengeId) {
-    return Boolean(this.demoPolicy?.mode === 'human-review-v1'
-      && this.demoPolicy.challengeIds.has(challengeId)
-      && this.demoPolicy.participantIds.has(user.id));
+    if (this.demoPolicy?.mode === 'human-review-v1' && this.demoPolicy.challengeIds.has(challengeId)) return this.demoPolicy.participantIds.has(user.id);
+    if (!this.isRoleBasedChallenge(challengeId)) return false;
+    const sponsor = this.db.prepare('SELECT sponsor_id FROM sponsored_challenges WHERE id=?').get(challengeId)?.sponsor_id;
+    return user.id !== sponsor && this.hasRole(user.id, 'reward_participant') && this.hasRole(user.id, 'wallet_user');
   }
 
   isDemoReviewer(user, challenge) {
-    return Boolean(this.rewardNetwork === 'testnet'
-      && this.demoPolicy?.mode === 'human-review-v1'
-      && this.demoPolicy.challengeIds.has(challenge.id)
-      && this.demoPolicy.reviewerIds.has(user.id)
-      && user.role === 'sponsor'
-      && challenge.sponsor_id === user.id);
+    if (this.rewardNetwork !== 'testnet') return false;
+    if (this.demoPolicy?.mode === 'human-review-v1' && this.demoPolicy.challengeIds.has(challenge.id)) {
+      return Boolean(this.demoPolicy.reviewerIds.has(user.id) && user.role === 'sponsor' && challenge.sponsor_id === user.id);
+    }
+    if (!this.isRoleBasedChallenge(challenge.id)) return false;
+    return (challenge.sponsor_id === user.id && this.hasRole(user.id, 'sponsor')) || (this.hasRole(user.id, 'reviewer') && user.id !== challenge.sponsor_id);
   }
 
   /** Effective personal claim deadline (ms): the later of the campaign claim deadline (end of that UTC day) and 72 hours after the participant's latest approval; null when nothing is approved. */
@@ -682,10 +693,7 @@ export class WalkService {
     const production = this.db.prepare(`SELECT local_date,steps FROM verified_activity
       WHERE user_id=? AND local_date BETWEEN ? AND ? AND source='health-connect'`).all(userId, challenge.starts_on, challenge.ends_on);
     const daily = new Map(production.map(row => [row.local_date, Number(row.steps)]));
-    const allowlistedDemo = this.rewardNetwork === 'testnet'
-      && this.demoPolicy?.mode === 'human-review-v1'
-      && this.demoPolicy.challengeIds.has(challenge.id)
-      && this.demoPolicy.participantIds.has(userId);
+    const allowlistedDemo = this.rewardNetwork === 'testnet' && this.isDemoParticipantId({ id: userId }, challenge.id);
     if (allowlistedDemo) {
       const approved = this.db.prepare(`SELECT summary_json FROM testnet_demo_activity_evidence
         WHERE challenge_id=? AND user_id=? AND status='approved'`).all(challenge.id, userId);
@@ -1146,7 +1154,7 @@ export class WalkService {
   }
 
   canCreateTestRace(user) {
-    return user.role === 'admin' || Boolean(this.demoPolicy?.reviewerIds?.has(user.id) && user.role === 'sponsor');
+    return user.role === 'admin' || this.hasRole(user.id, 'admin') || Boolean(this.demoPolicy?.reviewerIds?.has(user.id) && user.role === 'sponsor');
   }
 
   createTestRace(user, input) {
@@ -1310,7 +1318,7 @@ export class WalkService {
   /** Lets the person who created a test challenge end it early. */
   cancelTestRace(user, raceId) {
     const race = this.getTestRace(raceId);
-    if (race.created_by !== user.id && user.role !== 'admin') throw forbidden('Only the creator or an administrator can end this test challenge.');
+    if (race.created_by !== user.id && user.role !== 'admin' && !this.hasRole(user.id, 'admin')) throw forbidden('Only the creator or an administrator can end this test challenge.');
     this.db.prepare('UPDATE test_races SET ends_at=? WHERE id=? AND ends_at>?').run(this.iso(), raceId, this.iso());
     this.audit(user.id, 'test_race.ended_early', 'test_race', raceId, {});
     return this.testRaceDetail(user, raceId);
@@ -1338,8 +1346,9 @@ export class WalkService {
     await this.assertTestnetNetwork();
     if (user.role !== 'sponsor') throw forbidden('Sponsor access is required.');
     await this.expireStaleUnfunded(user);
-    const grant = this.db.prepare('SELECT network,budget_cap_shannons,allocated_shannons FROM sponsor_grants WHERE user_id=?').get(user.id);
+    const grant = this.db.prepare('SELECT network,budget_cap_shannons,allocated_shannons,revoked_at FROM sponsor_grants WHERE user_id=?').get(user.id);
     if (!grant || grant.network !== 'testnet') throw forbidden('A host-authorized testnet sponsor grant is required.');
+    if (grant.revoked_at) throw forbidden('Your sponsor permission has been revoked, so new campaigns cannot be created. Existing campaigns can still be managed.');
     let milestonePlan = null;
     if (Array.isArray(input.milestones)) {
       try {
@@ -1382,9 +1391,11 @@ export class WalkService {
     const windowMinutes = input.windowMinutes === undefined || input.windowMinutes === null ? null : clampInteger(input.windowMinutes, 5, 1440, 'windowMinutes');
     const challengeId = id('chl');
     transaction(this.db, () => {
-      const current = this.db.prepare('SELECT network,budget_cap_shannons,allocated_shannons FROM sponsor_grants WHERE user_id=?').get(user.id);
+      const current = this.db.prepare('SELECT network,budget_cap_shannons,allocated_shannons,cap_mode,revoked_at FROM sponsor_grants WHERE user_id=?').get(user.id);
       if (!current || current.network !== 'testnet') throw forbidden('A host-authorized testnet sponsor grant is required.');
-      if (BigInt(current.allocated_shannons) + budget > BigInt(current.budget_cap_shannons)) throw forbidden('The testnet sponsor budget cap has been reached.');
+      if (current.revoked_at) throw forbidden('Your sponsor permission has been revoked.');
+      // The allowance is an administrative limit, separate from money: with no artificial cap the campaign must still be funded with genuine testnet CKB before it opens.
+      if (current.cap_mode !== 'none' && BigInt(current.allocated_shannons) + budget > BigInt(current.budget_cap_shannons)) throw forbidden('The testnet sponsor budget cap has been reached.');
       this.db.prepare('UPDATE sponsor_grants SET allocated_shannons=? WHERE user_id=?')
         .run((BigInt(current.allocated_shannons) + budget).toString(), user.id);
     });
@@ -1427,7 +1438,7 @@ export class WalkService {
   /** Sponsor-only overview: budget arithmetic, participation, evidence waiting for review, claims and settlement receipts. Read-only. */
   sponsorDashboard(user) {
     if (user.role !== 'sponsor') throw forbidden('Sponsor access is required.');
-    const grant = this.db.prepare('SELECT network,budget_cap_shannons,allocated_shannons,granted_at FROM sponsor_grants WHERE user_id=?').get(user.id) ?? null;
+    const grant = this.db.prepare('SELECT network,budget_cap_shannons,allocated_shannons,granted_at,cap_mode,revoked_at FROM sponsor_grants WHERE user_id=?').get(user.id) ?? null;
     const challenges = this.db.prepare('SELECT * FROM sponsored_challenges WHERE sponsor_id=? ORDER BY created_at DESC').all(user.id).map(challenge => {
       const budget = BigInt(challenge.budget_shannons); const reserved = BigInt(challenge.reserved_shannons); const paid = BigInt(challenge.paid_shannons);
       const participants = this.db.prepare('SELECT COUNT(*) c FROM challenge_participations WHERE challenge_id=?').get(challenge.id).c;
@@ -1455,7 +1466,7 @@ export class WalkService {
       };
     });
     return {
-      network: 'testnet', grant: grant ? { capShannons: grant.budget_cap_shannons, allocatedShannons: grant.allocated_shannons, availableShannons: (BigInt(grant.budget_cap_shannons) - BigInt(grant.allocated_shannons)).toString() } : null,
+      network: 'testnet', grant: grant ? { capMode: grant.cap_mode, revoked: Boolean(grant.revoked_at), capShannons: grant.cap_mode === 'none' ? null : grant.budget_cap_shannons, allocatedShannons: grant.allocated_shannons, availableShannons: grant.cap_mode === 'none' ? null : (BigInt(grant.budget_cap_shannons) - BigInt(grant.allocated_shannons)).toString() } : null,
       challenges, note: 'Testnet funds only. Funding a challenge means paying its invoice from your own Fiber node; Walk never holds a balance for you.',
     };
   }

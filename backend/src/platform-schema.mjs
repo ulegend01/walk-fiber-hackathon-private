@@ -1,0 +1,87 @@
+/** Additive schema for roles, administration, allowances, the faucet and analytics.
+ *  Nothing here edits an existing financial row: the sponsor_grants rebuild copies every row exactly as it is. */
+export function migratePlatform(database) {
+  database.exec(`
+    CREATE TABLE IF NOT EXISTS user_roles (
+      user_id TEXT NOT NULL,
+      role TEXT NOT NULL CHECK (role IN ('wallet_user','sponsor','reviewer','reward_participant','admin','super_admin')),
+      granted_by TEXT NOT NULL, reason TEXT, granted_at TEXT NOT NULL, revoked_at TEXT, revoked_by TEXT,
+      PRIMARY KEY (user_id, role),
+      FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE RESTRICT
+    );
+    CREATE TABLE IF NOT EXISTS admin_audit (
+      id TEXT PRIMARY KEY, actor_id TEXT, action TEXT NOT NULL, target_type TEXT, target_id TEXT,
+      outcome TEXT NOT NULL, reason TEXT, before_json TEXT, after_json TEXT, created_at TEXT NOT NULL
+    );
+    CREATE TRIGGER IF NOT EXISTS admin_audit_no_update BEFORE UPDATE ON admin_audit BEGIN SELECT RAISE(ABORT, 'admin_audit is append-only'); END;
+    CREATE TRIGGER IF NOT EXISTS admin_audit_no_delete BEFORE DELETE ON admin_audit BEGIN SELECT RAISE(ABORT, 'admin_audit is append-only'); END;
+    CREATE TABLE IF NOT EXISTS admin_credentials (
+      user_id TEXT PRIMARY KEY, totp_secret_enc TEXT NOT NULL, totp_confirmed INTEGER NOT NULL DEFAULT 0,
+      last_totp_step INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL,
+      FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE RESTRICT
+    );
+    CREATE TABLE IF NOT EXISTS admin_sessions (
+      token_hash TEXT PRIMARY KEY, user_id TEXT NOT NULL, created_at TEXT NOT NULL, last_seen_at TEXT NOT NULL, expires_at TEXT NOT NULL,
+      FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+    );
+    CREATE TABLE IF NOT EXISTS sponsor_allowance_events (
+      id TEXT PRIMARY KEY, user_id TEXT NOT NULL, kind TEXT NOT NULL,
+      before_cap TEXT, after_cap TEXT, before_mode TEXT, after_mode TEXT,
+      actor_id TEXT NOT NULL, reason TEXT, created_at TEXT NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS faucet_config (
+      id INTEGER PRIMARY KEY CHECK (id = 1),
+      enabled INTEGER NOT NULL DEFAULT 0, paused INTEGER NOT NULL DEFAULT 1,
+      global_budget_shannons TEXT NOT NULL DEFAULT '0', per_request_max_shannons TEXT NOT NULL DEFAULT '0',
+      per_user_total_max_shannons TEXT NOT NULL DEFAULT '0', per_user_daily_max_shannons TEXT NOT NULL DEFAULT '0',
+      min_reserve_shannons TEXT NOT NULL DEFAULT '0', updated_at TEXT, updated_by TEXT
+    );
+    INSERT OR IGNORE INTO faucet_config (id) VALUES (1);
+    CREATE TABLE IF NOT EXISTS faucet_allowances (
+      user_id TEXT PRIMARY KEY, total_cap_shannons TEXT NOT NULL, note TEXT, set_by TEXT NOT NULL, updated_at TEXT NOT NULL,
+      FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE RESTRICT
+    );
+    CREATE TABLE IF NOT EXISTS faucet_requests (
+      id TEXT PRIMARY KEY, user_id TEXT NOT NULL, ref_kind TEXT NOT NULL CHECK (ref_kind IN ('wallet_deposit','campaign_funding')), ref_id TEXT NOT NULL,
+      payment_hash TEXT NOT NULL UNIQUE, amount_shannons TEXT NOT NULL,
+      status TEXT NOT NULL CHECK (status IN ('sending','settled','failed','uncertain')),
+      attempts INTEGER NOT NULL DEFAULT 0, detail TEXT, requester_hash TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL, settled_at TEXT,
+      FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE RESTRICT
+    );
+    CREATE INDEX IF NOT EXISTS faucet_requests_user ON faucet_requests (user_id, created_at);
+    CREATE TABLE IF NOT EXISTS analytics_events (
+      id TEXT PRIMARY KEY, ts TEXT NOT NULL, user_id TEXT, install_id TEXT, session_id TEXT, name TEXT NOT NULL, props_json TEXT
+    );
+    CREATE INDEX IF NOT EXISTS analytics_events_name_ts ON analytics_events (name, ts);
+    CREATE INDEX IF NOT EXISTS analytics_events_user_ts ON analytics_events (user_id, ts);
+    CREATE TABLE IF NOT EXISTS download_requests (
+      id TEXT PRIMARY KEY, ts TEXT NOT NULL, client_class TEXT NOT NULL, visitor_hash TEXT, source TEXT
+    );
+    CREATE TABLE IF NOT EXISTS user_cohorts (
+      user_id TEXT PRIMARY KEY, cohort TEXT NOT NULL CHECK (cohort IN ('development','owner_test','synthetic','independent','unclassified')),
+      set_by TEXT NOT NULL, set_at TEXT NOT NULL,
+      FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE RESTRICT
+    );
+    CREATE TABLE IF NOT EXISTS feedback_triage (
+      feedback_id TEXT PRIMARY KEY, kind TEXT CHECK (kind IN ('bug','suggestion','usability','other')), state TEXT NOT NULL DEFAULT 'open' CHECK (state IN ('open','resolved')),
+      note TEXT, updated_by TEXT, updated_at TEXT
+    );
+  `);
+  const columns = database.prepare('PRAGMA table_info(sponsor_grants)').all().map(column => column.name);
+  const grantSql = database.prepare("SELECT sql FROM sqlite_master WHERE name='sponsor_grants'").get()?.sql ?? '';
+  if (grantSql.includes("IN ('100000000','200000000')") || !columns.includes('cap_mode')) {
+    database.exec('BEGIN');
+    try {
+      database.exec(`
+        CREATE TABLE sponsor_grants_new (
+          user_id TEXT PRIMARY KEY, network TEXT NOT NULL CHECK (network = 'testnet'),
+          budget_cap_shannons TEXT NOT NULL, allocated_shannons TEXT NOT NULL DEFAULT '0', granted_at TEXT NOT NULL,
+          cap_mode TEXT NOT NULL DEFAULT 'capped' CHECK (cap_mode IN ('capped','none')), revoked_at TEXT,
+          FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE RESTRICT);
+        INSERT INTO sponsor_grants_new (user_id,network,budget_cap_shannons,allocated_shannons,granted_at)
+          SELECT user_id,network,budget_cap_shannons,allocated_shannons,granted_at FROM sponsor_grants;
+        DROP TABLE sponsor_grants; ALTER TABLE sponsor_grants_new RENAME TO sponsor_grants;`);
+      database.exec('COMMIT');
+    } catch (error) { database.exec('ROLLBACK'); throw error; }
+  }
+}

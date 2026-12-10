@@ -2,6 +2,8 @@ import { mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 
+import { migratePlatform } from './platform-schema.mjs';
+
 export function openDatabase(path) {
   if (path !== ':memory:') mkdirSync(dirname(path), { recursive: true });
   const database = new DatabaseSync(path);
@@ -492,6 +494,7 @@ export function openDatabase(path) {
     WHERE role='admin' OR (role='sponsor' AND NOT EXISTS(
       SELECT 1 FROM sponsor_grants g WHERE g.user_id=users.id
     ))`);
+  migratePlatform(database);
   return database;
 }
 

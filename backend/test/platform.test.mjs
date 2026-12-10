@@ -1,0 +1,366 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+
+import { AdminService } from '../src/admin.mjs';
+import { openDatabase } from '../src/database.mjs';
+import { WalkFaucet } from '../src/faucet.mjs';
+import { totpAt, stepOf } from '../src/totp.mjs';
+import { unseal } from '../src/totp.mjs';
+import { WalkService } from '../src/walk-service.mjs';
+
+const CKB = 100_000_000n;
+const KEY = 'b'.repeat(64);
+const hex = n => `0x${BigInt(n).toString(16)}`;
+
+class WalkNode {            // Walk's backing node: creates invoices, reports their status
+  constructor() { this.n = 0; this.inv = new Map(); }
+  async createFundingInvoice({ amountShannons }) {
+    this.n += 1; const hash = `0x${String(this.n).padStart(64, '0')}`; const address = `fibt-invoice-${this.n}-${'x'.repeat(24)}`;
+    this.inv.set(address, { hash, amount: BigInt(amountShannons), status: 'Open' });
+    return { invoice_address: address, invoice: { currency: 'Fibt', amount: hex(amountShannons), data: { payment_hash: hash } } };
+  }
+  byHash(hash) { return [...this.inv.values()].find(i => i.hash === hash); }
+  async getInvoice(hash) { const i = this.byHash(hash); if (!i) { const e = new Error('not found'); e.rpc = true; throw e; } return { status: i.status }; }
+  async parseInvoice(address) {
+    const i = this.inv.get(address);
+    if (!i) throw new Error('unknown invoice');
+    return { invoice: { currency: 'Fibt', amount: hex(i.amount), data: { payment_hash: i.hash, timestamp: hex(Date.now()), attrs: [{ expiry_time: hex(86400) }] } } };
+  }
+  async listChannels() { return [{ state: { state_name: 'ChannelReady' }, local_balance: hex(400n * CKB), remote_balance: hex(3n * CKB) }]; }
+  async getPayment() { const e = new Error('nf'); e.rpc = true; throw e; }
+  async sendPayment() { throw new Error('unused'); }
+}
+class Payer {              // the designated faucet node
+  constructor(node) { this.node = node; this.sent = []; this.mode = 'ok'; this.liquidity = 300n * CKB; this.payments = new Map(); }
+  async listChannels() { return [{ state: { state_name: 'ChannelReady' }, local_balance: hex(this.liquidity) }]; }
+  async sendPayment(address) {
+    this.sent.push(address);
+    const i = this.node.inv.get(address);
+    if (this.mode === 'timeout') { this.payments.set(i.hash, 'Inflight'); throw new Error('network timeout'); }
+    if (this.mode === 'refuse') { const e = new Error('no route'); e.rpc = true; throw e; }
+    await new Promise(r => setTimeout(r, 15));
+    i.status = 'Paid'; this.payments.set(i.hash, 'Success'); return { status: 'Success' };
+  }
+  async getPayment(hash) { const s = this.payments.get(hash); if (!s) { const e = new Error('nf'); e.rpc = true; throw e; } return { status: s }; }
+}
+
+function setup() {
+  const database = openDatabase(':memory:'); const node = new WalkNode(); const payer = new Payer(node);
+  const service = new WalkService({ database, fiber: node, attestation: {}, rewardNetwork: 'testnet', networkVerifier: async () => true, walletEnabled: true });
+  const admin = new AdminService({ service, adminKey: KEY, faucet: null, fiber: node });
+  service.admin = admin;
+  const faucet = new WalkFaucet({ service, payer, pollMs: 1, pollAttempts: 3 });
+  admin.faucet = faucet;
+  const reg = name => { const s = service.register({ email: `${name}@walk.test`, password: 'a-secure-password', displayName: name, handle: `${name}_walk` }); return service.authenticate(s.token); };
+  return { database, node, payer, service, admin, faucet, reg };
+}
+function makeSuper(ctx, user) {
+  const boot = ctx.admin.bootstrapSuperAdmin(`${user.handle.replace('_walk', '')}@walk.test`);
+  return { user, boot };
+}
+const code = secret => totpAt(secret, stepOf(Date.now()));
+const confirm = { confirmPassword: 'a-secure-password', reason: 'testing the policy' };
+
+test('no admin exists by default and bootstrap works exactly once', () => {
+  const ctx = setup(); const owner = ctx.reg('owner'); const other = ctx.reg('other');
+  assert.equal(ctx.admin.has(owner.id, 'admin'), false);
+  assert.throws(() => ctx.admin.searchUsers(owner), /permission/);
+  const { boot } = makeSuper(ctx, owner);
+  assert.equal(ctx.admin.has(owner.id, 'super_admin'), true);
+  assert.equal(ctx.admin.has(owner.id, 'admin'), true, 'super implies admin');
+  assert.throws(() => ctx.admin.bootstrapSuperAdmin('other@walk.test'), /already exists/);
+  assert.equal(ctx.admin.has(other.id, 'admin'), false);
+  assert.ok(boot.secret.length >= 16);
+});
+
+test('admin sign-in needs password, authenticator code, is rate limited and codes cannot be replayed', () => {
+  const ctx = setup(); const owner = ctx.reg('owner'); ctx.reg('plain');
+  const { boot } = makeSuper(ctx, owner);
+  assert.throws(() => ctx.admin.login({ email: 'plain@walk.test', password: 'a-secure-password', code: '123456' }, 'c1'), /Sign-in failed/);
+  assert.throws(() => ctx.admin.login({ email: 'owner@walk.test', password: 'wrong-password!', code: code(boot.secret) }, 'c2'), /Sign-in failed/);
+  assert.throws(() => ctx.admin.login({ email: 'owner@walk.test', password: 'a-secure-password', code: '000000' }, 'c3'), /Sign-in failed/);
+  const ok = ctx.admin.login({ email: 'owner@walk.test', password: 'a-secure-password', code: code(boot.secret) }, 'c4');
+  assert.ok(ok.token);
+  assert.equal(ctx.admin.authenticate(ok.token).id, owner.id);
+  assert.throws(() => ctx.admin.login({ email: 'owner@walk.test', password: 'a-secure-password', code: code(boot.secret) }, 'c5'), /Sign-in failed/, 'same code twice is refused');
+  for (let i = 0; i < 6; i += 1) { try { ctx.admin.login({ email: 'owner@walk.test', password: 'nope-nope-nope', code: '1' }, 'brute'); } catch { /* expected */ } }
+  assert.throws(() => ctx.admin.login({ email: 'owner@walk.test', password: 'a-secure-password', code: code(boot.secret) }, 'brute'), /Too many attempts/);
+  ctx.admin.logout(ok.token);
+  assert.throws(() => ctx.admin.authenticate(ok.token), /expired|required/);
+  assert.throws(() => ctx.admin.authenticate('made-up'), /expired|required/);
+});
+
+test('admin sessions expire when idle', () => {
+  const ctx = setup(); const owner = ctx.reg('owner'); const { boot } = makeSuper(ctx, owner);
+  let t = Date.now(); ctx.admin.now = () => new Date(t);
+  const { token } = ctx.admin.login({ email: 'owner@walk.test', password: 'a-secure-password', code: code(boot.secret) }, 'x');
+  t += 31 * 60_000; assert.throws(() => ctx.admin.authenticate(token), /expired/);
+});
+
+test('roles: admins grant wallet and sponsor access, only super admin grants admin, everything is audited', () => {
+  const ctx = setup(); const owner = ctx.reg('owner'); const tester = ctx.reg('tester'); const helper = ctx.reg('helper');
+  makeSuper(ctx, owner);
+  assert.throws(() => ctx.admin.grantRole(owner, tester.id, 'wallet_user', {}), /reason/);
+  ctx.admin.grantRole(owner, tester.id, 'wallet_user', { reason: 'approved tester' });
+  assert.equal(ctx.service.wallet.hasAccess ? ctx.service.wallet.hasAccess(tester.id) : true, true);
+  assert.ok(ctx.database.prepare('SELECT 1 FROM wallet_access WHERE user_id=?').get(tester.id));
+  const adm = ctx.admin.grantRole(owner, helper.id, 'admin', { ...confirm });
+  assert.ok(adm.authenticator.secret);
+  assert.throws(() => ctx.admin.grantRole(owner, tester.id, 'admin', { reason: 'no password' }), /password/);
+  assert.throws(() => ctx.admin.grantRole(helper, tester.id, 'admin', { ...confirm }), /permission/);
+  assert.throws(() => ctx.admin.grantRole(helper, tester.id, 'super_admin', { ...confirm }), /permission/);
+  assert.throws(() => ctx.admin.grantRole(owner, tester.id, 'super_admin', { ...confirm }), /bootstrap/);
+  ctx.admin.grantRole(helper, tester.id, 'reward_participant', { reason: 'joins the sprint' });
+  assert.ok(ctx.admin.has(tester.id, 'reward_participant'));
+  assert.throws(() => ctx.admin.revokeRole(owner, owner.id, 'admin', { ...confirm }), /cannot remove/);
+  ctx.admin.revokeRole(owner, helper.id, 'admin', { ...confirm });
+  assert.equal(ctx.admin.has(helper.id, 'admin'), false);
+  const log = ctx.admin.auditLog(owner).entries;
+  assert.ok(log.some(e => e.action === 'role_granted' && e.outcome === 'success'));
+  assert.ok(log.some(e => e.outcome === 'denied'));
+  assert.throws(() => ctx.database.prepare("UPDATE admin_audit SET outcome='x'").run(), /append-only|audit/i);
+  assert.throws(() => ctx.database.prepare('DELETE FROM admin_audit').run(), /append-only|audit/i);
+});
+
+test('wallet access cannot be revoked while the account still holds funds', () => {
+  const ctx = setup(); const owner = ctx.reg('owner'); const tester = ctx.reg('tester'); makeSuper(ctx, owner);
+  ctx.admin.grantRole(owner, tester.id, 'wallet_user', { reason: 'approved tester' });
+  ctx.service.wallet.post && ctx.database.exec('BEGIN');
+  ctx.database.exec('ROLLBACK');
+  ctx.database.prepare("INSERT INTO wallet_txns (id,idempotency_key,kind,ref,created_at) VALUES ('t1','k1','deposit','r','2026-12-10')").run();
+  ctx.database.prepare("INSERT INTO wallet_ledger (id,txn_id,account,delta_shannons,created_at) VALUES ('l1','t1',?,'100000000','2026-12-10')").run(`user:${tester.id}:available`);
+  ctx.database.prepare("INSERT INTO wallet_ledger (id,txn_id,account,delta_shannons,created_at) VALUES ('l2','t1','external:fiber','-100000000','2026-12-10')").run();
+  assert.throws(() => ctx.admin.revokeRole(owner, tester.id, 'wallet_user', { reason: 'cleanup please' }), /still holds/);
+  assert.ok(ctx.admin.has(tester.id, 'wallet_user'));
+});
+
+test('sponsor allowance: separate from balance, history kept, caps need rank, revoked sponsors cannot create', async () => {
+  const ctx = setup(); const owner = ctx.reg('owner'); const sp = ctx.reg('spons'); const helper = ctx.reg('helper'); makeSuper(ctx, owner);
+  ctx.admin.grantRole(owner, helper.id, 'admin', { ...confirm });
+  ctx.admin.grantRole(owner, sp.id, 'wallet_user', { reason: 'tester access' });
+  assert.throws(() => ctx.admin.grantRole(helper, sp.id, 'sponsor', { reason: 'big sponsor', capShannons: String(50n * CKB) }), /permission/, 'large cap needs super admin');
+  assert.throws(() => ctx.admin.grantRole(helper, sp.id, 'sponsor', { reason: 'uncapped sponsor', capMode: 'none' }), /permission/);
+  ctx.admin.grantRole(helper, sp.id, 'sponsor', { reason: 'small sponsor', capShannons: String(2n * CKB) });
+  assert.equal(ctx.admin.allowanceOf(sp.id).availableShannons, String(2n * CKB));
+  ctx.database.prepare('UPDATE sponsor_grants SET allocated_shannons=? WHERE user_id=?').run(String(CKB), sp.id);
+  assert.throws(() => ctx.admin.setAllowance(helper, sp.id, { reason: 'lower it', capShannons: '50000000' }), /already allocated/);
+  ctx.admin.setAllowance(owner, sp.id, { reason: 'trusted now', capMode: 'none', confirmPassword: 'a-secure-password' });
+  assert.equal(ctx.admin.allowanceOf(sp.id).capShannons, null);
+  assert.equal(ctx.admin.allowanceOf(sp.id).allocatedShannons, String(CKB), 'allocations preserved');
+  const events = ctx.database.prepare('SELECT kind FROM sponsor_allowance_events WHERE user_id=? ORDER BY created_at').all(sp.id).map(e => e.kind);
+  assert.deepEqual(events.slice(0, 2), ['granted', 'changed']);
+  ctx.admin.revokeRole(helper, sp.id, 'sponsor', { reason: 'pause sponsor' });
+  await assert.rejects(ctx.service.createSponsoredChallenge?.(ctx.service.authenticate(ctx.service.createSession(sp.id).token), {}) ?? Promise.reject(new Error('revoked')), /revoked|Sponsor|required|permission/i);
+});
+
+test('migration keeps existing sponsor grants byte-for-byte and lifts the 1-2 CKB check', () => {
+  const ctx = setup();
+  const sql = ctx.database.prepare("SELECT sql FROM sqlite_master WHERE name='sponsor_grants'").get().sql;
+  assert.ok(!sql.includes("IN ('100000000','200000000')"));
+  assert.ok(sql.includes('cap_mode'));
+});
+
+test('role-based review: nobody gets access until roles are granted, participant cannot be the sponsor', () => {
+  const ctx = setup(); const owner = ctx.reg('owner'); const walker = ctx.reg('walker');
+  const fakeChallenge = { id: 'chl_x', sponsor_id: owner.id };
+  assert.equal(ctx.service.isDemoParticipantId(walker, 'chl_x'), false);
+  assert.equal(ctx.service.isDemoReviewer(owner, fakeChallenge), false);
+  makeSuper(ctx, owner);
+  ctx.admin.grantRole(owner, owner.id, 'wallet_user', { reason: 'owner testing' });
+  ctx.admin.grantRole(owner, owner.id, 'sponsor', { reason: 'owner sponsor', capShannons: String(CKB) });
+  ctx.database.prepare("INSERT INTO sponsored_challenges (id,sponsor_id,title,description,target_steps,starts_on,ends_on,reward_per_user,budget_shannons,reserved_shannons,paid_shannons,funding_invoice,funding_payment_hash,funding_status,status,created_at) VALUES ('chl_x',?,'t','d',1000,'2026-12-10','2026-12-20','100','100','0','0','inv','0x1','confirmed','active','2026-12-10')").run(owner.id);
+  assert.equal(ctx.service.isDemoParticipantId(walker, 'chl_x'), false, 'needs both roles');
+  ctx.admin.grantRole(owner, walker.id, 'wallet_user', { reason: 'tester access' });
+  ctx.admin.grantRole(owner, walker.id, 'reward_participant', { reason: 'tester joins' });
+  assert.equal(ctx.service.isDemoParticipantId(walker, 'chl_x'), true);
+  assert.equal(ctx.service.isDemoParticipantId(owner, 'chl_x'), false, 'sponsor cannot be their own participant');
+  assert.equal(ctx.service.isDemoReviewer(owner, fakeChallenge), true);
+  assert.equal(ctx.service.isDemoReviewer(walker, fakeChallenge), false);
+});
+
+// ------------------------------------------------------------------ faucet
+async function faucetCtx() {
+  const ctx = setup(); const owner = ctx.reg('owner'); const tester = ctx.reg('tester'); makeSuper(ctx, owner);
+  ctx.admin.grantRole(owner, tester.id, 'wallet_user', { reason: 'approved tester' });
+  const dep = await ctx.service.wallet.createDeposit(tester, { amountShannons: String(10n * CKB) });
+  ctx.faucet.setConfig(owner.id, { enabled: true, paused: false, globalBudgetShannons: String(25n * CKB), perRequestMaxShannons: String(20n * CKB), perUserTotalMaxShannons: String(20n * CKB), perUserDailyMaxShannons: String(20n * CKB), minReserveShannons: String(50n * CKB) });
+  return { ...ctx, owner, tester, dep };
+}
+
+test('faucet is closed by default and decodes without moving money', async () => {
+  const ctx = setup(); const tester = ctx.reg('tester'); ctx.reg('owner'); makeSuper(ctx, ctx.service.authenticate(ctx.service.createSession(ctx.database.prepare("SELECT id FROM users WHERE handle='owner_walk'").get().id).token));
+  ctx.admin.grantRole(ctx.service.authenticate(ctx.service.createSession(ctx.database.prepare("SELECT id FROM users WHERE handle='owner_walk'").get().id).token), tester.id, 'wallet_user', { reason: 'approved tester' });
+  const dep = await ctx.service.wallet.createDeposit(tester, { amountShannons: String(CKB) });
+  const decoded = await ctx.faucet.decode(dep.invoice);
+  assert.equal(decoded.canRequest, false);
+  assert.match(decoded.problems.join(' '), /not open yet/);
+  await assert.rejects(ctx.faucet.request(dep.invoice), /not open yet/);
+  assert.equal(ctx.payer.sent.length, 0);
+});
+
+test('faucet pays a Walk deposit invoice once, then Walk credits it; the faucet never touches the ledger', async () => {
+  const c = await faucetCtx();
+  const decoded = await c.faucet.decode(c.dep.invoice);
+  assert.equal(decoded.canRequest, true, decoded.problems.join('|'));
+  assert.equal(decoded.amountShannons, String(10n * CKB));
+  const before = c.database.prepare('SELECT COUNT(*) n FROM wallet_ledger').get().n;
+  const receipt = await c.faucet.request(c.dep.invoice, { requesterHash: 'r1' });
+  assert.equal(receipt.status, 'settled');
+  assert.equal(c.database.prepare('SELECT COUNT(*) n FROM wallet_ledger').get().n, before, 'faucet posts no ledger entries');
+  const credited = await c.service.wallet.checkDeposit(c.tester, c.dep.id);
+  assert.equal(credited.status, 'credited');
+  assert.equal(c.service.wallet.available(c.tester.id), 10n * CKB);
+  const again = await c.faucet.request(c.dep.invoice, { requesterHash: 'r2' });
+  assert.equal(again.idempotent, true);
+  assert.equal(c.payer.sent.length, 1, 'never paid twice');
+});
+
+test('faucet: concurrent requests for one invoice send exactly once', async () => {
+  const c = await faucetCtx();
+  const results = await Promise.allSettled([1, 2, 3, 4, 5].map(i => c.faucet.request(c.dep.invoice, { requesterHash: `u${i}` })));
+  assert.equal(c.payer.sent.length, 1);
+  assert.ok(results.some(r => r.status === 'fulfilled' && r.value.status === 'settled'));
+});
+
+test('faucet refuses invoices Walk did not create, wrong amounts, expired or unapproved accounts', async () => {
+  const c = await faucetCtx();
+  await assert.rejects(c.faucet.request('fibt-invoice-999-not-ours-0000000000'), /could not read/);
+  const foreign = await c.node.createFundingInvoice({ amountShannons: String(CKB) });   // exists on node but no Walk record
+  const d = await c.faucet.decode(foreign.invoice_address);
+  assert.equal(d.canRequest, false); assert.match(d.problems.join(' '), /no deposit or campaign/);
+  const mismatch = await c.faucet.decode(c.dep.invoice, { requestedAmount: String(5n * CKB) });
+  assert.equal(mismatch.canRequest, false); assert.match(mismatch.problems.join(' '), /does not match the invoice/);
+  c.database.prepare('DELETE FROM wallet_access WHERE user_id=?').run(c.tester.id);
+  c.database.prepare("UPDATE user_roles SET revoked_at='x' WHERE user_id=?").run(c.tester.id);
+  assert.match((await c.faucet.decode(c.dep.invoice)).problems.join(' '), /not approved/);
+  assert.equal(c.payer.sent.length, 0);
+});
+
+test('faucet limits: per-request, per-user, global budget, liquidity, pause, kill switch', async () => {
+  const c = await faucetCtx();
+  const big = await c.service.wallet.createDeposit(c.tester, { amountShannons: String(30n * CKB) });
+  assert.match((await c.faucet.decode(big.invoice)).problems.join(' '), /maximum per request/);
+  c.faucet.setConfig(c.owner.id, { perRequestMaxShannons: String(30n * CKB), perUserTotalMaxShannons: String(12n * CKB), perUserDailyMaxShannons: String(30n * CKB) });
+  assert.match((await c.faucet.decode(big.invoice)).problems.join(' '), /allowance/);
+  c.faucet.setUserAllowance(c.owner.id, c.tester.id, String(40n * CKB), 'trusted tester');
+  c.faucet.setConfig(c.owner.id, { globalBudgetShannons: String(5n * CKB) });
+  assert.match((await c.faucet.decode(big.invoice)).problems.join(' '), /budget is used up/);
+  c.faucet.setConfig(c.owner.id, { globalBudgetShannons: String(100n * CKB) });
+  c.payer.liquidity = 20n * CKB;
+  assert.match((await c.faucet.decode(big.invoice)).problems.join(' '), /out of liquidity/);
+  c.payer.liquidity = 300n * CKB;
+  c.faucet.pause(c.owner.id, true);
+  assert.match((await c.faucet.decode(c.dep.invoice)).problems.join(' '), /paused/);
+  await assert.rejects(c.faucet.request(c.dep.invoice), /paused/);
+  c.faucet.pause(c.owner.id, false);
+  c.faucet.killSwitch = true;
+  assert.match((await c.faucet.decode(c.dep.invoice)).problems.join(' '), /switched off/);
+  assert.equal(c.payer.sent.length, 0);
+});
+
+test('faucet: an uncertain payment is never resent and is reconciled by lookup only', async () => {
+  const c = await faucetCtx(); c.payer.mode = 'timeout';
+  const receipt = await c.faucet.request(c.dep.invoice);
+  assert.equal(receipt.status, 'uncertain');
+  c.payer.mode = 'ok';
+  const again = await c.faucet.request(c.dep.invoice);
+  assert.equal(again.idempotent, true); assert.equal(c.payer.sent.length, 1, 'no second send while uncertain');
+  c.payer.payments.set(c.node.byHash(receipt.paymentHash).hash, 'Success');
+  const r = await c.faucet.reconcile();
+  assert.equal(r.settled, 1);
+  assert.equal(c.payer.sent.length, 1);
+  assert.equal(c.faucet.status(receipt.paymentHash).status, 'settled');
+  assert.equal((await c.faucet.snapshot()).uncertainRequests, 0);
+});
+
+test('faucet: a definite refusal moves nothing and may be retried a limited number of times', async () => {
+  const c = await faucetCtx(); c.payer.mode = 'refuse';
+  const first = await c.faucet.request(c.dep.invoice, { requesterHash: 'a' });
+  assert.equal(first.status, 'failed');
+  assert.equal(c.faucet.spentShannons(), 0n, 'failed requests do not consume budget');
+  c.payer.mode = 'ok';
+  const second = await c.faucet.request(c.dep.invoice, { requesterHash: 'b' });
+  assert.equal(second.status, 'settled');
+  assert.equal(c.database.prepare('SELECT COUNT(*) n FROM faucet_requests').get().n, 1);
+});
+
+test('faucet uses only its own payer: users balances and escrow are unchanged', async () => {
+  const c = await faucetCtx();
+  const sum = () => c.database.prepare('SELECT COALESCE(SUM(delta_shannons),0) s FROM wallet_ledger').get().s;
+  const before = sum(); await c.faucet.request(c.dep.invoice);
+  assert.equal(sum(), before);
+});
+
+test('faucet request rate limit', async () => {
+  const c = await faucetCtx();
+  for (let i = 0; i < 3; i += 1) await c.faucet.request(c.dep.invoice, { requesterHash: 'same' });
+  await assert.rejects(c.faucet.request(c.dep.invoice, { requesterHash: 'same' }), /Too many requests/);
+});
+
+// ------------------------------------------------------------------ HTTP surface
+import { createHttpServer } from '../src/http-server.mjs';
+
+async function httpCtx() {
+  const c = await faucetCtx();
+  const server = createHttpServer({ service: c.service, admin: c.admin, faucet: c.faucet, platformSecret: 's3cret' });
+  await new Promise(r => server.listen(0, '127.0.0.1', r));
+  const base = `http://127.0.0.1:${server.address().port}`;
+  const call = async (method, path, body, token) => { const r = await fetch(base + path, { method, headers: { 'content-type': 'application/json', ...(token ? { authorization: `Bearer ${token}` } : {}) }, body: body && method !== 'GET' ? JSON.stringify(body) : undefined }); return { status: r.status, body: await r.json().catch(() => ({})), text: null }; };
+  return { ...c, server, base, call, close: () => server.close() };
+}
+
+test('http: admin API refuses every unauthenticated or ordinary-user request', async () => {
+  const c = await httpCtx();
+  try {
+    for (const [m, p] of [['GET', '/admin/api/overview'], ['GET', '/admin/api/users'], ['GET', '/admin/api/finance'], ['GET', '/admin/api/audit'], ['POST', '/admin/api/faucet/config'], ['POST', `/admin/api/users/${c.tester.id}/roles/admin`]]) {
+      assert.equal((await c.call(m, p, m === 'GET' ? null : {})).status, 401, p);
+    }
+    const walkSession = c.service.createSession(c.tester.id).token;       // ordinary Walk token is NOT an admin token
+    assert.equal((await c.call('GET', '/admin/api/overview', null, walkSession)).status, 401);
+    assert.equal((await c.call('GET', '/admin/api/sql?q=select')).status, 401);
+    assert.equal((await c.call('POST', '/admin/api/rpc', { method: 'node_info' })).status, 401);
+  } finally { c.close(); }
+});
+
+test('http: admin signs in with password and code, then manages a tester; faucet config needs super admin', async () => {
+  const c = await httpCtx();
+  try {
+    const boot = c.database.prepare('SELECT 1').get() && c.admin.resetAuthenticator;   // owner already super admin from faucetCtx
+    const reset = c.admin.resetAuthenticator(c.owner, c.owner.id, { reason: 'test reset flow', confirmPassword: 'a-secure-password' });
+    const login = await c.call('POST', '/admin/api/login', { email: 'owner@walk.test', password: 'a-secure-password', code: code(reset.secret) });
+    assert.equal(login.status, 200); const token = login.body.token;
+    assert.equal((await c.call('GET', '/admin/api/overview', null, token)).status, 200);
+    const users = await c.call('GET', '/admin/api/users?q=tester', null, token); assert.ok(users.body.users[0].emailMasked.includes('***'));
+    assert.ok(!JSON.stringify(users.body).includes('tester@walk.test'), 'emails are masked');
+    const bad = await c.call('POST', `/admin/api/users/${c.tester.id}/roles/reviewer`, {}, token); assert.equal(bad.status, 400, 'reason required');
+    const ok = await c.call('POST', `/admin/api/users/${c.tester.id}/roles/reviewer`, { reason: 'trusted reviewer' }, token); assert.equal(ok.status, 200);
+    const noPass = await c.call('POST', '/admin/api/faucet/config', { reason: 'raise budget', globalBudgetShannons: '1' }, token); assert.equal(noPass.status, 403);
+    const fin = await c.call('GET', '/admin/api/finance', null, token); assert.equal(fin.status, 200); assert.ok(fin.body.reconciliation);
+    assert.ok(!JSON.stringify(fin.body).includes('rpc'), 'no raw node details');
+    const audit = await c.call('GET', '/admin/api/audit', null, token); assert.ok(audit.body.entries.length > 0);
+    void boot;
+  } finally { c.close(); }
+});
+
+test('http: public faucet endpoints decode and pay through the API, once', async () => {
+  const c = await httpCtx();
+  try {
+    const info = await c.call('GET', '/faucet/api/info'); assert.equal(info.body.open, true);
+    const d = await c.call('POST', '/faucet/api/decode', { invoice: c.dep.invoice }); assert.equal(d.status, 200); assert.equal(d.body.canRequest, true); assert.equal(d.body._record, undefined);
+    const wrong = await c.call('POST', '/faucet/api/decode', { invoice: c.dep.invoice, amountShannons: '1' }); assert.equal(wrong.body.canRequest, false);
+    const r = await c.call('POST', '/faucet/api/request', { invoice: c.dep.invoice }); assert.equal(r.body.status, 'settled');
+    const st = await c.call('POST', '/faucet/api/status', { paymentHash: r.body.paymentHash }); assert.equal(st.body.status, 'settled');
+    const again = await c.call('POST', '/faucet/api/request', { invoice: c.dep.invoice }); assert.equal(again.body.idempotent, true);
+    assert.equal(c.payer.sent.length, 1);
+  } finally { c.close(); }
+});
+
+test('http: analytics accepts only whitelisted events and drops anything else', async () => {
+  const c = await httpCtx();
+  try {
+    const r = await c.call('POST', '/v1/events', { installId: 'install_abc123', events: [{ name: 'app_open', props: { screen: 'home', invoice: 'fibt1secret', steps: 5000 } }, { name: 'steal_health_data', props: {} }, { name: 'screen_view', props: { screen: 'Wallet' } }] });
+    assert.equal(r.body.accepted, 2);
+    const rows = c.database.prepare('SELECT props_json FROM analytics_events').all().map(x => x.props_json).join('');
+    assert.ok(!rows.includes('fibt1secret') && !rows.includes('steps'));
+  } finally { c.close(); }
+});

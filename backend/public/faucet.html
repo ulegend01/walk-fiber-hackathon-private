@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="referrer" content="no-referrer">
+<title>Walk Fiber Faucet (testnet)</title>
+<style>
+:root{--ink:#10231b;--forest:#1f4d3a;--lime:#ddf58a;--bg:#f6f7f2;--mut:#5b6b62;--bad:#a32121;--ok:#1d6b3a}
+*{box-sizing:border-box}body{margin:0;font:16px/1.5 system-ui,Segoe UI,sans-serif;background:var(--bg);color:var(--ink)}
+main{max-width:560px;margin:0 auto;padding:20px 16px 48px}h1{font-size:26px;margin:8px 0 4px}.sub{color:var(--mut);margin:0 0 16px}
+.card{background:#fff;border:1px solid #dfe4da;border-radius:14px;padding:16px;margin:12px 0}
+textarea{width:100%;min-height:96px;font:13px/1.4 ui-monospace,Consolas,monospace;padding:10px;border:1px solid #b9c3b5;border-radius:10px;resize:vertical}
+button{font:600 16px system-ui;min-height:48px;padding:0 18px;border-radius:12px;border:0;background:var(--forest);color:#fff;cursor:pointer}
+button.alt{background:#e9eee4;color:var(--ink)}button:disabled{opacity:.45;cursor:not-allowed}.row{display:flex;gap:10px;flex-wrap:wrap;margin-top:10px}
+dl{display:grid;grid-template-columns:auto 1fr;gap:6px 14px;margin:0}dt{color:var(--mut)}dd{margin:0;font-weight:600;overflow-wrap:anywhere}
+.err{color:var(--bad)}.ok{color:var(--ok)}ul{padding-left:20px;margin:8px 0}.note{font-size:14px;color:var(--mut)}
+:focus-visible{outline:3px solid #2b7bd6;outline-offset:2px}
+</style></head><body><main>
+<h1>Walk Fiber Faucet</h1>
+<p class="sub">Free testnet CKB over Fiber, for trying Walk. Testnet tokens have <b>no real-world value</b>.</p>
+<div class="card" id="state" role="status" aria-live="polite">Checking the faucet…</div>
+<div class="card">
+  <label for="invoice"><b>Your Walk deposit invoice</b></label>
+  <p class="note">In Walk, open Wallet → Deposit, create a request, then paste its invoice here (or use “Get testnet CKB” in the app).</p>
+  <textarea id="invoice" spellcheck="false" autocomplete="off" autocapitalize="off" placeholder="fibt1…"></textarea>
+  <div class="row"><button class="alt" id="paste" type="button">Paste</button><button class="alt" id="clear" type="button">Clear</button></div>
+</div>
+<div class="card" id="details" hidden>
+  <dl><dt>Amount</dt><dd id="d-amount"></dd><dt>Asset</dt><dd id="d-asset"></dd><dt>Network</dt><dd id="d-network"></dd><dt>Expires</dt><dd id="d-expiry"></dd><dt>Your allowance left</dt><dd id="d-allow"></dd></dl>
+  <ul id="problems" class="err"></ul>
+  <div class="row"><button id="go" type="button" disabled>Request testnet CKB</button></div>
+</div>
+<div class="card" id="result" hidden role="status" aria-live="polite"></div>
+<p class="note">The faucet only pays invoices created inside Walk for accounts approved for the testnet wallet. Deposits arrive over Fiber, not as an on-chain transfer. It never asks for passwords or keys.</p>
+</main><script src="/faucet.js"></script></body></html>

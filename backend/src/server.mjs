@@ -1,6 +1,10 @@
 import { resolve } from 'node:path';
 import { readFileSync } from 'node:fs';
 
+import { AdminService } from './admin.mjs';
+import { loadAdminKey, loadPlatformSecret } from './admin-key.mjs';
+import { WalkFaucet } from './faucet.mjs';
+
 import { DenyAllAttestationVerifier, RemoteAttestationVerifier } from './attestation.mjs';
 import { openDatabase } from './database.mjs';
 import { FiberClient } from './fiber-client.mjs';
@@ -28,11 +32,18 @@ const networkVerifier = () => verifyFiberTestnetNetwork(fiber, {
 });
 const service = new WalkService({ walletEnabled: process.env.WALK_WALLET === 'testnet-custodial', database, fiber, attestation, rewardNetwork, demoPolicy, networkVerifier });
 if (demoPolicyFile && demoPolicy) watchDemoPolicy(demoPolicyFile, service);
+// Roles + Walk Admin. Nobody is an administrator until the host runs the bootstrap command; the faucet exists only when a payer node is configured and stays closed until opened from Walk Admin.
+const admin = new AdminService({ service, adminKey: loadAdminKey(), fiber });
+service.admin = admin;
+const faucet = process.env.WALK_FAUCET_RPC_URL ? new WalkFaucet({ service, payer: new FiberClient({ rpcUrl: process.env.WALK_FAUCET_RPC_URL }), killSwitch: process.env.WALK_FAUCET_DISABLED === 'true' }) : null;
+admin.faucet = faucet;
+const platformSecret = loadPlatformSecret();
 const allowedOrigins = String(process.env.WALK_ALLOWED_ORIGINS ?? '').split(',').map(value => value.trim()).filter(Boolean);
 const publicHtml = readFileSync(resolve('backend', 'public', 'index.html'), 'utf8');
 const publicScript = readFileSync(resolve('backend', 'public', 'app.js'), 'utf8');
 const androidApkPath = resolve('artifacts', 'Walk-1.4.0-alpha2-arm64.apk');
-const server = createHttpServer({ service, allowedOrigins, publicHtml, publicScript, androidApkPath, requireHttps: process.env.WALK_REQUIRE_HTTPS === 'true' });
+const server = createHttpServer({ service, allowedOrigins, publicHtml, publicScript, androidApkPath, requireHttps: process.env.WALK_REQUIRE_HTTPS === 'true', admin, faucet, platformSecret, adminLoopbackOnly: process.env.WALK_ADMIN_LOOPBACK_ONLY === 'true' });
+if (faucet) { const t = setInterval(() => { faucet.reconcile().catch(() => {}); }, 60_000); t.unref?.(); }
 
 server.listen(port, host, () => {
   console.log(`Walk API listening on http://${host}:${port}`);
