@@ -70,3 +70,9 @@ Candidate 9's upgrade evidence is kept separately above and is NOT counted for c
 * Safe restart: preflight pass, database integrity pass on a copy, snapshot `backend/runtime/walk-restart-20261210-162417.sqlite`, health check pass.
 * **Alpha 1 preserved:** `artifacts/Walk-1.4.0-alpha1-arm64.apk` (SHA-256 `51dabf67…3928`) untouched, tag `checkpoint-alpha1-published-20261210`; rollback = point `backend/src/server.mjs` line 34 at it and run `backend/restart-api.ps1`. Alpha 2 tag: `checkpoint-alpha2-published-20261210`.
 * Version note: Alpha 2 keeps versionCode 10 / versionName 1.4.0 (same as Alpha 1; Android updates in place because signer and package match). **The next release must use versionCode 11 or higher.**
+
+## README tested from a clean checkout (2026-12-10)
+Fresh `git clone` of commit after `.npmrc` fix, then exactly the README steps: `npm ci` (0 errors), `cd backend && node --test test/*.test.mjs` (83 pass), `npm test` (all domain, QR, isolation, upgrade assertion groups and 83 backend tests pass), `npx tsc --noEmit` (clean), `npx expo lint` (clean). **The first attempt failed**: `npm ci` rejected the lockfile because it was generated without optional peer dependencies; fixed by adding `.npmrc` (`legacy-peer-deps=true`) and a README install step. Not tested from clean: the Android build (`expo prebuild` + gradle) and running the API against a Fiber node.
+
+## Primary phone (Xiaomi 13T)
+Not updated: the phone was not connected (only the Xiaomi 12X was visible to `adb`). Plan when connected: confirm device model, then `adb install -r artifacts/Walk-1.4.0-alpha2-arm64.apk` (no uninstall, no data clearing), verify the installed file's md5 and that accounts, goals and history are intact.
