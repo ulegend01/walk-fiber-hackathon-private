@@ -37,3 +37,21 @@ Candidate under test: `artifacts/walk-alpha2-candidate9.apk`, SHA-256 `fbacdacb0
 
 ### Physical second device: Xiaomi 12X (2112123AG), Android 13, arm64, Health Connect app present
 - **Upgrade from the published Alpha 1: PASS (physical device).** Public download SHA-256 `51dabf67…3928` equals the stored Alpha 1 file; installed on the 12X (md5 matched), owner registered a throwaway account, goal 3,000, [ACTIVITY TOTAL REDACTED]. Candidate 9 (md5 `3e1ec5b2…dc820` = artifact) installed with `adb install -r` (Success). After the upgrade: Walk opens with no crash, still signed in as the same user, goal 3,000, today [ACTIVITY TOTAL REDACTED], 7-day chart intact; days without Health Connect records render as dashed "no data" stubs, not zeros (screenshot `artifacts/shots/dev12/dev2-upgrade-home.png`, taken after confirming Walk was the foreground app).
+
+## Candidate 11 = proposed Alpha 2 (status 2026-12-10, late)
+Artifact: `artifacts/walk-alpha2-candidate11.apk`, 53,938,415 bytes, SHA-256 `7f9223e557a5402831e4a75853fa6f75f70fe3c659d6b7ae247f270a2def7664`, md5 `c660e6c3ebb714f450ac905cdec0a4da`, package `com.walklab.healthconnect`, versionName 1.4.0, versionCode 10 (same as Alpha 1: Android accepts a same-version update with the same signer), targetSdk 36, ARM64. Tag `checkpoint-alpha2-candidate11-20261210`.
+
+**Owner-performed physical-device verification (Xiaomi 12X, Android 13, fresh install of candidate 11): all PASS** — welcome screen; registration; permission denial; permission recovery (Allow step access now shows Android's dialog or opens Health Connect settings); social sharing gated by step access; successful connection; permission revocation; offline experience; guest experience; guest conversion. (Performed by the owner by hand; recorded here as reported.)
+
+**Automated / scripted gates (this session):**
+| Gate | Result |
+|---|---|
+| Full regression: 83 backend tests + domain, input, sync-gate, QR, account-isolation tests | PASS, 0 failures |
+| `tsc --noEmit`, `expo lint` | clean |
+| APK signature | verifies (v2); signer cert SHA-256 `fac61745…3b9c`, the same debug key as Alpha 1 |
+| Embedded endpoint | `https://[HOSTNAME REDACTED]` present; no loopback, no 10.0.2.2 fixture URL |
+| Secret / fixture scan of the unpacked APK | no private-key, AWS, GitHub-token or `fixture-password` / `fixtures.invalid` / `127.0.0.1:8788` strings; no `usesCleartextTraffic`; benign hits only (a UI-library identifier prefix; the React dev-server string `localhost:8081` that ships in every RN bundle) |
+| Financial restriction | server-side allow-list tests pass (wallet and sponsor tools only for authorised testnet accounts); no financial code changed in this release |
+| Migrations | no database migration in the app or backend since the last live restart |
+| Account isolation | isolation integration test passes; client stale-reply guard and inner-screen dismissal present in this build |
+Candidate 9's upgrade evidence is kept separately above and is NOT counted for candidate 11.
