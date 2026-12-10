@@ -22,7 +22,10 @@ Two Fiber nodes run locally: Node B holds Walk's backing liquidity; Node A plays
 - For the app: Node and the Expo toolchain (`npm install`), Android SDK for local builds, an Android phone with Health Connect.
 - For real money-path demos: a Fiber testnet node (`fnn`) with RPC on loopback, a funded channel, and the testnet RPC of CKB.
 
-## Run the backend and tests (no Fiber node needed)
+## Install and run the tests (no Fiber node needed)
+```powershell
+npm ci                                          # .npmrc sets legacy-peer-deps, which the lockfile was generated with
+```
 ```powershell
 cd backend
 node --no-warnings --test test/*.test.mjs      # whole backend suite, uses mock Fiber
