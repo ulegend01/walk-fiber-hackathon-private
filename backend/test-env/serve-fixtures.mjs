@@ -19,6 +19,9 @@ const clock = { value: null };
 const service = new WalkService({ walletEnabled: true, database, fiber, attestation: new DenyAllAttestationVerifier(), rewardNetwork: 'testnet', networkVerifier: async () => true, now: () => clock.value ?? new Date() });
 const seeded = await seedFixtures({ service, database, clock, fiber });
 clock.value = null;
+// Fixture-only: every campaign in THIS database may use the human-review evidence path (the live policy allow-list is untouched and unrelated).
+const all = { has: () => true };
+service.demoPolicy = { mode: 'human-review-v1', challengeIds: all, participantIds: all, reviewerIds: all, adminReviewerIds: new Set() };
 const server = createHttpServer({ service, allowedOrigins: [], publicHtml: '<h1>Walk FIXTURE environment</h1><p>Synthetic data only.</p>', publicScript: '', androidApkPath: '', requireHttps: false });
 server.listen(port, '127.0.0.1', () => {
   console.log(`FIXTURE environment on http://127.0.0.1:${port} (mock Fiber, synthetic data, separate database)`);
