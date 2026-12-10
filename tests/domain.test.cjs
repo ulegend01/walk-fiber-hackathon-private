@@ -338,3 +338,39 @@ console.log('Walk domain tests: 25 assertions passed');
   assert.equal(expired.state, 'expired'); assert.equal(expired.completedOn, null);
   console.log('Free challenge lifecycle assertions passed');
 }
+
+{ // FITNESS AUDIT: one dataset must give the same answers on Home, Activity, Profile, achievements and challenges.
+  const goal = 8000;
+  const totals = [
+    ['2026-11-20', 9000, 8000], ['2026-11-21', 9500, 8000], ['2026-11-22', 3000, 8000], ['2026-11-23', 8100, 8000], ['2026-11-24', 8200, 8000], ['2026-11-25', 8300, 8000],
+    // the goal was raised to 10,000 on 26 Nov: earlier days must keep 8,000
+    ['2026-11-26', 9000, 10000], ['2026-11-27', 10500, 10000], ['2026-11-28', 12000, 10000],
+  ].map(([localDate, steps, g]) => ({ localDate, steps, goal: g }));
+  const today = '2026-11-28';
+  const longest = domain.longestStreak(totals, 10000);
+  assert.equal(longest, 3, 'the 23-25 Nov run (8,100+ against an 8,000 goal) then 26 Nov falls short of the new 10,000, so it ends at 3; 27 and 28 Nov make a run of 2');
+  assert.equal(domain.currentStreak(totals, 10000, today), 2, 'current streak is the run ending today: 27 and 28 Nov');
+  const rec = domain.personalRecords(totals, 10000);
+  assert.equal(rec.longestStreak, longest, 'Profile records and the streak primitive agree');
+  assert.equal(rec.goalDays, totals.filter(d => d.steps >= d.goal).length, 'goal days honour each day\'s own goal');
+  const dates = domain.achievementDates(totals, 10000);
+  assert.equal(dates['streak-3'], '2026-11-25', 'achievement date is the day the run reached three');
+  const ach = Object.fromEntries(domain.achievements({ totals, goal: 10000, today }).map(a => [a.id, a]));
+  assert.equal(ach['streak-3'].earned, true); assert.equal(ach['streak-7'].earned, false);
+  // Period totals add up the same way everywhere.
+  const week = domain.daysInRange(totals, domain.periodRange('week', today).from, domain.periodRange('week', today).to, today);
+  assert.equal(week.filter(d => !d.future).reduce((s, d) => s + d.steps, 0), 8100 + 8200 + 8300 + 9000 + 10500 + 12000, 'week 23-29 Nov includes only recorded days up to today');
+}
+
+{ // Missing data versus zero.
+  const rows = [['2026-11-10', 0], ['2026-11-11', 0], ['2026-11-12', 0], ['2026-11-13', 1200], ['2026-11-14', 0], ['2026-11-15', 800]].map(([localDate, steps]) => ({ localDate, steps }));
+  const kept = domain.rowsToStore(rows, new Set(), '2026-11-15').map(r => r.localDate);
+  assert.deepEqual(kept, ['2026-11-13', '2026-11-14', '2026-11-15'], 'zeros before the first active day are "no data", later zeros are real');
+  assert.deepEqual(domain.rowsToStore(rows, new Set(['2026-11-11']), '2026-11-15').map(r => r.localDate), ['2026-11-11', '2026-11-13', '2026-11-14', '2026-11-15'], 'a day Walk already stored stays stored (a correction can make it 0)');
+  assert.deepEqual(domain.rowsToStore([{ localDate: '2026-11-14', steps: 0 }, { localDate: '2026-11-15', steps: 0 }], new Set(), '2026-11-15').map(r => r.localDate), ['2026-11-15'], 'a brand new user with nothing yet gets today only');
+  const sum = domain.summarize([{ localDate: 'a', steps: 1000, recorded: true }, { localDate: 'b', steps: 0, recorded: false }, { localDate: 'c', steps: 3000, recorded: true }], 8000);
+  assert.equal(sum.average, 2000, 'a missing day is not averaged as zero'); assert.equal(sum.knownDays, 2);
+  const ym = domain.yearMonths([{ localDate: '2026-03-02', steps: 4000 }], 2026); assert.equal(ym[0].total, null, 'a month with no data is null, not zero'); assert.equal(ym[2].total, 4000);
+  assert.equal(domain.estimateDistanceKm(10000), 7.5); assert.equal(domain.estimateKcal(10000), 400);
+  console.log('Fitness audit assertions passed');
+}

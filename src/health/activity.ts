@@ -1,8 +1,8 @@
 import * as SecureStore from 'expo-secure-store';
 import { aggregateGroupByDuration, aggregateRecord, getChanges, getGrantedPermissions, initialize, requestPermission } from 'react-native-health-connect';
 
-import { datesForRecords, rememberRecordDays, upsertVerifiedActivity } from '../data/database';
-import { addDays, dateKey } from '../domain';
+import { datesForRecords, getVerifiedActivity, rememberRecordDays, upsertVerifiedActivity } from '../data/database';
+import { addDays, dateKey, rowsToStore } from '../domain';
 
 export type StepAccess = 'granted' | 'denied' | 'unavailable';
 
@@ -110,7 +110,8 @@ export async function syncRecentHistory(profileId: string, goal: number, request
     // Older days cannot be re-checked without the extended-history permission and are kept as last read.
     const wanted = window;
     const rows = await inChunks(wanted, 8, async key => ({ localDate: key, steps: await stepsForDay(key, now) }));
-    await upsertVerifiedActivity(profileId, rows, { goalSteps: goal, goalFromDate: today });
+    const stored = new Set((await getVerifiedActivity(profileId, window[window.length - 1], today)).map(row => row.local_date));
+    await upsertVerifiedActivity(profileId, rowsToStore(rows, stored, today), { goalSteps: goal, goalFromDate: today });
     // Corrections to days older than the window, found through Health Connect's change log (needs the history permission to read them).
     let changedOlderDays = 0;
     try {

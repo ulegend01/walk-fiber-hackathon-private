@@ -23,7 +23,11 @@ export type ActivityState = {
 
 /** Loads the local profile and stored history, then syncs recent days from Health Connect (at most once a minute automatically). */
 /** One sync at a time across every screen that uses this hook: concurrent syncs collide on the local database transaction. */
-const shared = { busy: false, lastAuto: 0 };
+const shared = { busy: false, lastAuto: 0, queued: false, queuedAccess: false };
+/** Every screen showing activity re-reads the stored history when any sync finishes, so Home, Activity and Profile never disagree. */
+const reloaders = new Set<() => Promise<unknown>>();
+/** Any mounted screen can run the queued follow-up sync. */
+const runners = new Set<(requestAccess: boolean) => Promise<void>>();
 
 export function useActivity(): ActivityState {
   const [profile, setProfile] = useState<UserProfile | null>(null);
@@ -47,7 +51,11 @@ export function useActivity(): ActivityState {
   }, []);
 
   const refresh = useCallback(async (requestAccess = false, automatic = false) => {
-    if (shared.busy) { await load().catch(() => null); return; }
+    if (shared.busy) {
+      // A request arriving mid-sync is never dropped: one follow-up run is queued (keeping a permission request), then every screen reloads.
+      if (!automatic) { shared.queued = true; shared.queuedAccess = shared.queuedAccess || requestAccess; }
+      await load().catch(() => null); return;
+    }
     if (automatic && Date.now() - shared.lastAuto < 60_000) { await load().catch(() => null); return; }
     shared.busy = true;
     if (automatic) shared.lastAuto = Date.now();
@@ -66,9 +74,18 @@ export function useActivity(): ActivityState {
       }
     } catch {
       setError('Could not refresh. Showing what is saved on this phone.');
-    } finally { shared.busy = false; setSyncing(false); }
+    } finally {
+      shared.busy = false; setSyncing(false);
+      for (const reload of reloaders) void reload().catch(() => null);
+      if (shared.queued) { const access = shared.queuedAccess; shared.queued = false; shared.queuedAccess = false; const [run] = runners; if (run) void run(access); }
+    }
   }, [load]);
 
+  useEffect(() => {
+    const run = (request: boolean) => refresh(request, false);
+    reloaders.add(load); runners.add(run);
+    return () => { reloaders.delete(load); runners.delete(run); };
+  }, [load, refresh]);
   useFocusEffect(useCallback(() => { void refresh(false, true); }, [refresh]));
   useEffect(() => {
     const subscription = AppState.addEventListener('change', state => { if (state === 'active') void refresh(false, true); });
