@@ -362,15 +362,28 @@ console.log('Walk domain tests: 25 assertions passed');
   assert.equal(week.filter(d => !d.future).reduce((s, d) => s + d.steps, 0), 8100 + 8200 + 8300 + 9000 + 10500 + 12000, 'week 23-29 Nov includes only recorded days up to today');
 }
 
-{ // Missing data versus zero.
-  const rows = [['2026-11-10', 0], ['2026-11-11', 0], ['2026-11-12', 0], ['2026-11-13', 1200], ['2026-11-14', 0], ['2026-11-15', 800]].map(([localDate, steps]) => ({ localDate, steps }));
-  const kept = domain.rowsToStore(rows, new Set(), '2026-11-15').map(r => r.localDate);
-  assert.deepEqual(kept, ['2026-11-13', '2026-11-14', '2026-11-15'], 'zeros before the first active day are "no data", later zeros are real');
-  assert.deepEqual(domain.rowsToStore(rows, new Set(['2026-11-11']), '2026-11-15').map(r => r.localDate), ['2026-11-11', '2026-11-13', '2026-11-14', '2026-11-15'], 'a day Walk already stored stays stored (a correction can make it 0)');
-  assert.deepEqual(domain.rowsToStore([{ localDate: '2026-11-14', steps: 0 }, { localDate: '2026-11-15', steps: 0 }], new Set(), '2026-11-15').map(r => r.localDate), ['2026-11-15'], 'a brand new user with nothing yet gets today only');
+{ // Missing data versus zero: Health Connect's null aggregate becomes 0 in the wrapper, so dataOrigins is the proof of data.
+  const rows = [['2026-11-10', 0, false], ['2026-11-11', 0, false], ['2026-11-12', 0, true], ['2026-11-13', 1200, true], ['2026-11-14', 0, false]].map(([localDate, steps, hasData]) => ({ localDate, steps, hasData }));
+  const plan = domain.classifyDays(rows, new Set(['2026-11-11', '2026-11-13']));
+  assert.deepEqual(plan.store.map(r => r.localDate), ['2026-11-12', '2026-11-13'], 'only days with contributing records are stored; a recorded zero is kept, no-data days are not');
+  assert.deepEqual(plan.clear, ['2026-11-11'], 'a stored day whose records vanished returns to no data');
   const sum = domain.summarize([{ localDate: 'a', steps: 1000, recorded: true }, { localDate: 'b', steps: 0, recorded: false }, { localDate: 'c', steps: 3000, recorded: true }], 8000);
   assert.equal(sum.average, 2000, 'a missing day is not averaged as zero'); assert.equal(sum.knownDays, 2);
   const ym = domain.yearMonths([{ localDate: '2026-03-02', steps: 4000 }], 2026); assert.equal(ym[0].total, null, 'a month with no data is null, not zero'); assert.equal(ym[2].total, 4000);
   assert.equal(domain.estimateDistanceKm(10000), 7.5); assert.equal(domain.estimateKcal(10000), 400);
   console.log('Fitness audit assertions passed');
 }
+
+(async () => { // SYNC GATE: queued follow-up runs once, never loops, failures release the gate.
+  const calls = []; let release; let fail = false; let clock = 0;
+  const gate = domain.createSyncGate(async access => { calls.push(access); if (fail) throw new Error('hc down'); await new Promise(r => { release = r; }); }, () => clock);
+  const first = gate.request(false, false);
+  assert.equal(await gate.request(false, true), 'skipped', 'automatic request during a sync is covered by it');
+  assert.equal(await gate.request(true, false), 'queued'); assert.equal(await gate.request(false, false), 'queued', 'several manual requests collapse into one follow-up');
+  release(); await new Promise(r => setImmediate(r)); release(); await first;
+  assert.deepEqual(calls, [false, true], 'the follow-up ran once and kept the permission request');
+  assert.equal(gate.busy, false);
+  fail = true; await gate.request(false, false); assert.equal(gate.busy, false, 'a failing sync releases the gate');
+  assert.equal(await gate.request(false, true), 'ran'); clock = 10; assert.equal(await gate.request(false, true), 'skipped', 'automatic runs are rate limited'); clock = 70000; assert.equal(await gate.request(false, true), 'ran');
+  console.log('Sync gate assertions passed');
+})().catch(e => { console.error(e); process.exit(1); });

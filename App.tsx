@@ -55,7 +55,7 @@ export default function Home() {
       <Text style={styles.date}>{new Date().toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long' })}</Text>
       </View>{wallet.enabled ? <Pressable accessibilityRole="button" accessibilityLabel="Open Walk Wallet" hitSlop={8} onPress={() => router.push('/wallet')} style={styles.walletButton}><WalletCards color={colors.forest} size={22} />{wallet.attention ? <View style={styles.walletDot} /> : null}</Pressable> : null}</View>
 
-      {noAccess ? <View style={{ marginTop: 16 }}><StatePanel title={access === 'unavailable' ? 'Health Connect is not available' : 'Allow step access'} body="Walk reads your steps from Health Connect and keeps them on this phone." action={<ActionButton label="Allow step access" onPress={() => refresh(true)} />} /></View> : null}
+      {noAccess ? <View style={{ marginTop: 16 }}><StatePanel title={access === 'unavailable' ? 'Health Connect is not available' : 'Step access is off'} body={access === 'unavailable' ? 'Install or update Health Connect, then pull down to refresh. Your saved history stays on this phone.' : 'Walk cannot read new steps, so today and the days since your last sync are unknown, not zero. Allow step access to continue. Your saved history is kept.'} action={<ActionButton label="Allow step access" onPress={() => refresh(true)} />} /></View> : null}
       {error ? <Text accessibilityRole="alert" style={styles.error}>{error}</Text> : null}
 
       <View style={styles.hero}>
@@ -66,14 +66,14 @@ export default function Home() {
             <Text style={styles.stepsLabel}>steps today</Text>
           </View>
         </View>
-        <Text style={styles.goalLine}>{!todayRow ? 'Waiting for your first sync' : steps >= goal ? `Goal reached${steps > goal ? ` · ${formatSteps(steps - goal)} over` : ''}` : `${formatSteps(goal - steps)} to go · ${Math.round(fraction * 100)}% of ${formatSteps(goal)}`}</Text>
+        <Text style={styles.goalLine}>{!todayRow ? (noAccess ? 'Walk cannot read your steps right now' : access === 'granted' ? 'Health Connect has no steps for today yet' : 'Waiting for your first sync') : steps >= goal ? `Goal reached${steps > goal ? ` · ${formatSteps(steps - goal)} over` : ''}` : `${formatSteps(goal - steps)} to go · ${Math.round(fraction * 100)}% of ${formatSteps(goal)}`}</Text>
         {todayRow && yesterday ? <Text style={styles.compare}>{steps >= yesterday.steps ? `${formatSteps(steps - yesterday.steps)} more than all of yesterday (${formatSteps(yesterday.steps)})` : `Yesterday you took ${formatSteps(yesterday.steps)} steps in total`}</Text> : null}
       </View>
 
       <View style={styles.tiles}>
         <Tile label="Day streak" value={String(streak)} sub={streak ? 'meeting your goal' : 'meet your goal today'} />
-        <Tile label="Distance" value={`≈ ${estimateDistanceKm(steps).toLocaleString(undefined, { maximumFractionDigits: 1 })} km`} sub="estimated from steps" />
-        <Tile label="Energy" value={`≈ ${estimateKcal(steps)}`} sub="kcal, estimated" />
+        <Tile label="Distance" value={todayRow ? `≈ ${estimateDistanceKm(steps).toLocaleString(undefined, { maximumFractionDigits: 1 })} km` : '—'} sub="estimated from steps" />
+        <Tile label="Energy" value={todayRow ? `≈ ${estimateKcal(steps)}` : '—'} sub="kcal, estimated" />
       </View>
 
       <SectionTitle aside={<Link href="/activity" style={styles.link}>See all</Link>}>Last 7 days</SectionTitle>

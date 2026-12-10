@@ -1,8 +1,8 @@
 import * as SecureStore from 'expo-secure-store';
 import { aggregateGroupByDuration, aggregateRecord, getChanges, getGrantedPermissions, initialize, requestPermission } from 'react-native-health-connect';
 
-import { datesForRecords, getVerifiedActivity, rememberRecordDays, upsertVerifiedActivity } from '../data/database';
-import { addDays, dateKey, rowsToStore } from '../domain';
+import { clearVerifiedDays, datesForRecords, getVerifiedActivity, rememberRecordDays, upsertVerifiedActivity } from '../data/database';
+import { addDays, classifyDays, dateKey } from '../domain';
 
 export type StepAccess = 'granted' | 'denied' | 'unavailable';
 
@@ -31,7 +31,8 @@ export async function stepAccess(requestAccess = false): Promise<StepAccess> {
 async function stepsForDay(key: string, now: Date) {
   const { start, end } = dayBounds(key, now);
   const result = await aggregateRecord({ recordType: 'Steps', timeRangeFilter: { operator: 'between', startTime: start.toISOString(), endTime: end.toISOString() } });
-  return Number(result.COUNT_TOTAL ?? 0);
+  // The wrapper maps a null native aggregate to 0, so only a non-empty dataOrigins proves that records exist for the day.
+  return { steps: Number(result.COUNT_TOTAL ?? 0), hasData: (result.dataOrigins?.length ?? 0) > 0 };
 }
 
 async function inChunks<T>(items: readonly string[], size: number, work: (item: string) => Promise<T>) {
@@ -109,16 +110,20 @@ export async function syncRecentHistory(profileId: string, goal: number, request
     // The whole 30-day window is re-read every time, so records deleted in Health Connect also disappear here.
     // Older days cannot be re-checked without the extended-history permission and are kept as last read.
     const wanted = window;
-    const rows = await inChunks(wanted, 8, async key => ({ localDate: key, steps: await stepsForDay(key, now) }));
+    const rows = await inChunks(wanted, 8, async key => ({ localDate: key, ...(await stepsForDay(key, now)) }));
     const stored = new Set((await getVerifiedActivity(profileId, window[window.length - 1], today)).map(row => row.local_date));
-    await upsertVerifiedActivity(profileId, rowsToStore(rows, stored, today), { goalSteps: goal, goalFromDate: today });
+    const plan = classifyDays(rows, stored);
+    await upsertVerifiedActivity(profileId, plan.store, { goalSteps: goal, goalFromDate: today });
+    await clearVerifiedDays(profileId, plan.clear);
     // Corrections to days older than the window, found through Health Connect's change log (needs the history permission to read them).
     let changedOlderDays = 0;
     try {
       const older = await olderDaysChanged(window);
       if (older.length && (await getGrantedPermissions()).some(item => (item as { recordType: string }).recordType === 'ReadHealthDataHistory')) {
-        const olderRows = await inChunks(older, 5, async key => ({ localDate: key, steps: await stepsForDay(key, now) }));
-        await upsertVerifiedActivity(profileId, olderRows, { goalSteps: goal });
+        const olderRows = await inChunks(older, 5, async key => ({ localDate: key, ...(await stepsForDay(key, now)) }));
+        const olderPlan = classifyDays(olderRows, new Set((await getVerifiedActivity(profileId, older.reduce((a, b) => (a < b ? a : b)), older.reduce((a, b) => (a > b ? a : b)))).map(row => row.local_date)));
+        await upsertVerifiedActivity(profileId, olderPlan.store, { goalSteps: goal });
+        await clearVerifiedDays(profileId, olderPlan.clear);
         changedOlderDays = olderRows.length;
       }
     } catch { /* keep the history we already have */ }
@@ -145,7 +150,7 @@ export async function loadEarlierHistory(profileId: string, goal: number, daysBa
     }
     const now = new Date();
     const keys = Array.from({ length: daysBack }, (_, index) => addDays(dateKey(now), -(index + 30)));
-    const rows = (await inChunks(keys, 10, async key => ({ localDate: key, steps: await stepsForDay(key, now) }))).filter(row => row.steps > 0);
+    const rows = classifyDays(await inChunks(keys, 10, async key => ({ localDate: key, ...(await stepsForDay(key, now)) })), new Set()).store;
     await upsertVerifiedActivity(profileId, rows, { goalSteps: goal });
     return { status: 'loaded', daysStored: rows.length };
   } catch (error) {

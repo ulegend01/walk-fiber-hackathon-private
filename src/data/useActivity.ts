@@ -6,7 +6,7 @@ import { getProfile, getVerifiedActivity } from './database';
 import { getApiToken } from '../api/client';
 import { getOrCreateLocalSubjectId } from './session';
 import { getSharing, pushSharedSteps } from './social';
-import { dateKey, type DayTotal, type UserProfile } from '../domain';
+import { createSyncGate, dateKey, type DayTotal, type UserProfile } from '../domain';
 import { stepAccess, syncRecentHistory, type StepAccess } from '../health/activity';
 
 export type ActivityState = {
@@ -23,11 +23,11 @@ export type ActivityState = {
 
 /** Loads the local profile and stored history, then syncs recent days from Health Connect (at most once a minute automatically). */
 /** One sync at a time across every screen that uses this hook: concurrent syncs collide on the local database transaction. */
-const shared = { busy: false, lastAuto: 0, queued: false, queuedAccess: false };
 /** Every screen showing activity re-reads the stored history when any sync finishes, so Home, Activity and Profile never disagree. */
 const reloaders = new Set<() => Promise<unknown>>();
-/** Any mounted screen can run the queued follow-up sync. */
-const runners = new Set<(requestAccess: boolean) => Promise<void>>();
+/** Mounted screens that can run a sync; the shared single-flight gate runs it through the first one. */
+const gateRunners = new Set<(requestAccess: boolean) => Promise<void>>();
+const gate = createSyncGate(async requestAccess => { const [run] = gateRunners; if (run) await run(requestAccess); });
 
 export function useActivity(): ActivityState {
   const [profile, setProfile] = useState<UserProfile | null>(null);
@@ -50,15 +50,7 @@ export function useActivity(): ActivityState {
     return local;
   }, []);
 
-  const refresh = useCallback(async (requestAccess = false, automatic = false) => {
-    if (shared.busy) {
-      // A request arriving mid-sync is never dropped: one follow-up run is queued (keeping a permission request), then every screen reloads.
-      if (!automatic) { shared.queued = true; shared.queuedAccess = shared.queuedAccess || requestAccess; }
-      await load().catch(() => null); return;
-    }
-    if (automatic && Date.now() - shared.lastAuto < 60_000) { await load().catch(() => null); return; }
-    shared.busy = true;
-    if (automatic) shared.lastAuto = Date.now();
+  const sync = useCallback(async (requestAccess: boolean) => {
     setSyncing(true); setError('');
     try {
       const local = await load();
@@ -74,18 +66,15 @@ export function useActivity(): ActivityState {
       }
     } catch {
       setError('Could not refresh. Showing what is saved on this phone.');
-    } finally {
-      shared.busy = false; setSyncing(false);
-      for (const reload of reloaders) void reload().catch(() => null);
-      if (shared.queued) { const access = shared.queuedAccess; shared.queued = false; shared.queuedAccess = false; const [run] = runners; if (run) void run(access); }
-    }
+    } finally { setSyncing(false); for (const reload of reloaders) void reload().catch(() => null); }
   }, [load]);
+  const refresh = useCallback(async (requestAccess = false, automatic = false) => {
+    const outcome = await gate.request(requestAccess, automatic);
+    if (outcome !== 'ran') await load().catch(() => null);
+  }, [load]);
+  useEffect(() => { gateRunners.add(sync); return () => { gateRunners.delete(sync); }; }, [sync]);
 
-  useEffect(() => {
-    const run = (request: boolean) => refresh(request, false);
-    reloaders.add(load); runners.add(run);
-    return () => { reloaders.delete(load); runners.delete(run); };
-  }, [load, refresh]);
+  useEffect(() => { reloaders.add(load); return () => { reloaders.delete(load); }; }, [load]);
   useFocusEffect(useCallback(() => { void refresh(false, true); }, [refresh]));
   useEffect(() => {
     const subscription = AppState.addEventListener('change', state => { if (state === 'active') void refresh(false, true); });

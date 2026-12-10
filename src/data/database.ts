@@ -253,6 +253,15 @@ export async function upsertVerifiedActivity(
   });
 }
 
+/** Days that Health Connect now reports as having no data (record deleted, source removed) go back to "no data". */
+export async function clearVerifiedDays(userId: string, dates: readonly string[]) {
+  if (!dates.length) return;
+  const database = await getDatabase();
+  await database.withTransactionAsync(async () => {
+    for (const date of dates) await database.runAsync('DELETE FROM verified_daily_activity WHERE user_id=? AND local_date=?', userId, date);
+  });
+}
+
 export async function getVerifiedActivity(userId: string, fromDate: string, toDate: string) {
   const database = await getDatabase();
   return database.getAllAsync<{ local_date: string; steps: number; captured_at: string; goal_steps: number | null }>(

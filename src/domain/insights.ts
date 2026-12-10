@@ -71,14 +71,16 @@ export function summarize(days: readonly (DayTotal & { recorded?: boolean })[], 
 }
 
 /**
- * Which freshly read days to store. Health Connect reports 0 both for "walked nothing" and "no data yet", so a zero before the first day that has
- * any steps (and that Walk never stored) is NOT stored: it stays "no data" instead of becoming a fake recorded zero. Zeros after activity began,
- * today, and days Walk already stored are kept (a day can legitimately fall back to 0 after a correction or deletion).
+ * Health Connect's native aggregate returns null when no record contributed, and the React Native wrapper turns that null into 0.
+ * The one reliable signal is `dataOrigins`: empty means no record contributed ("no data"); non-empty with 0 steps means records exist
+ * and genuinely total zero. A day is therefore stored only when `hasData`. A day Walk had stored that now reports no data (record deleted,
+ * source removed) is cleared back to "no data" instead of keeping stale steps or inventing a zero.
  */
-export function rowsToStore(rows: readonly { localDate: string; steps: number }[], alreadyStored: ReadonlySet<string>, today: string) {
-  const active = rows.filter(row => row.steps > 0).map(row => row.localDate).sort();
-  const firstActive = active.length ? active[0] : null;
-  return rows.filter(row => row.steps > 0 || row.localDate === today || alreadyStored.has(row.localDate) || (firstActive !== null && row.localDate >= firstActive));
+export function classifyDays(rows: readonly { localDate: string; steps: number; hasData: boolean }[], alreadyStored: ReadonlySet<string>) {
+  return {
+    store: rows.filter(row => row.hasData).map(row => ({ localDate: row.localDate, steps: row.steps })),
+    clear: rows.filter(row => !row.hasData && alreadyStored.has(row.localDate)).map(row => row.localDate),
+  };
 }
 
 /** Rough estimates only: 0.75 m per step and about 40 kcal per 1,000 steps. Always show them as estimates. */
