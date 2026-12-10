@@ -1189,3 +1189,38 @@ test('REWARD SPRINT CAP: raise is upward-only, exactly to 2 CKB, sponsor-only an
   assert.ok(database.prepare("SELECT 1 FROM audit_events WHERE action='sponsor.cap_raised_reward_sprint'").get());
   database.close();
 });
+
+test('RACE AUDIT: ties share a rank, same phone cannot double count in a team sprint, late sync still counts before the end, and the end is final', async () => {
+  const { service, sponsor, participants, database, clock } = await demoSetup(3);
+  const [a, b, c] = participants;
+  clock.now = new Date('2026-12-10T10:00:00.000Z');
+  const race = service.createTestRace(sponsor, { kind: 'race', title: 'Tie race', targetSteps: 500, durationMinutes: 120 });
+  for (const [user, device] of [[a, 'tie-phone-a'], [b, 'tie-phone-b'], [c, 'tie-phone-c']]) service.joinTestRace(user, race.id, { deviceId: device });
+  clock.now = new Date('2026-12-10T11:00:00.000Z');
+  // a and b finish at the same instant: they share rank 1; c, delayed, syncs later but before the end and still finishes after them
+  service.reportTestRaceProgress(a, race.id, { steps: 520 }); service.reportTestRaceProgress(b, race.id, { steps: 530 });
+  clock.now = new Date('2026-12-10T11:45:00.000Z');
+  service.reportTestRaceProgress(c, race.id, { steps: 510 });
+  const result = service.testRaceDetail(c, race.id);
+  const ranks = Object.fromEntries(result.participants.map(p => [p.handle, p.rank]));
+  assert.equal(ranks[a.handle], 1); assert.equal(ranks[b.handle], 1, 'simultaneous finish is a shared first place, not an arbitrary winner'); assert.equal(ranks[c.handle], 3, 'a delayed sync finishes after the others');
+  // a sync after the end is refused, so results cannot change
+  clock.now = new Date('2026-12-10T12:30:00.000Z');
+  assert.throws(() => service.reportTestRaceProgress(c, race.id, { steps: 900 }), /ended/);
+
+  // team sprint: one phone cannot be two contributors
+  clock.now = new Date('2026-12-10T13:00:00.000Z');
+  const community = service.createCommunity(sponsor, { name: 'Sprint pair', visibility: 'private' });
+  for (const user of [a, b]) database.prepare("INSERT INTO community_memberships (community_id,user_id,role,joined_at) VALUES (?,?,'member',?)").run(community.id, user.id, '2026-12-10T13:00:00.000Z');
+  const team = service.createTestRace(sponsor, { kind: 'team', title: 'One phone', targetSteps: 1000, durationMinutes: 120, communityId: community.id });
+  service.joinTestRace(a, team.id, { deviceId: 'shared-phone-01' });
+  assert.throws(() => service.joinTestRace(b, team.id, { deviceId: 'shared-phone-01' }), /already takes part/, 'the same install cannot be a second team contributor');
+  service.joinTestRace(b, team.id, { deviceId: 'other-phone-02' });
+  clock.now = new Date('2026-12-10T13:30:00.000Z');
+  service.reportTestRaceProgress(a, team.id, { steps: 600 }); service.reportTestRaceProgress(b, team.id, { steps: 450 });
+  assert.equal(service.testRaceDetail(a, team.id).teamSteps, 1050);
+  // a member removed from the community loses access to the sprint but is not silently deleted from its history
+  service.removeCommunityMember(sponsor, community.id, b.id);
+  assert.throws(() => service.testRaceDetail(b, team.id), /not found/i);
+  database.close();
+});
