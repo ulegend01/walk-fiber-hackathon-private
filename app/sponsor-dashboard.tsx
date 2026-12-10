@@ -25,13 +25,16 @@ const ckb = (shannons: string) => `${(Number(shannons) / 100_000_000).toLocaleSt
 export default function SponsorDashboard() {
   const [data, setData] = useState<Dashboard | null>(null);
   const [error, setError] = useState('');
-  useEffect(() => { let live = true; apiRequest<Dashboard>('/v1/sponsor/dashboard').then(r => { if (live) setData(r); }).catch((caught: unknown) => { if (live) setError((caught as { status?: number }).status === 403 ? 'The sponsor dashboard is only available to authorised sponsor accounts.' : caught instanceof Error ? caught.message : 'Could not load the dashboard. Try again.'); }); return () => { live = false; }; }, []);
+  const [expired, setExpired] = useState(false);
+  useEffect(() => { let live = true; apiRequest<Dashboard>('/v1/sponsor/dashboard').then(r => { if (live) setData(r); }).catch((caught: unknown) => { if (live) setExpired((caught as { status?: number }).status === 401); if (live) setError((caught as { status?: number }).status === 403 ? 'The sponsor dashboard is only available to authorised sponsor accounts.' : caught instanceof Error ? caught.message : 'Could not load the dashboard. Try again.'); }); return () => { live = false; }; }, []);
   return <SafeAreaView style={styles.safe} edges={['top', 'bottom']}>
     <KeyboardAwareScrollView contentContainerStyle={styles.content}>
       <Pressable accessibilityRole="button" accessibilityLabel="Back" onPress={() => router.back()} style={styles.back}><ArrowLeft color={colors.forest} size={22} /></Pressable>
       <Text style={styles.eyebrow}>SPONSOR · TESTNET</Text>
       <Text style={styles.heading}>Campaigns and funds</Text>
-      {error ? <StatePanel title="Not available" body={error} /> : null}
+      {error ? <StatePanel title={expired ? 'Signed out' : 'Not available'} body={error} /> : null}
+      {error && expired ? <ActionButton label="Sign in again" onPress={() => router.replace('/auth')} tone="dark" /> : null}
+      {error && !expired ? <ActionButton label="Try again" onPress={() => router.replace('/sponsor-dashboard')} tone="light" /> : null}
       {!data && !error ? <StatePanel title="Loading" body="Fetching your campaigns…" /> : null}
       {data ? <>
         <View style={styles.hero}>
