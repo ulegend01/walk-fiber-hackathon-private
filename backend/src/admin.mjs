@@ -332,12 +332,15 @@ export class AdminService {
     const uncertainClaims = one("SELECT COUNT(*) c FROM reward_claims WHERE send_attempted=1 AND status NOT IN ('paid','failed')").c;
     const uncertainWithdrawals = one("SELECT COUNT(*) c FROM wallet_withdrawals WHERE send_attempted=1 AND status NOT IN ('paid','failed')").c;
     const faucet = this.faucet ? await this.faucet.snapshot() : null;
+    const channelsOf = async client => { try { const list = await client.listChannels(); return list.map(c => ({ state: c.state?.state_name ?? c.state, localShannons: String(BigInt(c.local_balance)), remoteShannons: String(BigInt(c.remote_balance)) })); } catch { return null; } };
+    const nodes = { walkNode: await channelsOf(this.service.fiber), faucetPayerNode: this.faucet ? await channelsOf(this.faucet.payer) : null };
+    if (nodes.walkNode === null) warnings.push('Walk Fiber node channels could not be read.');
     if (uncertainClaims + uncertainWithdrawals + (faucet?.uncertainRequests ?? 0)) warnings.push('There are payments with an uncertain outcome. They are reconciled by lookup, never resent automatically.');
     return { reconciliation: rec, deposits: { credited: one("SELECT COUNT(*) c FROM wallet_deposits WHERE status='credited'").c, pending: one("SELECT COUNT(*) c FROM wallet_deposits WHERE status='pending' AND expires_at>?", this.iso()).c },
       withdrawals: { paid: one("SELECT COUNT(*) c FROM wallet_withdrawals WHERE status='paid'").c, inProgress: one("SELECT COUNT(*) c FROM wallet_withdrawals WHERE status NOT IN ('paid','failed')").c },
       uncertain: { claims: uncertainClaims, withdrawals: uncertainWithdrawals, faucet: faucet?.uncertainRequests ?? 0 },
       sponsorGrants: sponsorGrants.map(g => ({ handle: g.handle, capMode: g.cap_mode, capShannons: g.cap_mode === 'none' ? null : g.budget_cap_shannons, allocatedShannons: g.allocated_shannons, revoked: Boolean(g.revoked_at) })),
-      faucet, warnings, recentFinancialAudit: this.db.prepare("SELECT action,created_at FROM audit_events WHERE action LIKE 'wallet.%' OR action LIKE 'faucet.%' ORDER BY created_at DESC LIMIT 10").all() };
+      faucet, nodes, warnings, recentFinancialAudit: this.db.prepare("SELECT action,created_at FROM audit_events WHERE action LIKE 'wallet.%' OR action LIKE 'faucet.%' ORDER BY created_at DESC LIMIT 10").all() };
   }
 }
 

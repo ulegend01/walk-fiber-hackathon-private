@@ -24,7 +24,7 @@ class WalkNode {            // Walk's backing node: creates invoices, reports th
   async parseInvoice(address) {
     const i = this.inv.get(address);
     if (!i) throw new Error('unknown invoice');
-    return { invoice: { currency: 'Fibt', amount: hex(i.amount), data: { payment_hash: i.hash, timestamp: hex(Date.now()), attrs: [{ expiry_time: hex(86400) }] } } };
+    return { invoice: { currency: 'Fibt', amount: hex(i.amount), data: { payment_hash: i.hash, timestamp: hex(i.ts ?? Date.now()), attrs: [{ expiry_time: hex(86400) }] } } };
   }
   async listChannels() { return [{ state: { state_name: 'ChannelReady' }, local_balance: hex(400n * CKB), remote_balance: hex(3n * CKB) }]; }
   async getPayment() { const e = new Error('nf'); e.rpc = true; throw e; }
@@ -400,4 +400,69 @@ test('http: loopback-only admin hides /admin from forwarded (public) requests an
     const walk = c.service.createSession(c.tester.id).token;
     assert.equal((await fetch(`${base}/admin/api/overview`, { headers: { authorization: `Bearer ${walk}` } })).status, 401);
   } finally { server.close(); }
+});
+
+test('faucet: simultaneous requests for different invoices cannot dig into the protected reserve', async () => {
+  const c = await faucetCtx();
+  c.faucet.setConfig(c.owner.id, { minReserveShannons: String(295n * CKB) });            // payer has 300: room for 5 CKB only
+  c.faucet.setUserAllowance(c.owner.id, c.tester.id, String(100n * CKB), 'test');
+  const a = await c.service.wallet.createDeposit(c.tester, { amountShannons: String(4n * CKB) });
+  const b = await c.service.wallet.createDeposit(c.tester, { amountShannons: String(4n * CKB) });
+  const results = await Promise.allSettled([c.faucet.request(a.invoice, { requesterHash: 'x1' }), c.faucet.request(b.invoice, { requesterHash: 'x2' })]);
+  assert.equal(c.payer.sent.length, 1, 'second request refused because the first is still in flight');
+  assert.equal(results.filter(r => r.status === 'rejected').length, 1);
+});
+
+test('faucet: pending and uncertain payments count against the global budget', async () => {
+  const c = await faucetCtx(); c.payer.mode = 'timeout';
+  await c.faucet.request(c.dep.invoice);                                                  // 10 CKB uncertain
+  assert.equal(c.faucet.spentShannons(), 10n * CKB);
+  c.faucet.setConfig(c.owner.id, { globalBudgetShannons: String(12n * CKB), perUserTotalMaxShannons: String(50n * CKB), perUserDailyMaxShannons: String(50n * CKB) });
+  const next = await c.service.wallet.createDeposit(c.tester, { amountShannons: String(5n * CKB) });
+  assert.match((await c.faucet.decode(next.invoice)).problems.join(' '), /budget is used up/);
+});
+
+test('uncapped sponsor still needs genuine funding; revoked sponsor cannot create but funded campaigns stay intact', async () => {
+  const ctx = setup(); const owner = ctx.reg('owner'); const sp = ctx.reg('spons'); makeSuper(ctx, owner);
+  ctx.admin.grantRole(owner, sp.id, 'wallet_user', { reason: 'tester access' });
+  ctx.admin.grantRole(owner, sp.id, 'sponsor', { reason: 'small sponsor', capShannons: String(CKB) });
+  const fresh = () => ctx.service.authenticate(ctx.service.createSession(sp.id).token);
+  const input = title => ({ title, description: 'd', targetSteps: 1000, startsOn: '2026-12-12', endsOn: '2026-12-20', rewardPerUser: String(CKB), budgetShannons: String(CKB) });
+  const first = await ctx.service.createSponsoredChallenge(fresh(), input('First'));
+  assert.equal(first.funding_status, 'pending');
+  await assert.rejects(ctx.service.createSponsoredChallenge(fresh(), input('Second')), /budget cap/);
+  ctx.admin.setAllowance(owner, sp.id, { reason: 'trusted sponsor', capMode: 'none', confirmPassword: 'a-secure-password' });
+  const second = await ctx.service.createSponsoredChallenge(fresh(), input('Second'));
+  assert.equal(second.funding_status, 'pending', 'no cap does not mean free money: it still has to be paid for');
+  assert.equal(ctx.database.prepare('SELECT COUNT(*) n FROM wallet_ledger').get().n, 0, 'nothing credited without payment');
+  assert.notEqual((await ctx.service.verifyChallengeFunding(fresh(), second.id)).funding_status, 'confirmed', 'unpaid invoice does not confirm');
+  ctx.node.byHash(second.funding_payment_hash).status = 'Paid';
+  assert.equal((await ctx.service.verifyChallengeFunding(fresh(), second.id)).funding_status, 'confirmed');
+  ctx.admin.revokeRole(owner, sp.id, 'sponsor', { reason: 'pause sponsor access' });
+  await assert.rejects(ctx.service.createSponsoredChallenge(fresh(), input('Third')), /revoked|Sponsor access/);
+  const kept = ctx.database.prepare('SELECT funding_status,status,budget_shannons FROM sponsored_challenges WHERE id=?').get(second.id);
+  assert.equal(kept.funding_status, 'confirmed'); assert.equal(kept.status, 'active');
+  assert.equal(ctx.admin.allowanceOf(sp.id).allocatedShannons, String(2n * CKB), 'history preserved after revoke');
+});
+
+test('faucet refuses expired invoices and mainnet invoices before anything else', async () => {
+  const c = await faucetCtx();
+  c.node.inv.get(c.dep.invoice).ts = Date.now() - 2 * 86_400_000;
+  const d = await c.faucet.decode(c.dep.invoice);
+  assert.equal(d.canRequest, false); assert.match(d.problems.join(' '), /expired/);
+  await assert.rejects(c.faucet.request(c.dep.invoice), /expired/);
+  await assert.rejects(c.faucet.decode('fibb1000000001' + 'q'.repeat(60)), /mainnet/);
+  assert.equal(c.payer.sent.length, 0);
+});
+
+test('super administrator cannot be removed, and removing an admin revokes their sessions immediately', () => {
+  const ctx = setup(); const owner = ctx.reg('owner'); const helper = ctx.reg('helper'); const { boot } = makeSuper(ctx, owner);
+  assert.throws(() => ctx.admin.revokeRole(owner, owner.id, 'super_admin', { ...confirm }), /host only/);
+  assert.equal(ctx.admin.has(owner.id, 'super_admin'), true);
+  const grant = ctx.admin.grantRole(owner, helper.id, 'admin', { ...confirm });
+  const login = ctx.admin.login({ email: 'helper@walk.test', password: 'a-secure-password', code: code(grant.authenticator.secret) }, 'h');
+  assert.ok(ctx.admin.authenticate(login.token));
+  ctx.admin.revokeRole(owner, helper.id, 'admin', { ...confirm });
+  assert.throws(() => ctx.admin.authenticate(login.token), /expired|required|no longer/);
+  void boot;
 });
