@@ -45,10 +45,11 @@ export default function SponsorDashboard() {
           <Text style={styles.title}>{c.title}</Text>
           <Text style={styles.body}>{c.targetSteps.toLocaleString()} steps{c.windowMinutes ? ` within ${c.windowMinutes} minutes of joining` : ''} · {c.startsOn} to {c.endsOn}</Text>
           <View style={styles.money}>
-            <Text style={styles.moneyLine}>Required funding <Text style={styles.moneyValue}>{ckb(c.requiredFundingShannons)}</Text></Text>
-            <Text style={styles.moneyLine}>Reserved for claims <Text style={styles.moneyValue}>{ckb(c.reservedShannons)}</Text></Text>
-            <Text style={styles.moneyLine}>Paid out <Text style={styles.moneyValue}>{ckb(c.paidShannons)}</Text></Text>
-            <Text style={styles.moneyLine}>Remaining <Text style={styles.moneyValue}>{ckb(c.remainingShannons)}</Text></Text>
+            <Text style={styles.moneyLine}>Funded budget <Text style={styles.moneyValue}>{ckb(c.requiredFundingShannons)}</Text></Text>
+            {c.allocation?.policy === 'reserved-at-join' && c.allocation.maxPerParticipantShannons ? <Text style={styles.moneyLine}>Reserved when places were taken <Text style={styles.moneyValue}>{ckb((BigInt(c.allocation.maxPerParticipantShannons) * BigInt(c.allocation.placesReserved)).toString())}</Text> <Text style={styles.small}>({c.allocation.placesReserved} × {ckb(c.allocation.maxPerParticipantShannons)})</Text></Text> : null}
+            <Text style={styles.moneyLine}>{c.allocation?.policy === 'reserved-at-join' ? 'Claimed so far' : 'Paid out'} <Text style={styles.moneyValue}>{ckb(c.paidShannons)}</Text></Text>
+            <Text style={styles.moneyLine}>{c.allocation?.policy === 'reserved-at-join' ? 'Still reserved (not yet claimed)' : 'Reserved for claims'} <Text style={styles.moneyValue}>{ckb(c.reservedShannons)}</Text></Text>
+            <Text style={styles.moneyLine}>{c.allocation?.policy === 'reserved-at-join' ? 'Unreserved, reclaimable after the end' : 'Remaining'} <Text style={styles.moneyValue}>{ckb(c.remainingShannons)}</Text></Text>
             <Text style={styles.small}>{c.allocation?.modelMilestones ? `Up to ${ckb(c.allocation.maxPerParticipantShannons ?? c.rewardPerUser)} per person (${c.allocation.modelMilestones === 'cumulative' ? 'every milestone reached pays' : 'only the highest milestone reached pays'})` : `${ckb(c.rewardPerUser)} per finisher`}{c.allocation?.policy === 'reserved-at-join' ? '' : ` · ${c.rewardsLeft} of ${c.rewardSlots} rewards unpaid (older first-valid-claim campaign)`}</Text>
           </View>
           {c.allocation?.policy === 'reserved-at-join' ? <View style={styles.money}>

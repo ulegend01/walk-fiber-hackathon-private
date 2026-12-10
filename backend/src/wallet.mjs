@@ -301,14 +301,11 @@ export class WalkWallet {
     if (this.db.prepare("SELECT 1 FROM testnet_demo_activity_evidence WHERE challenge_id=? AND status='pending'").get(challengeId)) throw conflict('Some activity evidence is still waiting for your review. Approve or reject it first; until then those rewards stay reserved.');
     // Effective claim deadline per approved participant = the later of the campaign's claim deadline (end of that UTC day) and 72 hours after their latest approval.
     // Nobody's entitlement is released before then, whether the approval came late or just before the deadline.
-    const deadlineEnd = Date.parse(`${lastDay}T23:59:59.999Z`);
     let holdUntil = 0;
     for (const place of this.db.prepare('SELECT user_id,reserved_shannons,claimed_shannons,released_shannons FROM reward_places WHERE challenge_id=?').all(challengeId)) {
       if (BigInt(place.reserved_shannons) - BigInt(place.claimed_shannons) - BigInt(place.released_shannons) <= 0n) continue;
-      const approvedAt = this.db.prepare("SELECT MAX(reviewed_at) at FROM testnet_demo_activity_evidence WHERE challenge_id=? AND user_id=? AND status='approved'").get(challengeId, place.user_id)?.at;
-      if (!approvedAt) continue;
-      const effective = Math.max(deadlineEnd, Date.parse(approvedAt) + CLAIM_GRACE_DAYS * 86400000);
-      if (this.service.now().getTime() <= effective) holdUntil = Math.max(holdUntil, effective);
+      const effective = this.service.claimUntilMs(challenge, place.user_id);
+      if (effective && this.service.now().getTime() <= effective) holdUntil = Math.max(holdUntil, effective);
     }
     if (holdUntil) throw conflict(`Approved participants can claim until ${new Date(holdUntil).toISOString().slice(0, 16).replace('T', ' ')} UTC (the later of the claim deadline and 72 hours after approval). Participants can claim until then; close the campaign after that.`);
     let released = 0n;

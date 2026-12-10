@@ -15,7 +15,7 @@ import { colors } from '../../src/theme';
 
 type Phase = 'active' | 'upcoming' | 'completed' | 'funding' | 'cancelled';
 type SponsoredChallenge = {
-  id: string; title: string; description: string; target_steps: number; reward_per_user: string;
+  id: string; title: string; description: string; target_steps: number; reward_per_user: string; max_reward_per_person?: string; reward_model?: string;
   budget_shannons: string; paid_shannons: string; funding_status: 'pending' | 'confirmed' | 'failed';
   status: 'draft' | 'active' | 'completed' | 'cancelled'; phase: Phase; sponsor_name: string;
   participant_count: number; joined: number; claimed: number; can_manage_funding?: boolean;
@@ -94,7 +94,7 @@ export default function ChallengesRoute() {
       meta: `${Number(c.target_steps).toLocaleString()} steps · ${shortDate(c.starts_on)} to ${shortDate(c.ends_on)} · by ${c.sponsor_name}`,
       pill, tone: Number(c.claimed) > 0 || reached ? 'success' : joined ? 'success' : 'neutral',
       progress: joined ? Math.min(1, c.verified_steps / Math.max(1, c.target_steps)) : undefined, progressText: joined ? `${Number(c.verified_steps).toLocaleString()} of ${Number(c.target_steps).toLocaleString()} verified steps` : undefined,
-      reward: `Up to ${formatCkb(c.reward_per_user)} CKB testnet`, people: c.participant_count, onPress: () => router.push({ pathname: '/challenges/[id]', params: { id: c.id } }) });
+      reward: c.reward_model === 'milestones-cumulative' ? `Earn up to ${formatCkb(c.max_reward_per_person ?? c.reward_per_user)} CKB testnet in total` : c.reward_model === 'milestones-highest' ? `Highest milestone pays, up to ${formatCkb(c.max_reward_per_person ?? c.reward_per_user)} CKB testnet` : `Up to ${formatCkb(c.max_reward_per_person ?? c.reward_per_user)} CKB testnet`, people: c.participant_count, onPress: () => router.push({ pathname: '/challenges/[id]', params: { id: c.id } }) });
   }
   const pendingFunding = isSponsor ? sponsored.filter(challenge => challenge.phase === 'funding' && challenge.can_manage_funding) : [];
   const shown = items.filter(item => (tab === 'mine' ? item.joined : !item.joined) && item.state === filter);

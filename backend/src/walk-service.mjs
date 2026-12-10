@@ -12,6 +12,7 @@ const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 export const FREE_CHALLENGE_TEMPLATES = ['sunrise', 'forest', 'city', 'summit', 'ocean', 'night'];
 
 export const REVIEW_DEADLINE_HOURS = 72;
+export const CLAIM_GRACE_HOURS = 72;
 export class WalkService {
   constructor({ walletEnabled = false, database, fiber, attestation, rewardNetwork = 'disabled', demoPolicy = null, networkVerifier = async () => { throw new Error('Testnet network verification is not configured.'); }, now = () => new Date() }) {
     this.db = database;
@@ -167,6 +168,35 @@ export class WalkService {
       VALUES (?,?,'member',?)`).run(communityId, user.id, this.iso());
     this.audit(user.id, 'community.public_joined', 'community', communityId, {});
     return this.communityDetail(user, communityId);
+  }
+
+  /** A member leaves. The owner cannot leave while others remain (there is no ownership transfer yet), so a community is never left without an owner. */
+  leaveCommunity(user, communityId) {
+    this.getCommunity(communityId);
+    const membership = this.membership(communityId, user.id);
+    if (!membership) throw notFound('You are not a member of this community.');
+    if (membership.role === 'owner') {
+      const others = this.db.prepare('SELECT COUNT(*) c FROM community_memberships WHERE community_id=? AND user_id<>?').get(communityId, user.id).c;
+      if (others > 0) throw conflict('You created this community, so you cannot leave while other people are in it. Ownership transfer is not available yet.');
+    }
+    this.db.prepare('DELETE FROM community_memberships WHERE community_id=? AND user_id=?').run(communityId, user.id);
+    this.audit(user.id, 'community.left', 'community', communityId, {});
+    return { left: true };
+  }
+
+  /** An owner can remove any other member; a moderator can remove ordinary members only. Nobody can remove the owner. */
+  removeCommunityMember(user, communityId, memberId) {
+    this.getCommunity(communityId);
+    const actor = this.membership(communityId, user.id);
+    if (!actor || !['owner', 'moderator'].includes(actor.role)) throw forbidden('Community moderator access is required.');
+    const target = this.membership(communityId, memberId);
+    if (!target) throw notFound('That person is not in this community.');
+    if (memberId === user.id) throw bad('Use Leave community to remove yourself.');
+    if (target.role === 'owner') throw forbidden('The owner cannot be removed.');
+    if (actor.role === 'moderator' && target.role !== 'member') throw forbidden('Moderators can only remove ordinary members.');
+    this.db.prepare('DELETE FROM community_memberships WHERE community_id=? AND user_id=?').run(communityId, memberId);
+    this.audit(user.id, 'community.member_removed', 'community', communityId, { memberId });
+    return { removed: true };
   }
 
   createInvitation(user, communityId, input = {}) {
@@ -567,6 +597,24 @@ export class WalkService {
       && this.demoPolicy.reviewerIds.has(user.id)
       && user.role === 'sponsor'
       && challenge.sponsor_id === user.id);
+  }
+
+  /** Effective personal claim deadline (ms): the later of the campaign claim deadline (end of that UTC day) and 72 hours after the participant's latest approval; null when nothing is approved. */
+  claimUntilMs(challenge, userId) {
+    const lastDay = challenge.claim_deadline && challenge.claim_deadline > challenge.ends_on ? challenge.claim_deadline : challenge.ends_on;
+    const approvedAt = this.db.prepare("SELECT MAX(reviewed_at) at FROM testnet_demo_activity_evidence WHERE challenge_id=? AND user_id=? AND status='approved'").get(challenge.id, userId)?.at;
+    if (!approvedAt) return null;
+    return Math.max(Date.parse(`${lastDay}T23:59:59.999Z`), Date.parse(approvedAt) + CLAIM_GRACE_HOURS * 3600000);
+  }
+
+  /** What a participant needs to see about their evidence: when it was submitted, when the review is due, its state, and their personal claim deadline. */
+  reviewTimeline(user, challenge) {
+    const row = this.db.prepare('SELECT * FROM testnet_demo_activity_evidence WHERE challenge_id=? AND user_id=? ORDER BY created_at DESC, rowid DESC LIMIT 1').get(challenge.id, user.id);
+    if (!row) return null;
+    const until = this.claimUntilMs(challenge, user.id);
+    const lastNote = this.db.prepare("SELECT action,note FROM testnet_demo_review_events WHERE evidence_id=? AND action IN ('request_evidence','hold','note') ORDER BY created_at DESC, rowid DESC LIMIT 1").get(row.id) ?? null;
+    return { state: this.reviewState(row), submittedAt: row.created_at, dueAt: this.reviewDueAt(row).toISOString(), decidedAt: row.reviewed_at ?? null,
+      resolvedByEscalation: row.resolved_via === 'escalation', claimUntil: until ? new Date(until).toISOString() : null, reviewerRequest: lastNote?.action === 'request_evidence' ? lastNote.note : null };
   }
 
   reviewDueAt(row) { return new Date(Date.parse(row.created_at) + REVIEW_DEADLINE_HOURS * 3600000); }
@@ -1497,6 +1545,9 @@ export class WalkService {
       id: challenge.id, title: challenge.title, description: challenge.description,
       target_steps: challenge.target_steps, starts_on: challenge.starts_on, ends_on: challenge.ends_on,
       reward_per_user: challenge.reward_per_user,
+      // The most one person can earn: the sum of every milestone (cumulative), the top tier (highest-only), or the fixed reward. Never the campaign budget.
+      max_reward_per_person: challenge.allocation_mode === 'reserved-at-join' && challenge.max_per_participant ? challenge.max_per_participant : challenge.reward_per_user,
+      my_review: joined ? this.reviewTimeline(user, challenge) : null,
       allocation: this.allocationView(challenge, joined ? user.id : null),
       claim_deadline: challenge.claim_deadline ?? null,
       reward_model: challenge.milestone_mode ? `milestones-${challenge.milestone_mode}` : 'fixed-first-come',
@@ -1642,7 +1693,21 @@ export class WalkService {
     const rows = this.db.prepare('SELECT idx,title,target_steps,reward_shannons FROM campaign_milestones WHERE challenge_id=? ORDER BY idx').all(challenge.id);
     const claimed = userId ? new Set(this.db.prepare('SELECT idx FROM milestone_claims WHERE challenge_id=? AND user_id=?').all(challenge.id, userId).map(r => r.idx)) : new Set();
     return { mode: challenge.milestone_mode, maxRewarded: challenge.max_rewarded, rewardedSoFar: this.db.prepare('SELECT COUNT(DISTINCT user_id) c FROM milestone_claims WHERE challenge_id=?').get(challenge.id).c,
-      items: rows.map(r => ({ index: r.idx, title: r.title, targetSteps: r.target_steps, rewardShannons: r.reward_shannons, reached: userId ? Number(steps) >= r.target_steps : null, claimed: claimed.has(r.idx) })) };
+      items: rows.map(r => ({ index: r.idx, title: r.title, targetSteps: r.target_steps, rewardShannons: r.reward_shannons, reached: userId ? Number(steps) >= r.target_steps : null, claimed: claimed.has(r.idx) })),
+      totals: (() => {
+        const reward = r => BigInt(r.reward_shannons); const cumulative = challenge.milestone_mode === 'cumulative';
+        const maxPerPerson = cumulative ? rows.reduce((a, r) => a + reward(r), 0n) : rows.reduce((a, r) => (reward(r) > a ? reward(r) : a), 0n);
+        if (!userId) return { maxPerPersonShannons: maxPerPerson.toString() };
+        const reachedRows = rows.filter(r => Number(steps) >= r.target_steps);
+        const earned = cumulative ? reachedRows.reduce((a, r) => a + reward(r), 0n) : reachedRows.reduce((a, r) => (reward(r) > a ? reward(r) : a), 0n);
+        const claimedAmount = rows.filter(r => claimed.has(r.idx)).reduce((a, r) => a + reward(r), 0n);
+        const ended = challenge.ends_on < this.iso().slice(0, 10); const topReached = reachedRows.length === rows.length;
+        const approved = Boolean(this.db.prepare("SELECT 1 FROM testnet_demo_activity_evidence WHERE challenge_id=? AND user_id=? AND status='approved'").get(challenge.id, userId));
+        const claimable = !approved ? 0n : cumulative ? earned - claimedAmount : (ended || topReached) && earned > claimedAmount ? earned - claimedAmount : 0n;
+        const next = rows.find(r => Number(steps) < r.target_steps) ?? null;
+        return { maxPerPersonShannons: maxPerPerson.toString(), earnedShannons: earned.toString(), claimedShannons: claimedAmount.toString(), claimableShannons: (claimable > 0n ? claimable : 0n).toString(),
+          stillPossibleShannons: (maxPerPerson - claimedAmount > 0n ? maxPerPerson - claimedAmount : 0n).toString(), next: next ? { title: next.title, targetSteps: next.target_steps, remainingSteps: next.target_steps - Number(steps) } : null };
+      })() };
   }
 
   async createRewardClaim(user, challengeId, input) {

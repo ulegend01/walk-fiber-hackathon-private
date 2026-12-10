@@ -1,8 +1,8 @@
 import { router, useLocalSearchParams } from 'expo-router';
-import { useRefreshOn } from '../../src/data/refresh';
+import { emitDataChanged, useRefreshOn } from '../../src/data/refresh';
 import { ArrowLeft, Share2, UsersRound } from 'lucide-react-native';
 import { useCallback, useState } from 'react';
-import { Pressable, Share, StyleSheet, Text, View } from 'react-native';
+import { Alert, Pressable, Share, StyleSheet, Text, View } from 'react-native';
 import { KeyboardAwareScrollView as ScrollView } from '../../src/components/keyboard';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
@@ -52,6 +52,14 @@ export default function CommunityDetailRoute() {
     catch (caught) { setError(caught instanceof Error ? caught.message : 'Could not join this group.'); }
     finally { setBusy(false); }
   }
+  function leave() {
+    if (!community) return;
+    Alert.alert('Leave this community?', 'You will stop appearing in its totals and rankings. You can rejoin if it is public or if someone invites you again.', [{ text: 'Stay', style: 'cancel' }, { text: 'Leave', style: 'destructive', onPress: async () => {
+      try { setBusy(true); setError(''); await apiRequest(`/v1/communities/${community.id}/membership`, { method: 'DELETE' }); emitDataChanged('community'); router.back(); }
+      catch (caught) { setError(caught instanceof Error ? caught.message : 'Could not leave this community.'); }
+      finally { setBusy(false); }
+    } }]);
+  }
   async function invitePeople() {
     if (!community) return;
     try {
@@ -77,6 +85,7 @@ export default function CommunityDetailRoute() {
       {error ? <Text accessibilityRole="alert" style={styles.error}>{error}</Text> : null}
       {members.length ? members.map(member => <View key={member.user_id} style={styles.memberRow}><Avatar name={member.display_name} size={38}/><View style={styles.memberCopy}><Text style={styles.memberName}>{member.display_name}</Text><Text style={styles.memberHandle}>@{member.handle} · {member.role}</Text></View></View>) : <StatePanel title={loading ? 'Loading members' : 'No members to show'} body="Membership information will appear here." />}
       {account && community.role ? <><SectionTitle>Movement</SectionTitle><CommunityMovement communityId={community.id} today={dateKey(new Date())} canSetGoal={community.role === 'owner' || community.role === 'moderator'} /></> : null}
+      {account && community.role ? <Pressable accessibilityRole="button" disabled={busy} onPress={leave} style={{ alignSelf: 'center', padding: 14, minHeight: 48, justifyContent: 'center' }}><Text style={{ color: colors.danger, fontWeight: '800', textDecorationLine: 'underline' }}>Leave community</Text></Pressable> : null}
     </> : null}
   </ScrollView></SafeAreaView>;
 }

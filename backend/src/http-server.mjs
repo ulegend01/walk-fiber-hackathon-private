@@ -77,6 +77,10 @@ export function createHttpServer({ service, allowedOrigins = [], publicHtml = ''
       if (request.method === 'GET' && match) return send(response, 200, service.communityDetail(user, match[1]));
       match = url.pathname.match(/^\/v1\/communities\/([^/]+)\/members$/);
       if (request.method === 'GET' && match) return send(response, 200, { members: service.communityMembers(user, match[1]) });
+      match = url.pathname.match(/^\/v1\/communities\/([^/]+)\/membership$/);
+      if (request.method === 'DELETE' && match) return send(response, 200, service.leaveCommunity(user, match[1]));
+      match = url.pathname.match(/^\/v1\/communities\/([^/]+)\/members\/([^/]+)$/);
+      if (request.method === 'DELETE' && match) return send(response, 200, service.removeCommunityMember(user, match[1], match[2]));
       match = url.pathname.match(/^\/v1\/communities\/([^/]+)\/join$/);
       if (request.method === 'POST' && match) return send(response, 200, service.joinPublicCommunity(user, match[1]));
       if (request.method === 'GET' && url.pathname === '/v1/social/sharing') return send(response, 200, service.socialSharing(user, url.searchParams.get('deviceId')));

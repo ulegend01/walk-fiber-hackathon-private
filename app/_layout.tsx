@@ -1,14 +1,24 @@
-import { Stack } from 'expo-router';
+import { Stack, router } from 'expo-router';
+import { useEffect, useRef } from 'react';
 import { StatusBar } from 'expo-status-bar';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
 import { Text, View } from 'react-native';
+import { useAccountGeneration } from '../src/data/refresh';
 import { colors } from '../src/theme';
 
 // A build pointed at a loopback server is the isolated FIXTURE environment: say so on every screen, so it can never be mistaken for the live service.
 const FIXTURE_BUILD = /^http:\/\/(127\.0\.0\.1|localhost)/.test(process.env.EXPO_PUBLIC_WALK_API_URL ?? '');
 
 export default function RootLayout() {
+  // Whenever the signed-in account changes (sign-out, sign-in, expired session) every screen opened above the tabs - wallet, campaign, review, sponsor builder, friend or community pages - is closed, so nothing the previous account loaded can stay on screen. The tabs themselves are rebuilt empty.
+  const generation = useAccountGeneration();
+  const seen = useRef(generation);
+  useEffect(() => {
+    if (generation === seen.current) return;
+    seen.current = generation;
+    try { if (router.canDismiss()) router.dismissAll(); } catch { /* navigator not ready: nothing is open above the tabs */ }
+  }, [generation]);
   return (
     <SafeAreaProvider>
       <StatusBar style="dark" />

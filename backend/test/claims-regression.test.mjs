@@ -678,3 +678,28 @@ test('OVERDUE REVIEWS: 72h deadline, overdue state, no automatic decision, funds
   await assert.rejects(() => rig.service.wallet.closeCampaign(rig.sponsor, rig.sprint.id), /can claim until 2027-01-02 00:00 UTC/);
   assert.ok(await rig.service.wallet.claimMilestones(rig.walkers[0], rig.sprint.id), 'escalated approval is claimable');
 });
+
+test('TERMINOLOGY: maximum per person, earned, claimable, claimed and next milestone are separate, correct figures; personal claim deadline and review timeline are exposed', async () => {
+  const mk = cumulative => poolRig({ steps: [120, 5], milestones: [{ targetSteps: 100, rewardShannons: '10000000' }, { targetSteps: 200, rewardShannons: '20000000' }, { targetSteps: 300, rewardShannons: '30000000' }], maxPeople: cumulative ? 1 : 2, cumulative, windowMinutes: null, budget: '100000000' });
+  for (const cumulative of [true, false]) {
+    const rig = await mk(cumulative); rig.service.wallet.grantAccess(rig.sponsor.id, 'test');
+    const w = rig.walkers[0]; const d0 = rig.service.challengeDetail(w, rig.sprint.id);
+    assert.equal(d0.max_reward_per_person, cumulative ? '60000000' : '30000000', 'maximum is the sum (cumulative) or the top tier (highest-only), never the budget');
+    assert.equal(d0.milestones.totals.maxPerPersonShannons, d0.max_reward_per_person);
+    const ev = submitFor(rig, 0); const pending = rig.service.challengeDetail(w, rig.sprint.id);
+    assert.equal(pending.my_review.state, 'pending'); assert.equal(pending.my_review.claimUntil, null); assert.ok(pending.my_review.dueAt > pending.my_review.submittedAt);
+    assert.equal(pending.milestones.totals.claimableShannons, '0', 'nothing is claimable before approval');
+    at(rig, '2026-12-08T22:00:00.000Z');
+    rig.service.reviewTestnetDemoActivity(rig.sponsor, ev.id, { decision: 'approve', reviewedOnDevice: true, acknowledgedFlags: true });
+    const ok = rig.service.challengeDetail(w, rig.sprint.id); const t = ok.milestones.totals;
+    assert.equal(ok.my_review.claimUntil, '2026-12-11T22:00:00.000Z', 'approval at 22:00 on the deadline day gives 72 hours');
+    assert.equal(t.earnedShannons, cumulative ? '10000000' : '10000000'); assert.equal(t.next.remainingSteps, 80); assert.equal(t.stillPossibleShannons, cumulative ? '60000000' : '30000000');
+    assert.equal(t.claimableShannons, cumulative ? '10000000' : '0', 'highest-only pays at the end or at the top tier');
+    if (cumulative) {
+      await rig.service.wallet.claimMilestones(w, rig.sprint.id);
+      const after = rig.service.challengeDetail(w, rig.sprint.id).milestones.totals;
+      assert.equal(after.claimedShannons, '10000000'); assert.equal(after.claimableShannons, '0'); assert.equal(after.stillPossibleShannons, '50000000', 'claiming milestone 1 leaves the later ones available');
+      assert.equal(rig.service.challengeDetail(w, rig.sprint.id).milestones.items[1].claimed, false);
+    }
+  }
+});
