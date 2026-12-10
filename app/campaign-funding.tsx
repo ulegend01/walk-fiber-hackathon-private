@@ -1,10 +1,10 @@
 import { router, useLocalSearchParams } from 'expo-router';
 import { ArrowLeft, CheckCircle2, QrCode, Wallet as WalletIcon } from 'lucide-react-native';
 import { useCallback, useState } from 'react';
-import { Alert, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Alert, Linking, Pressable, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
-import { apiRequest } from '../src/api/client';
+import { API_URL, apiRequest } from '../src/api/client';
 import { InvoiceReceive, ckb } from '../src/components/invoice';
 import { KeyboardAwareScrollView } from '../src/components/keyboard';
 import { ActionButton } from '../src/components/ui';
@@ -58,6 +58,8 @@ export default function CampaignFunding() {
           <View style={styles.card}><View style={styles.row}><View style={styles.icon}><QrCode color={colors.forest} size={18} /></View><View style={{ flex: 1 }}><Text style={styles.label}>Pay from an external wallet</Text><Text style={styles.body}>A genuine Fiber payment to a unique invoice for this campaign. Scan the QR code or copy the invoice.</Text></View></View><ActionButton label="Show invoice" tone="light" onPress={() => setMode('external')} /></View>
         </> : <>
           <InvoiceReceive invoice={funding.invoice ?? ''} amountShannons={funding.amountShannons} expiresAt={funding.expiresAt} status={funding.status} network={funding.network} />
+          {funding.invoice ? <ActionButton label="Get testnet CKB (Walk faucet)" tone="light" onPress={() => void Linking.openURL(`${API_URL}/faucet#invoice=${encodeURIComponent(funding.invoice ?? '')}`)} /> : null}
+          <Text style={styles.summaryNote}>This is the original invoice for this campaign; reopening never creates a new one. The faucet opens in your browser and you still press its Request button. Testnet CKB has no real-world value.</Text>
           <Text style={styles.note}>Receiving liquidity on Walk’s node: {funding.receivingLiquidity}. {funding.note}</Text>
           <Pressable accessibilityRole="button" onPress={() => setMode('choose')}><Text style={styles.link}>Back to funding options</Text></Pressable>
         </>}
