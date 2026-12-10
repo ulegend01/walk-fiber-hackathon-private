@@ -302,3 +302,15 @@ console.log('Walk domain tests: 25 assertions passed');
   assert.equal(epoch.isStale(epoch.current()), false, 'a request started after the last switch is valid');
   console.log('Account epoch assertions passed');
 }
+
+{ // 'theme text colours keep WCAG AA contrast (4.5:1) on the light surfaces they are used on'
+  const lum = hex => { const c = [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16) / 255).map(v => (v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4)); return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]; };
+  const ratio = (a, b) => { const x = lum(a), y = lum(b); return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05); };
+  const src = require('fs').readFileSync(require('path').join(__dirname, '..', 'src', 'theme.ts'), 'utf8');
+  const token = name => src.match(new RegExp(`${name}: '(#[0-9A-Fa-f]{6})'`))[1];
+  for (const text of ['muted', 'moss', 'danger', 'warning', 'ink', 'forest']) for (const surface of ['background', 'card', 'sand']) {
+    assert.ok(ratio(token(text), token(surface)) >= 4.5, `${text} on ${surface} is ${ratio(token(text), token(surface)).toFixed(2)}`);
+  }
+  assert.ok(ratio('#FFFFFF', token('forest')) >= 7 && ratio(token('lime'), token('forest')) >= 7, 'light text on forest cards');
+  console.log("Contrast assertions passed");
+}

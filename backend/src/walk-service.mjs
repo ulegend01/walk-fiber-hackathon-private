@@ -1247,6 +1247,7 @@ export class WalkService {
     if (this.rewardNetwork !== 'testnet') throw forbidden('Sponsored rewards are disabled outside the configured CKB testnet.');
     await this.assertTestnetNetwork();
     if (user.role !== 'sponsor') throw forbidden('Sponsor access is required.');
+    await this.expireStaleUnfunded(user);
     const grant = this.db.prepare('SELECT network,budget_cap_shannons,allocated_shannons FROM sponsor_grants WHERE user_id=?').get(user.id);
     if (!grant || grant.network !== 'testnet') throw forbidden('A host-authorized testnet sponsor grant is required.');
     let milestonePlan = null;
@@ -1390,6 +1391,25 @@ export class WalkService {
     return { ...base, status, invoice: status === 'awaiting-payment' ? challenge.funding_invoice : undefined, expiresAt,
       receivingLiquidity: inbound === null ? 'unknown' : inbound >= BigInt(challenge.budget_shannons) ? 'sufficient' : 'insufficient',
       note: 'A valid invoice does not guarantee the payment can arrive: your wallet needs outbound liquidity and Walk needs inbound capacity. The campaign activates only after Fiber confirms payment.' };
+  }
+
+  /** Cancels a campaign that was never funded and returns its allowance. Refused if Fiber shows the invoice paid: that campaign must be verified instead. */
+  async cancelUnfundedCampaign(user, challengeId) {
+    const challenge = this.getChallenge(challengeId);
+    if (challenge.sponsor_id !== user.id) throw forbidden('Challenge sponsor access is required.');
+    if (challenge.funding_status !== 'pending' || challenge.status !== 'draft') throw conflict('Only a campaign that has not been funded can be cancelled this way.');
+    const invoice = await this.fiber.getInvoice(challenge.funding_payment_hash);
+    if (invoice.status === 'Paid') throw conflict('This campaign’s invoice has been paid. Verify the funding instead of cancelling.');
+    const changed = this.db.prepare("UPDATE sponsored_challenges SET status='cancelled',funding_status='failed' WHERE id=? AND funding_status='pending' AND status='draft'").run(challengeId).changes;
+    if (changed) { this.releaseSponsorBudget(user.id, BigInt(challenge.budget_shannons)); this.audit(user.id, 'challenge.unfunded_cancelled', 'challenge', challengeId, { released: challenge.budget_shannons }); }
+    return this.getChallenge(challengeId);
+  }
+
+  /** Unfunded campaigns older than a day stop holding allowance. Paid or unverifiable invoices are left alone. */
+  async expireStaleUnfunded(user) {
+    const cutoff = new Date(this.now().getTime() - 24 * 3600 * 1000).toISOString();
+    const stale = this.db.prepare("SELECT id FROM sponsored_challenges WHERE sponsor_id=? AND funding_status='pending' AND status='draft' AND created_at<?").all(user.id, cutoff);
+    for (const row of stale) { try { await this.cancelUnfundedCampaign(user, row.id); } catch { /* paid or unreachable: keep holding until it can be verified */ } }
   }
 
   async verifyChallengeFunding(user, challengeId) {

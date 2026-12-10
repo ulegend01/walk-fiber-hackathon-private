@@ -5,7 +5,7 @@ import { useCallback, useMemo, useState } from 'react';
 import { Alert, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
-import { apiRequest } from '../src/api/client';
+import { apiRequest, getSharedUser } from '../src/api/client';
 import { ckb } from '../src/components/invoice';
 import { FILTERS, KIND_LABEL, Pill, TxIcon, groupByDay } from '../src/components/walletUi';
 import type { Tx } from '../src/components/walletUi';
@@ -27,7 +27,8 @@ const number = (shannons = '0') => ckb(shannons).replace(' CKB', '');
 
 export default function Wallet() {
   const [data, setData] = useState<Dashboard | null>(null); const [error, setError] = useState(''); const [hidden, setHidden] = useState(false); const [filter, setFilter] = useState<(typeof FILTERS)[number]['id']>('all'); const [busy, setBusy] = useState(false);
-  const load = useCallback(async () => { try { setData(await apiRequest<Dashboard>('/v1/wallet')); setError(''); } catch (caught) { setData(null); setError(caught instanceof Error ? caught.message : 'Could not load the wallet.'); } }, []);
+  const [isSponsor, setIsSponsor] = useState(false);
+  const load = useCallback(async () => { void getSharedUser().then(user => setIsSponsor(user?.role === 'sponsor')).catch(() => setIsSponsor(false)); try { setData(await apiRequest<Dashboard>('/v1/wallet')); setError(''); } catch (caught) { setData(null); setError(caught instanceof Error ? caught.message : 'Could not load the wallet.'); } }, []);
   useRefreshOn(load, { topics: ['wallet', 'claims'], poll: Boolean(data?.pendingDeposits?.length || data?.pendingWithdrawals?.length) });
   const mask = (text: string) => (hidden ? '••••' : text);
   const groups = useMemo(() => {
@@ -69,7 +70,7 @@ export default function Wallet() {
         <View style={styles.actions}>
           {action('Deposit', ArrowDownLeft, () => router.push('/wallet-deposit'))}
           {action('Withdraw', ArrowUpRight, () => router.push('/wallet-withdraw'))}
-          {action('Sponsor', Megaphone, () => router.push('/sponsor-dashboard'))}
+          {isSponsor ? action('Sponsor', Megaphone, () => router.push('/sponsor')) : null}
           {action('Rewards', Gift, () => router.push('/claims'))}
         </View>
 

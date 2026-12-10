@@ -1,6 +1,6 @@
-import { Link, router } from 'expo-router';
+import { router } from 'expo-router';
 import { useRefreshOn } from '../../src/data/refresh';
-import { Award, ChevronRight, Users } from 'lucide-react-native';
+import { ChevronRight, Footprints, Heart, Plus, Ticket, Users, Wallet } from 'lucide-react-native';
 import { useCallback, useRef, useState } from 'react';
 import { Pressable, RefreshControl, StyleSheet, Text, TextInput, View } from 'react-native';
 import { KeyboardAwareScrollView as ScrollView } from '../../src/components/keyboard';
@@ -9,7 +9,7 @@ import { StepSourceNotice } from '../../src/components/StepSourceNotice';
 
 import { apiRequest, getSharedUser, type SharedUser } from '../../src/api/client';
 import { ChallengeArt } from '../../src/components/challengeArt';
-import { ActionButton, PageHeader, SectionTitle, StatePanel, StatusPill } from '../../src/components/ui';
+import { ActionButton, PageHeader, StatePanel, StatusPill } from '../../src/components/ui';
 import { listLocalChallenges, type LocalChallenge } from '../../src/data/database';
 import { FREE_CHALLENGES } from '../../src/domain';
 import { colors } from '../../src/theme';
@@ -23,17 +23,26 @@ type SponsoredChallenge = {
   starts_on: string; ends_on: string; verified_steps: number;
 };
 type Others = { id: string; title: string; template: string; kind: 'total' | 'days'; target: number; state: string; participantCount: number; joined: boolean; progress: number; participation: string; endsOn: string };
+type Tab = 'discover' | 'mine';
 type Filter = 'active' | 'upcoming' | 'completed';
+type Category = 'personal' | 'social' | 'sponsored';
+type Item = { key: string; category: Category; title: string; art: string; meta: string; joined: boolean; state: Filter; pill: string; tone: 'success' | 'warning' | 'neutral'; progress?: number; progressText?: string; reward?: string; people?: number; onPress: () => void };
+
+const CATEGORY_LABEL: Record<Category, string> = { personal: 'Personal challenges', social: 'Friends and communities', sponsored: 'Sponsored' };
+const todayIso = () => new Date().toISOString().slice(0, 10);
+const addDaysIso = (date: string, days: number) => { const d = new Date(`${date}T12:00:00Z`); d.setUTCDate(d.getUTCDate() + days); return d.toISOString().slice(0, 10); };
 
 export default function ChallengesRoute() {
   const [freeChallenges, setFreeChallenges] = useState<LocalChallenge[]>([]);
   const [sponsored, setSponsored] = useState<SponsoredChallenge[]>([]);
   const [others, setOthers] = useState<Others[]>([]);
   const [code, setCode] = useState('');
+  const [codeOpen, setCodeOpen] = useState(false);
   const [codeError, setCodeError] = useState('');
   const [account, setAccount] = useState<SharedUser | null>(null);
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(true);
+  const [tab, setTab] = useState<Tab>('discover');
   const [filter, setFilter] = useState<Filter>('active');
   const lastAccountId = useRef<string | null | undefined>(undefined);
 
@@ -54,44 +63,94 @@ export default function ChallengesRoute() {
   }, []);
   useRefreshOn(refresh, { topics: ['challenges', 'friends'] });
 
-  const results = sponsored.filter(challenge => challenge.phase === filter);
-  const pendingFunding = account?.role === 'sponsor' ? sponsored.filter(challenge => challenge.phase === 'funding' && challenge.can_manage_funding) : [];
-  const statusFor = (phase: Phase) => phase === 'active' ? 'IN PROGRESS' : phase === 'upcoming' ? 'COMING UP' : phase === 'completed' ? 'COMPLETED' : 'FUNDING';
-  const createLink = account?.role === 'sponsor' ? <Link href="/sponsor-dashboard" style={styles.createLink}>Sponsor dashboard</Link> : undefined;
+  const isSponsor = account?.role === 'sponsor';
+  const today = todayIso();
+  const items: Item[] = [];
+  for (const c of freeChallenges) {
+    const template = FREE_CHALLENGES.find(item => item.id === c.id);
+    const joined = Boolean(c.joinedAt);
+    const endsOn = joined && c.joinedAt ? addDaysIso(c.joinedAt.slice(0, 10), c.durationDays - 1) : null;
+    const state: Filter = joined && endsOn && today > endsOn ? 'completed' : 'active';
+    items.push({ key: `p-${c.id}`, category: 'personal', title: c.title, art: 'forest', joined, state,
+      meta: `${c.targetSteps.toLocaleString()} ${template?.unit ?? 'steps'} · ${c.durationDays} days · just you`,
+      pill: !joined ? 'FREE' : state === 'completed' ? 'ENDED' : 'JOINED', tone: !joined ? 'neutral' : state === 'completed' ? 'neutral' : 'success',
+      onPress: () => router.push({ pathname: '/challenges/[id]', params: { id: c.id } }) });
+  }
+  for (const c of others) {
+    const state: Filter = c.state === 'upcoming' ? 'upcoming' : c.state === 'active' ? 'active' : 'completed';
+    const done = c.joined && c.progress >= c.target;
+    items.push({ key: `s-${c.id}`, category: 'social', title: c.title, art: c.template, joined: c.joined, state,
+      meta: `${c.target.toLocaleString()} ${c.kind === 'total' ? 'steps' : 'days'} · ${c.participation === 'community' ? 'community together' : 'individual'} · ends ${c.endsOn}`,
+      pill: done ? 'TARGET REACHED' : c.joined ? (state === 'completed' ? 'ENDED' : 'JOINED') : state === 'upcoming' ? 'COMING UP' : state === 'completed' ? 'ENDED' : 'OPEN', tone: done ? 'success' : c.joined ? 'success' : 'neutral',
+      progress: c.joined ? Math.min(1, c.progress / Math.max(1, c.target)) : undefined, progressText: c.joined ? `${c.progress.toLocaleString()} of ${c.target.toLocaleString()} ${c.kind === 'total' ? 'steps' : 'days'}` : undefined,
+      people: c.participantCount, onPress: () => router.push({ pathname: '/community-challenges/[id]', params: { id: c.id } }) });
+  }
+  for (const c of sponsored) {
+    if (c.phase === 'funding' || c.phase === 'cancelled') continue;
+    const joined = Boolean(c.joined);
+    const reached = joined && c.verified_steps >= c.target_steps;
+    const state: Filter = c.phase === 'upcoming' ? 'upcoming' : c.phase === 'completed' ? 'completed' : 'active';
+    const pill = Number(c.claimed) > 0 ? 'REWARD CLAIMED' : reached ? 'TARGET REACHED' : joined ? (state === 'completed' ? 'ENDED' : 'IN PROGRESS') : state === 'upcoming' ? 'COMING UP' : state === 'completed' ? 'ENDED' : 'OPEN';
+    items.push({ key: `r-${c.id}`, category: 'sponsored', title: c.title, art: 'summit', joined, state,
+      meta: `${Number(c.target_steps).toLocaleString()} steps · ${shortDate(c.starts_on)} to ${shortDate(c.ends_on)} · by ${c.sponsor_name}`,
+      pill, tone: Number(c.claimed) > 0 || reached ? 'success' : joined ? 'success' : 'neutral',
+      progress: joined ? Math.min(1, c.verified_steps / Math.max(1, c.target_steps)) : undefined, progressText: joined ? `${Number(c.verified_steps).toLocaleString()} of ${Number(c.target_steps).toLocaleString()} verified steps` : undefined,
+      reward: `Up to ${formatCkb(c.reward_per_user)} CKB testnet`, people: c.participant_count, onPress: () => router.push({ pathname: '/challenges/[id]', params: { id: c.id } }) });
+  }
+  const pendingFunding = isSponsor ? sponsored.filter(challenge => challenge.phase === 'funding' && challenge.can_manage_funding) : [];
+  const shown = items.filter(item => (tab === 'mine' ? item.joined : !item.joined) && item.state === filter);
+  const counts = (value: Filter) => items.filter(item => (tab === 'mine' ? item.joined : !item.joined) && item.state === value).length;
+  const categories: Category[] = ['personal', 'social', 'sponsored'];
+
+  async function joinWithCode() {
+    try {
+      const joined = await apiRequest<{ id: string }>('/v1/free-challenges/join-code', { method: 'POST', body: JSON.stringify({ inviteCode: code.trim() }) });
+      setCode(''); setCodeOpen(false); router.push({ pathname: '/community-challenges/[id]', params: { id: joined.id } });
+    } catch (caught) { setCodeError(caught instanceof Error ? caught.message : 'That code did not work.'); }
+  }
 
   return <SafeAreaView edges={['top']} style={styles.screen}>
     <ScrollView contentContainerStyle={styles.content} refreshControl={<RefreshControl refreshing={loading} onRefresh={() => void refresh()} tintColor={colors.forest} colors={[colors.forest]} />}>
-      <PageHeader eyebrow="MOVE WITH PURPOSE" title="Challenges" intro="Small goals feel better together. Choose a free challenge or follow a funded one." />
-      <View style={styles.filters} accessibilityRole="tablist">
-        {(['active', 'upcoming', 'completed'] as const).map(value => <Pressable key={value} accessibilityRole="tab" accessibilityState={{ selected: filter === value }} onPress={() => setFilter(value)} style={[styles.filter, filter === value && styles.filterActive]}><Text style={[styles.filterText, filter === value && styles.filterTextActive]}>{value[0].toUpperCase() + value.slice(1)}</Text></Pressable>)}
+      <PageHeader eyebrow="MOVE WITH PURPOSE" title="Challenges" intro="Find something to join, or start your own." />
+      <View style={styles.actions}>
+        <Pressable accessibilityRole="button" accessibilityLabel="Create a challenge" onPress={() => router.push(account ? '/community-challenges/new' : '/auth')} style={[styles.action, styles.actionPrimary]}><Plus color="#FFFFFF" size={18} /><Text style={styles.actionPrimaryText}>Create</Text></Pressable>
+        <Pressable accessibilityRole="button" accessibilityLabel="Join with an invite code" onPress={() => setCodeOpen(open => !open)} style={styles.action}><Ticket color={colors.forest} size={18} /><Text style={styles.actionText}>Join with code</Text></Pressable>
+        {isSponsor ? <Pressable accessibilityRole="button" accessibilityLabel="Sponsor a walk" onPress={() => router.push('/sponsor')} style={[styles.action, styles.actionSponsor]}><Wallet color={colors.forest} size={18} /><Text style={styles.actionText}>Sponsor a walk</Text></Pressable> : null}
+      </View>
+      {isSponsor ? <Pressable accessibilityRole="link" onPress={() => router.push('/sponsor-dashboard')} style={styles.dashLink}><Text style={styles.dashLinkText}>Open sponsor dashboard</Text><ChevronRight color={colors.forest} size={16} /></Pressable> : null}
+      {codeOpen && account ? <View style={styles.codeBox}><Text style={styles.cardTitle}>Join with a code</Text><View style={styles.codeRow}><TextInput accessibilityLabel="Invite code" value={code} onChangeText={value => { setCode(value); setCodeError(''); }} autoCapitalize="none" autoCorrect={false} placeholder="Invite code" placeholderTextColor={colors.muted} style={styles.codeInput} /><ActionButton label="Join" disabled={code.trim().length < 4} onPress={joinWithCode} /></View>{codeError ? <Text accessibilityRole="alert" style={styles.codeError}>{codeError}</Text> : null}</View> : null}
+      {codeOpen && !account ? <StatePanel title="Sign in to join with a code" body="Invite codes belong to Walk accounts." action={<ActionButton label="Sign in" onPress={() => router.push('/auth')} />} /> : null}
+
+      <View style={styles.tabs} accessibilityRole="tablist">
+        {(['discover', 'mine'] as const).map(value => <Pressable key={value} accessibilityRole="tab" accessibilityState={{ selected: tab === value }} onPress={() => setTab(value)} style={[styles.tab, tab === value && styles.tabActive]}><Text style={[styles.tabText, tab === value && styles.tabTextActive]}>{value === 'discover' ? 'Discover' : 'My challenges'}</Text></Pressable>)}
+      </View>
+      <View style={styles.chips}>
+        {(['active', 'upcoming', 'completed'] as const).map(value => <Pressable key={value} accessibilityRole="button" accessibilityState={{ selected: filter === value }} onPress={() => setFilter(value)} style={[styles.chip, filter === value && styles.chipActive]}><Text style={[styles.chipText, filter === value && styles.chipTextActive]}>{value === 'active' ? 'Active' : value === 'upcoming' ? 'Upcoming' : 'Completed'} · {counts(value)}</Text></Pressable>)}
       </View>
 
       <StepSourceNotice />
-      {filter === 'active' && pendingFunding.length ? <><SectionTitle>Needs funding</SectionTitle>{pendingFunding.map(challenge => <Link key={challenge.id} href={{ pathname: '/challenges/[id]', params: { id: challenge.id } }} asChild><Pressable accessibilityRole="button" style={styles.challengeCard}><StatusPill label="WAITING FOR PAYMENT" tone="warning"/><Text style={styles.title}>{challenge.title}</Text><Text style={styles.body}>The full pool hasn’t been received. Open this challenge to check payment status.</Text></Pressable></Link>)}</> : null}
-
-      {filter === 'active' ? <>
-        <SectionTitle aside={<Pressable accessibilityRole="button" onPress={() => router.push('/community-challenges/new')} hitSlop={10}><Text style={styles.createLink}>+ Create</Text></Pressable>}>With friends and communities</SectionTitle>
-        {others.filter(c => c.state === 'active' || c.state === 'upcoming').map(c => <Pressable key={c.id} accessibilityRole="button" onPress={() => router.push({ pathname: '/community-challenges/[id]', params: { id: c.id } })} style={styles.otherCard}>
-          <ChallengeArt template={c.template} size={48} />
-          <View style={{ flex: 1 }}><Text style={styles.otherTitle}>{c.title}</Text><Text style={styles.body}>{c.participation === 'community' ? 'Community together' : 'Individual'} · {c.participantCount} taking part · ends {c.endsOn}</Text>
-            <Text style={styles.goal}>{c.joined ? `You: ${c.progress.toLocaleString()} of ${c.target.toLocaleString()} ${c.kind === 'total' ? 'steps' : 'days'}` : 'Tap to see and join'}</Text></View><ChevronRight color={colors.forest} size={19} />
-        </Pressable>)}
-        {account && !others.some(c => c.state === 'active' || c.state === 'upcoming') ? <View style={{ marginBottom: 14 }}><StatePanel title="No challenges with others yet" body="Start one for friends or a community: pick a target, a length and artwork. It is free and social." action={<ActionButton label="Create a challenge" onPress={() => router.push('/community-challenges/new')} />} /></View> : null}
-        {!account ? <StatePanel title="Sign in to take part with others" body="Challenges with friends and communities need a Walk account." action={<ActionButton label="Sign in" onPress={() => router.push('/auth')} />} /> : null}
-        {account ? <View style={styles.codeBox}><Text style={styles.otherTitle}>Join with a code</Text><View style={styles.codeRow}><TextInput accessibilityLabel="Invite code" value={code} onChangeText={value => { setCode(value); setCodeError(''); }} autoCapitalize="none" autoCorrect={false} placeholder="Invite code" placeholderTextColor={colors.muted} style={styles.codeInput} /><ActionButton label="Join" disabled={code.trim().length < 4} onPress={async () => { try { const joined = await apiRequest<{ id: string }>('/v1/free-challenges/join-code', { method: 'POST', body: JSON.stringify({ inviteCode: code.trim() }) }); setCode(''); router.push({ pathname: '/community-challenges/[id]', params: { id: joined.id } }); } catch (caught) { setCodeError(caught instanceof Error ? caught.message : 'That code did not work.'); } }} /></View>{codeError ? <Text accessibilityRole="alert" style={styles.codeError}>{codeError}</Text> : null}</View> : null}
-        <SectionTitle>Start for free</SectionTitle>
-        {freeChallenges.map(challenge => <Link key={challenge.id} href={{ pathname: '/challenges/[id]', params: { id: challenge.id } }} asChild><Pressable accessibilityRole="button" style={styles.freeCard}><View style={styles.cardTop}><View style={styles.icon}><Award color={colors.forest} size={19} /></View><StatusPill label={challenge.joinedAt ? 'JOINED' : (FREE_CHALLENGES.find(item => item.id === challenge.id)?.tag ?? 'FREE').toUpperCase()} tone="success" /></View><Text style={styles.freeTitle}>{challenge.title}</Text><Text style={styles.body}>{challenge.description}</Text><View style={styles.cardFooter}><Text style={styles.goal}>{challenge.targetSteps.toLocaleString()} {FREE_CHALLENGES.find(item => item.id === challenge.id)?.unit ?? 'steps'} · {challenge.durationDays} days · free, tracked on this phone</Text><ChevronRight color={colors.forest} size={19} /></View></Pressable></Link>)}
-      </> : null}
-
-      {filter === 'active' ? <Link href="/test-challenges" asChild><Pressable accessibilityRole="button" style={styles.challengeCard}><StatusPill label="TEST CHALLENGES · DEV ONLY" tone="warning" /><Text style={styles.title}>Quick test challenges</Text><Text style={styles.body}>100 to 1,000 steps in minutes, to try the whole lifecycle. Kept separate from your real goals and achievements.</Text></Pressable></Link> : null}
-
-      <SectionTitle aside={createLink}>With a sponsor</SectionTitle>
-      {error ? <StatePanel title="Couldn’t load challenges" body={error} action={<ActionButton label="Try again" onPress={refresh} tone="light" />} /> : loading && sponsored.length === 0 ? <StatePanel title="Finding your next challenge" body="Refreshing activity and reward details…" /> : !account ? <StatePanel title="Walk on your terms" body="Free challenges are ready on this phone. Sign in to see sponsor rewards and shared progress." /> : results.length === 0 ? <StatePanel title={filter === 'active' ? 'A clear path ahead' : filter === 'upcoming' ? 'Nothing scheduled yet' : 'Your history is ready'} body={filter === 'active' ? 'There are no funded challenges in progress right now.' : filter === 'upcoming' ? 'New sponsor challenges will appear here before they begin.' : 'Completed funded challenges will show up here.'} /> : results.map(challenge => <Link key={challenge.id} href={{ pathname: '/challenges/[id]', params: { id: challenge.id } }} asChild><Pressable accessibilityRole="button" style={styles.challengeCard}>
-        <View style={styles.cardTop}><StatusPill label={statusFor(challenge.phase)} tone={challenge.phase === 'active' ? 'success' : challenge.phase === 'upcoming' ? 'warning' : 'neutral'} /><Text style={styles.sponsor}>by {challenge.sponsor_name}</Text></View>
-        <Text style={styles.title}>{challenge.title}</Text><Text style={styles.body}>{challenge.description}</Text>
-        <View style={styles.stats}><View><Text style={styles.statValue}>{Number(challenge.target_steps).toLocaleString()}</Text><Text style={styles.statLabel}>STEP GOAL</Text></View><View><Text style={styles.statValue}>{formatCkb(challenge.budget_shannons)} CKB</Text><Text style={styles.statLabel}>REWARD POOL</Text></View><View style={styles.participants}><Users color={colors.muted} size={15}/><Text style={styles.statValue}>{challenge.participant_count}</Text></View></View>
-        <View style={styles.cardFooter}><Text style={styles.goal}>{shortDate(challenge.starts_on)} — {shortDate(challenge.ends_on)}</Text><ChevronRight color={colors.forest} size={19} /></View>
-      </Pressable></Link>)}
+      {pendingFunding.length ? <View style={styles.notice}><Text style={styles.noticeTitle}>Needs funding</Text>{pendingFunding.map(c => <Pressable key={c.id} accessibilityRole="button" onPress={() => router.push({ pathname: '/campaign-funding', params: { id: c.id } })}><Text style={styles.noticeLink}>{c.title}: finish funding</Text></Pressable>)}</View> : null}
+      {error ? <StatePanel title="Couldn’t load challenges" body={error} action={<ActionButton label="Try again" onPress={refresh} tone="light" />} /> : null}
+      {!account ? <StatePanel title="Sign in for challenges with others" body="Personal challenges work without an account. Friends, communities and sponsored challenges need one." action={<ActionButton label="Sign in" onPress={() => router.push('/auth')} />} /> : null}
+      {loading && !items.length ? <StatePanel title="Finding challenges" body="Refreshing the list." /> : null}
+      {categories.map(category => {
+        const group = shown.filter(item => item.category === category);
+        if (!group.length) return null;
+        return <View key={category}>
+          <Text style={styles.sectionLabel}>{CATEGORY_LABEL[category]}</Text>
+          {group.map(item => <Pressable key={item.key} accessibilityRole="button" accessibilityLabel={`${item.title}. ${item.pill}. ${item.meta}`} onPress={item.onPress} style={styles.card}>
+            <View style={styles.cardRow}>
+              {item.category === 'personal' ? <View style={styles.personalIcon}><Footprints color={colors.forest} size={22} /></View> : <ChallengeArt template={item.art} size={46} />}
+              <View style={styles.cardCopy}><Text style={styles.cardTitle} numberOfLines={2}>{item.title}</Text><Text style={styles.cardMeta}>{item.meta}</Text></View>
+              <StatusPill label={item.pill} tone={item.tone} />
+            </View>
+            {item.progress !== undefined ? <View><View style={styles.track}><View style={[styles.fill, { width: `${Math.round(item.progress * 100)}%` as `${number}%` }]} /></View><Text style={styles.cardMeta}>{item.progressText}</Text></View> : null}
+            {item.reward || item.people !== undefined ? <View style={styles.chipsRow}>{item.reward ? <View style={styles.infoChip}><Heart color={colors.forest} size={13} /><Text style={styles.infoChipText}>{item.reward}</Text></View> : null}{item.people !== undefined ? <View style={styles.infoChip}><Users color={colors.forest} size={13} /><Text style={styles.infoChipText}>{item.people} taking part</Text></View> : null}</View> : null}
+          </Pressable>)}
+        </View>;
+      })}
+      {!shown.length && !loading && account ? <StatePanel title={tab === 'mine' ? 'Nothing here yet' : 'No challenges to discover here'} body={tab === 'mine' ? 'Challenges you join show up here with your progress.' : 'Start one for friends or a community, or join with a code.'} action={<ActionButton label="Create a challenge" onPress={() => router.push('/community-challenges/new')} />} /> : null}
+      {isSponsor ? <Pressable accessibilityRole="button" onPress={() => router.push('/test-challenges')} style={styles.devLink}><Text style={styles.devLinkText}>Developer tools: quick test challenges (never counted in achievements or rewards)</Text></Pressable> : null}
       <Text style={styles.privacy}>Reward progress uses shared activity only after device verification. Steps entered by hand never qualify.</Text>
     </ScrollView>
   </SafeAreaView>;
@@ -102,9 +161,24 @@ function shortDate(date: string) { return new Date(`${date}T12:00:00`).toLocaleD
 
 const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: colors.background }, content: { paddingHorizontal: 22, paddingTop: 14, paddingBottom: 34 },
-  filters: { backgroundColor: '#E8EBE3', borderRadius: 13, flexDirection: 'row', padding: 4 }, filter: { alignItems: 'center', borderRadius: 10, flex: 1, justifyContent: 'center', minHeight: 38 }, filterActive: { backgroundColor: '#FFFEFA' }, filterText: { color: colors.muted, fontSize: 12, fontWeight: '800' }, filterTextActive: { color: colors.forest },
-  otherCard: { alignItems: 'center', backgroundColor: colors.card, borderRadius: 18, flexDirection: 'row', gap: 12, marginBottom: 10, padding: 14 }, otherTitle: { color: colors.ink, fontSize: 16, fontWeight: '900' },
-  codeBox: { backgroundColor: colors.sand, borderRadius: 16, marginBottom: 14, padding: 14 }, codeRow: { alignItems: 'center', flexDirection: 'row', gap: 10, marginTop: 10 }, codeInput: { backgroundColor: colors.card, borderRadius: 12, color: colors.ink, flex: 1, fontSize: 16, minHeight: 48, paddingHorizontal: 14 }, codeError: { color: colors.danger, fontSize: 12, fontWeight: '700', marginTop: 8 },
-  createLink: { color: colors.forest, fontSize: 12, fontWeight: '800' }, freeCard: { backgroundColor: colors.forest, borderRadius: 19, marginBottom: 10, padding: 18 }, cardTop: { alignItems: 'center', flexDirection: 'row', justifyContent: 'space-between' }, icon: { alignItems: 'center', backgroundColor: colors.lime, borderRadius: 14, height: 37, justifyContent: 'center', width: 37 }, freeTitle: { color: '#FFFFFF', fontSize: 19, fontWeight: '900', marginTop: 14 }, body: { color: colors.muted, fontSize: 13, lineHeight: 19, marginTop: 6 },
-  challengeCard: { backgroundColor: '#FFFEFA', borderColor: colors.border, borderRadius: 18, borderWidth: 1, marginBottom: 10, padding: 17 }, sponsor: { color: colors.muted, fontSize: 11, fontWeight: '700' }, title: { color: colors.ink, fontSize: 18, fontWeight: '900', marginTop: 10 }, stats: { alignItems: 'center', borderBottomColor: colors.border, borderBottomWidth: 1, flexDirection: 'row', justifyContent: 'space-between', marginTop: 15, paddingBottom: 13 }, statValue: { color: colors.forest, fontSize: 14, fontWeight: '900' }, statLabel: { color: colors.muted, fontSize: 9, fontWeight: '800', marginTop: 3 }, participants: { alignItems: 'center', flexDirection: 'row', gap: 5 }, cardFooter: { alignItems: 'center', flexDirection: 'row', justifyContent: 'space-between', marginTop: 12 }, goal: { color: colors.muted, fontSize: 11, fontWeight: '700' }, privacy: { color: colors.muted, fontSize: 11, lineHeight: 17, marginTop: 16 },
+  actions: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginBottom: 10 },
+  action: { alignItems: 'center', backgroundColor: '#FFFFFF', borderColor: colors.border, borderRadius: 13, borderWidth: 1, flexDirection: 'row', gap: 7, minHeight: 46, paddingHorizontal: 14 },
+  actionPrimary: { backgroundColor: colors.forest, borderColor: colors.forest }, actionSponsor: { backgroundColor: colors.lime, borderColor: colors.lime },
+  actionText: { color: colors.forest, fontSize: 14, fontWeight: '800' }, actionPrimaryText: { color: '#FFFFFF', fontSize: 14, fontWeight: '800' },
+  dashLink: { alignItems: 'center', flexDirection: 'row', minHeight: 40 }, dashLinkText: { color: colors.forest, fontSize: 13, fontWeight: '800', textDecorationLine: 'underline' },
+  codeBox: { backgroundColor: colors.sand, borderRadius: 16, marginBottom: 12, padding: 14 }, codeRow: { alignItems: 'center', flexDirection: 'row', gap: 10, marginTop: 10 },
+  codeInput: { backgroundColor: colors.card, borderRadius: 12, color: colors.ink, flex: 1, fontSize: 15, minHeight: 46, paddingHorizontal: 12 }, codeError: { color: colors.danger, fontSize: 13, marginTop: 8 },
+  tabs: { backgroundColor: '#E8EBE3', borderRadius: 13, flexDirection: 'row', marginTop: 4, padding: 4 }, tab: { alignItems: 'center', borderRadius: 10, flex: 1, justifyContent: 'center', minHeight: 42 },
+  tabActive: { backgroundColor: colors.forest }, tabText: { color: colors.forest, fontSize: 14, fontWeight: '800' }, tabTextActive: { color: '#FFFFFF' },
+  chips: { flexDirection: 'row', gap: 8, marginBottom: 6, marginTop: 10 }, chip: { alignItems: 'center', borderColor: colors.border, borderRadius: 18, borderWidth: 1, justifyContent: 'center', minHeight: 40, paddingHorizontal: 12 },
+  chipActive: { backgroundColor: colors.lime, borderColor: colors.lime }, chipText: { color: colors.ink, fontSize: 13, fontWeight: '700' }, chipTextActive: { color: colors.forest, fontWeight: '900' },
+  notice: { backgroundColor: '#FFF6DD', borderRadius: 12, marginVertical: 8, padding: 12 }, noticeTitle: { color: '#5C4A12', fontSize: 13, fontWeight: '900' }, noticeLink: { color: colors.forest, fontSize: 14, fontWeight: '800', minHeight: 40, paddingTop: 10 },
+  sectionLabel: { color: colors.forest, fontSize: 13, fontWeight: '900', marginBottom: 8, marginTop: 16 },
+  card: { backgroundColor: '#FFFFFF', borderColor: colors.border, borderRadius: 18, borderWidth: 1, gap: 10, marginBottom: 10, padding: 14 },
+  cardRow: { alignItems: 'center', flexDirection: 'row', gap: 12 }, cardCopy: { flex: 1 }, cardTitle: { color: colors.ink, fontSize: 16, fontWeight: '900' }, cardMeta: { color: '#4A5A53', fontSize: 13, lineHeight: 18, marginTop: 2 },
+  personalIcon: { alignItems: 'center', backgroundColor: colors.lime, borderRadius: 14, height: 46, justifyContent: 'center', width: 46 },
+  track: { backgroundColor: '#E3E8E0', borderRadius: 4, height: 8, overflow: 'hidden' }, fill: { backgroundColor: colors.forestSoft, borderRadius: 4, height: 8 },
+  chipsRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 }, infoChip: { alignItems: 'center', backgroundColor: '#EEF3E4', borderRadius: 12, flexDirection: 'row', gap: 6, paddingHorizontal: 10, paddingVertical: 6 }, infoChipText: { color: colors.forest, fontSize: 12, fontWeight: '700' },
+  devLink: { marginTop: 22, minHeight: 44, justifyContent: 'center' }, devLinkText: { color: '#4A5A53', fontSize: 12, textDecorationLine: 'underline' },
+  privacy: { color: '#4A5A53', fontSize: 12, lineHeight: 17, marginTop: 14 },
 });

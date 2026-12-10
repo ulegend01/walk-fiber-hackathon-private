@@ -6,7 +6,7 @@ export const colors = {
   ink: '#112A22',
   lime: '#DDF58A',
   moss: '#566B31',
-  muted: '#65746D',
+  muted: '#56655E',
   border: '#DEE4DC',
   sand: '#EAE4D7',
   peach: '#F3B38C',

@@ -122,6 +122,8 @@ export function createHttpServer({ service, allowedOrigins = [], publicHtml = ''
       if (request.method === 'GET' && match) return send(response, 200, service.socialLeaderboard(user, match[1], url.searchParams.get('from'), url.searchParams.get('to')));
       match = url.pathname.match(/^\/v1\/communities\/([^/]+)\/leaderboard$/);
       if (request.method === 'GET' && match) return send(response, 200, { leaderboard: service.leaderboard(user, match[1], url.searchParams.get('from'), url.searchParams.get('to')) });
+      match = url.pathname.match(/^\/v1\/challenges\/([^/]+)\/cancel-unfunded$/);
+      if (request.method === 'POST' && match) return send(response, 200, await service.cancelUnfundedCampaign(user, match[1]));
       match = url.pathname.match(/^\/v1\/challenges\/([^/]+)\/verify-funding$/);
       if (request.method === 'POST' && match) return send(response, 200, await service.verifyChallengeFunding(user, match[1]));
       match = url.pathname.match(/^\/v1\/challenges\/([^/]+)$/);

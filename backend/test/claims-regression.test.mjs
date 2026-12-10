@@ -538,3 +538,28 @@ test('BUILDER: capacity is derived from the budget when not chosen, for fixed an
   assert.deepEqual([hi.max_rewarded, hi.max_per_participant], [5, '20000000'], 'highest-only: 0.2 CKB each, 5 people: switching mode changes the requirement');
   await assert.rejects(() => third.service.createSponsoredChallenge(third.sponsor, { title: 'No fit', startsOn: '2026-12-08', endsOn: '2026-12-09', cumulative: true, milestones: [{ targetSteps: 10, rewardShannons: '200000000' }], budgetShannons: '100000000' }), /does not fund even one|could cost/);
 });
+
+test('ALLOWANCE: an unfunded campaign can be cancelled and returns its allowance; stale unfunded ones expire; paid ones are never cancelled', async () => {
+  let clock = new Date('2026-12-08T12:00:00.000Z');
+  const database = openDatabase(':memory:');
+  const fiber = new Fiber(); fiber.autoPay = false;
+  const service = new WalkService({ walletEnabled: true, database, fiber, attestation: { async verify() { throw new Error('unavailable'); } }, rewardNetwork: 'testnet', networkVerifier: async () => true, now: () => clock });
+  const s = register(service, `alw${Math.random().toString(36).slice(2, 7)}`); grantTestnetSponsor(database, s.user.email, clock);
+  const sponsor = service.authenticate(s.token);
+  const allocated = () => BigInt(database.prepare('SELECT allocated_shannons a FROM sponsor_grants').get().a);
+  const mk = title => service.createSponsoredChallenge(sponsor, { title, startsOn: '2026-12-08', endsOn: '2026-12-15', targetSteps: 100, rewardPerUser: '50000000', budgetShannons: '100000000' });
+  const a = await mk('First');
+  assert.equal(allocated(), 100000000n);
+  await assert.rejects(() => mk('Second'), /cap has been reached/, 'a second 1 CKB campaign fits the 1 CKB default cap only after the first is released');
+  const cancelled = await service.cancelUnfundedCampaign(sponsor, a.id);
+  assert.equal(cancelled.status, 'cancelled'); assert.equal(allocated(), 0n);
+  await assert.rejects(() => service.cancelUnfundedCampaign(sponsor, a.id), /not been funded/, 'cancelling twice cannot release twice');
+  assert.equal(allocated(), 0n);
+  const b = await mk('Third'); assert.equal(allocated(), 100000000n);
+  clock = new Date('2026-12-10T12:00:00.000Z'); // more than a day later: the stale unfunded campaign stops holding allowance
+  const c = await mk('Fourth');
+  assert.equal(service.getChallenge(b.id).status, 'cancelled'); assert.equal(allocated(), 100000000n);
+  fiber.paid.add(c.funding_payment_hash); // the invoice was in fact paid: it must never be cancelled
+  await assert.rejects(() => service.cancelUnfundedCampaign(sponsor, c.id), /has been paid/);
+  assert.equal(allocated(), 100000000n); assert.equal(service.getChallenge(c.id).status, 'draft');
+});

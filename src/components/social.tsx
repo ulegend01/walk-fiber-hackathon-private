@@ -11,10 +11,11 @@ import { formatSteps } from './charts';
 import { Avatar, StatePanel } from './ui';
 
 /** Opt-in switch. Off by default; turning it off deletes the totals already shared. Explains which account this phone's history is linked to. */
-export function SharingPanel({ activity, onChange }: { activity: ActivityState; onChange?: () => void }) {
+export function SharingPanel({ activity, onChange, onState }: { activity: ActivityState; onChange?: () => void; onState?: (state: SharingState) => void }) {
   const [state, setState] = useState<SharingState | null>(null);
   const [busy, setBusy] = useState(false);
   const [learn, setLearn] = useState(false);
+  useEffect(() => { if (state) onState?.(state); }, [state]); // eslint-disable-line react-hooks/exhaustive-deps
   const [error, setError] = useState('');
   useEffect(() => { let live = true; void getSharing().then(next => { if (live) setState(next); }).catch(() => { if (live) setError('Could not check your sharing setting.'); }); return () => { live = false; }; }, []);
   async function run(work: () => Promise<SharingState | void>) {
@@ -40,7 +41,7 @@ export function SharingPanel({ activity, onChange }: { activity: ActivityState; 
         <Text style={styles.noticeText}>{'• Sharing is not the same as ownership: turning sharing off only hides your totals. The phone stays connected to its account until it is moved.'}</Text>
         <Text style={styles.noticeText}>{'• If you connect this phone to this account: it takes effect from tomorrow. Days already shared stay with the other account, and community weeks that include the switch are split between the two.'}</Text>
         <Text style={styles.noticeText}>{'• Untouched either way: your fitness history on this phone, each account’s wallet, rewards, reward evidence, challenges and achievements.'}</Text>
-        <Text style={styles.noticeText}>{'• New or replacement phone: sign in on it and connect it to your account here. The old phone is released automatically. Nothing is deleted, and you are not locked out.'}</Text>
+        <Text style={styles.noticeText}>{'• New or replacement phone: it starts from its own Health Connect data and you can connect it to your account here. Automatic recovery for a lost or replaced phone is not built yet: the old phone’s link is not removed for you, and nothing is deleted.'}</Text>
         <Text style={styles.noticeText}>{'• Only do this if the phone really belongs to this account. Moving history that was already shared to another account is not possible in the app.'}</Text>
         <Pressable accessibilityRole="button" onPress={() => void run(async () => { await relinkToCurrentAccount(); })} style={styles.noticeButton}><Text style={styles.noticeButtonText}>Connect this phone’s activity to this account</Text></Pressable>
       </View> : null}
@@ -91,6 +92,8 @@ export function CommunityMovement({ communityId, today, canSetGoal }: { communit
   const [week, setWeek] = useState(currentWeek);
   const [data, setData] = useState<Movement | null>(null);
   const [error, setError] = useState('');
+  const [mine, setMine] = useState<SharingState | null>(null);
+  useEffect(() => { let live = true; void getSharing().then(next => { if (live) setMine(next); }).catch(() => undefined); return () => { live = false; }; }, [communityId]);
   useEffect(() => {
     let live = true;
     apiRequest<Movement>(`/v1/communities/${communityId}/movement?weekStart=${week}&through=${today}`)
@@ -117,7 +120,7 @@ export function CommunityMovement({ communityId, today, canSetGoal }: { communit
       </View>
       {data.dataState === 'nobody-sharing' ? <StatePanel title="Nobody is sharing steps yet" body="Nothing is hidden or zero here: no member has turned on step sharing. Members can do it in the Social tab." /> : null}
       {data.dataState === 'sharing-but-no-data-yet' ? <StatePanel title="Sharing is on, but no steps have arrived for this week" body="Open Walk on a phone with step access so it can sync. This is missing data, not zero steps." /> : null}
-      {data.myEntry && data.myEntry.state === 'recorded' ? <Text style={styles.mine}>Your contribution: {formatSteps(data.myEntry.steps)} steps · rank {data.myEntry.rank}</Text> : data.myEntry ? <Text style={styles.sub}>Sharing is on, but no steps from this phone have arrived for this week, so you aren’t ranked.</Text> : <Text style={styles.sub}>You’re not counted yet. Turn on step sharing in the Social tab to contribute.</Text>}
+      {data.myEntry && data.myEntry.state === 'recorded' ? <Text style={styles.mine}>Your contribution: {formatSteps(data.myEntry.steps)} steps · rank {data.myEntry.rank}</Text> : data.myEntry ? <Text style={styles.sub}>{mine?.device === 'linked-elsewhere' ? `Your sharing is paused: this phone’s activity is connected to ${mine.linkedHandle ? '@' + mine.linkedHandle : 'another account'}, so you aren’t ranked.` : mine && !mine.enabled ? 'You’re not sharing, so you aren’t ranked.' : 'Sharing is on, but no steps have arrived for this week, so you aren’t ranked.'}</Text> : <Text style={styles.sub}>You’re not counted yet. Turn on step sharing in the Social tab to contribute.</Text>}
       {data.entries.map(entry => <View key={entry.user_id} style={[styles.row, entry.is_you && styles.rowYou]} accessible accessibilityLabel={`Rank ${entry.rank}, ${entry.display_name}, ${entry.state === 'recorded' ? `${formatSteps(entry.steps)} steps` : 'no data yet'}`}>
         <Text style={styles.rank}>{entry.state === 'recorded' ? entry.rank : '–'}</Text><Avatar name={entry.display_name} size={34} />
         <View style={styles.rowCopy}><Text style={styles.name}>{entry.display_name}{entry.is_you ? ' (you)' : ''}</Text><Text style={styles.sub}>@{entry.handle} · {entry.state === 'recorded' ? `${entry.active_days} day${entry.active_days === 1 ? '' : 's'} shared` : 'no data yet this week'}</Text></View>

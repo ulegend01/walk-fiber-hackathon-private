@@ -8,6 +8,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { apiRequest, getSharedUser, type SharedUser } from '../../src/api/client';
 import { formatSteps } from '../../src/components/charts';
 import { SharingPanel } from '../../src/components/social';
+import type { SharingState } from '../../src/data/social';
 import { ActionButton, Avatar, SectionTitle, StatePanel, StatusPill } from '../../src/components/ui';
 import { getProfile, listUserCommunities, type LocalCommunity } from '../../src/data/database';
 import { getOrCreateLocalSubjectId } from '../../src/data/session';
@@ -28,6 +29,7 @@ const PERIODS: { key: Period; label: string }[] = [{ key: 'today', label: 'Today
 
 export default function SocialRoute() {
   const activity = useActivity();
+  const [shareState, setShareState] = useState<SharingState | null>(null);
   const [period, setPeriod] = useState<Period>('week');
   const [account, setAccount] = useState<SharedUser | null | undefined>(undefined);
   const [overview, setOverview] = useState<Overview | null>(null);
@@ -75,7 +77,7 @@ export default function SocialRoute() {
       </View>
 
       {account === undefined ? <StatePanel title="Loading your communities" body="Checking your account…" /> : !account ? <StatePanel title="Sign in to walk together" body="Communities, shared step totals and rankings need a Walk account. Your steps stay on this phone until you choose to share them." action={<Link href="/auth" style={styles.link}>Create account or sign in</Link>} /> : <>
-        <SharingPanel activity={activity} onChange={() => void load(period)} />
+        <SharingPanel activity={activity} onChange={() => void load(period)} onState={setShareState} />
 
         <View accessibilityRole="tablist" style={styles.segment}>{PERIODS.map(item => <Pressable key={item.key} accessibilityRole="tab" accessibilityState={{ selected: period === item.key }} onPress={() => setPeriod(item.key)} style={[styles.segItem, period === item.key && styles.segActive]}><Text style={[styles.segText, period === item.key && styles.segTextActive]}>{item.label}</Text></Pressable>)}</View>
 
@@ -92,9 +94,9 @@ export default function SocialRoute() {
           return <Link key={card.id} href={{ pathname: '/community/[id]', params: { id: card.id } }} asChild>
             <Pressable accessibilityRole="button" style={styles.card}>
               <View style={styles.cardTop}><Avatar name={card.name} size={42} /><View style={styles.cardCopy}><Text style={styles.cardName}>{card.name}</Text><Text style={styles.cardSub}>{card.member_count} member{card.member_count === 1 ? '' : 's'} · {card.sharing_count} with steps this period{card.no_data_count ? ` · ${card.no_data_count} sharing, no steps yet` : ''}</Text></View>{card.my_rank ? <StatusPill label={`YOU’RE #${card.my_rank}`} tone="success" /> : null}</View>
-              {card.sharing_count === 0 ? <Text style={styles.empty}>{card.consenting_count ? 'Sharing is on for some members, but no steps have arrived for this period yet.' : 'Nobody is sharing steps here yet, so there are no totals to show.'}</Text> : <View style={styles.numbers}>
+              {card.sharing_count === 0 ? <Text style={styles.empty}>{card.consenting_count ? 'Some members have sharing on, but no steps have arrived for this period yet.' : 'Nobody is sharing steps here yet, so there are no totals to show.'}</Text> : <View style={styles.numbers}>
                 <View><Text style={styles.big}>{formatSteps(card.total_steps)}</Text><Text style={styles.label}>combined steps</Text></View>
-                <View><Text style={styles.big}>{card.my_steps === null ? '—' : formatSteps(card.my_steps)}</Text><Text style={styles.label}>{card.my_steps !== null ? 'your contribution' : card.my_state === 'no-data' ? 'you’re sharing, no steps arrived yet' : 'you’re not sharing'}</Text></View>
+                <View><Text style={styles.big}>{card.my_steps === null ? '—' : formatSteps(card.my_steps)}</Text><Text style={styles.label}>{card.my_steps !== null ? 'your contribution' : shareState?.device === 'linked-elsewhere' ? `your sharing is paused: this phone is connected to ${shareState.linkedHandle ? '@' + shareState.linkedHandle : 'another account'}` : shareState && !shareState.enabled ? 'you’re not sharing' : card.my_state === 'no-data' ? 'sharing on, no steps arrived yet' : 'you’re not sharing'}</Text></View>
               </View>}
               {goalFraction !== null && period === 'week' ? <><View style={styles.track}><View style={[styles.fill, { width: `${Math.round(goalFraction * 100)}%` }]} /></View><Text style={styles.label}>Community goal: {formatSteps(card.total_steps)} of {formatSteps(card.goal_steps!)} steps this week</Text></> : null}
               {card.test_challenges.map(race => <Pressable key={race.id} accessibilityRole="button" onPress={() => router.push({ pathname: '/test-races/[id]', params: { id: race.id } })}><Text style={styles.challengeLine}>Test challenge · {race.title} · {race.participantCount} joined{race.joined ? ' · you’re in' : ''}</Text></Pressable>)}
