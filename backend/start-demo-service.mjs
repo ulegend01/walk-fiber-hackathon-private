@@ -28,6 +28,10 @@ const serviceEnvironment = {
   WALK_FIBER_RPC_URL: 'http://127.0.0.1:8237/',
   WALK_REWARD_NETWORK: 'testnet',
   WALK_WALLET: 'testnet-custodial',
+  // Faucet payer = Node A over loopback. The faucet is created CLOSED and stays closed until opened from Walk Admin.
+  WALK_FAUCET_RPC_URL: 'http://127.0.0.1:8227/',
+  // Walk Admin is reachable only from this laptop (http://127.0.0.1:8787/admin), never through the public funnel.
+  WALK_ADMIN_LOOPBACK_ONLY: 'true',
   WALK_REQUIRE_HTTPS: 'true',
   WALK_ALLOWED_ORIGINS: '',
   WALK_ATTESTATION_VERIFY_URL: '',

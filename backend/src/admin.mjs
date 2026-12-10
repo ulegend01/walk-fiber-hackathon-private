@@ -95,12 +95,14 @@ export class AdminService {
     this.db.prepare('UPDATE admin_sessions SET last_seen_at=? WHERE token_hash=?').run(this.iso(), row.token_hash);
     return { id: user.id, handle: user.handle, displayName: user.display_name, email: user.email };
   }
+  legacyPolicy(userId) { const p = this.service.demoPolicy; return { policyReviewer: Boolean(p?.reviewerIds?.has(userId)), policyParticipant: Boolean(p?.participantIds?.has(userId)) }; }
   profile(userId) { const u = this.db.prepare('SELECT id,handle,display_name FROM users WHERE id=?').get(userId); return { id: u.id, handle: u.handle, displayName: u.display_name, roles: [...this.rolesOf(userId)] }; }
 
   /** Host-only: makes an existing account a super administrator and returns its authenticator secret ONCE. Called by the bootstrap command, never over HTTP. */
-  bootstrapSuperAdmin(email, grantedBy = 'host-bootstrap') {
+  bootstrapSuperAdmin(email, grantedBy = 'host-bootstrap', { requirePasswordChange = false } = {}) {
     const user = this.db.prepare('SELECT * FROM users WHERE email=?').get(String(email).trim().toLowerCase());
     if (!user) throw notFound('No account has that email.');
+    if (requirePasswordChange && !this.db.prepare("SELECT 1 FROM audit_events WHERE actor_id=? AND action='account.password_changed'").get(user.id)) throw conflict('Change this account password in the Walk app first (Settings), then run the bootstrap again. Privileged access is not enabled on a password that may have been exposed.');
     if (this.db.prepare("SELECT 1 FROM user_roles WHERE role='super_admin' AND revoked_at IS NULL").get()) throw conflict('A super administrator already exists. Grant further roles from Walk Admin.');
     const secret = newSecret();
     transaction(this.db, () => {
@@ -254,7 +256,7 @@ export class AdminService {
       activity: { communities: count('SELECT COUNT(*) c FROM community_memberships WHERE user_id=?', userId), freeChallenges: count('SELECT COUNT(*) c FROM free_challenge_participants WHERE user_id=?', userId),
         sponsoredJoined: count('SELECT COUNT(*) c FROM challenge_participations WHERE user_id=?', userId), friends: count("SELECT COUNT(*) c FROM friendships WHERE status='accepted' AND (requester_id=? OR addressee_id=?)", userId, userId),
         lastSignIn: this.db.prepare('SELECT MAX(created_at) t FROM sessions WHERE user_id=?').get(userId).t, sharingEnabled: Boolean(this.db.prepare('SELECT enabled FROM social_sharing WHERE user_id=?').get(userId)?.enabled) },
-      sponsorAllowance: this.allowanceOf(userId), allowanceHistory: this.db.prepare('SELECT kind,before_cap,after_cap,before_mode,after_mode,reason,created_at FROM sponsor_allowance_events WHERE user_id=? ORDER BY created_at DESC LIMIT 20').all(userId),
+      legacyPolicy: this.legacyPolicy(userId), sponsorAllowance: this.allowanceOf(userId), allowanceHistory: this.db.prepare('SELECT kind,before_cap,after_cap,before_mode,after_mode,reason,created_at FROM sponsor_allowance_events WHERE user_id=? ORDER BY created_at DESC LIMIT 20').all(userId),
       faucet: this.faucet ? this.faucet.userSummary(userId) : null,
       restrictions: { walletAllowListed: this.has(userId, 'wallet_user'), sponsorRevoked: Boolean(this.db.prepare('SELECT revoked_at FROM sponsor_grants WHERE user_id=? AND revoked_at IS NOT NULL').get(userId)) } };
   }

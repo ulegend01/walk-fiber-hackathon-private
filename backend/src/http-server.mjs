@@ -14,7 +14,8 @@ export function createHttpServer({ service, allowedOrigins = [], publicHtml = ''
     try {
       const url = new URL(request.url, 'http://walk.local');
       applyCors(request, response, allowedOrigins);
-      if (requireHttps && request.headers['x-forwarded-proto'] !== 'https' && url.pathname !== '/health') return send(response, 426, { error: 'HTTPS is required.' });
+      const directLocal = !request.headers['x-forwarded-for'] && !request.headers['x-forwarded-proto'] && ['127.0.0.1', '::1', '::ffff:127.0.0.1'].includes(request.socket?.remoteAddress);
+      if (requireHttps && !directLocal && request.headers['x-forwarded-proto'] !== 'https' && url.pathname !== '/health') return send(response, 426, { error: 'HTTPS is required.' });
       if (request.method === 'OPTIONS') return send(response, 204, null);
       // Credentials and payment secrets must never travel in a URL (they end up in histories and logs).
       if (SENSITIVE_QUERY_KEY.test(decodeQueryKeys(url))) return send(response, 400, { error: 'Sensitive values are never accepted in a URL.' });

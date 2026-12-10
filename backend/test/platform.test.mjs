@@ -380,3 +380,24 @@ test('pending deposit can be reopened with the same original invoice, never rege
   await c.service.wallet.checkDeposit(c.tester, c.dep.id);
   assert.equal(c.service.wallet.available(c.tester.id), 10n * CKB, 'credited exactly once');
 });
+
+test('bootstrap refuses until the account password was changed in the app', async () => {
+  const ctx = setup(); const owner = ctx.reg('owner');
+  assert.throws(() => ctx.admin.bootstrapSuperAdmin('owner@walk.test', 'host-bootstrap', { requirePasswordChange: true }), /Change this account password/);
+  ctx.service.changePassword(owner, { currentPassword: 'a-secure-password', newPassword: 'another-secure-one' });
+  assert.ok(ctx.admin.bootstrapSuperAdmin('owner@walk.test', 'host-bootstrap', { requirePasswordChange: true }).secret);
+});
+
+test('http: loopback-only admin hides /admin from forwarded (public) requests and ordinary sessions never become admin', async () => {
+  const c = await faucetCtx();
+  const server = createHttpServer({ service: c.service, admin: c.admin, faucet: c.faucet, platformSecret: 's', adminLoopbackOnly: true, requireHttps: true });
+  await new Promise(r => server.listen(0, '127.0.0.1', r)); const base = `http://127.0.0.1:${server.address().port}`;
+  try {
+    assert.equal((await fetch(`${base}/admin/api/me`)).status, 401, 'direct local reaches the auth check');
+    assert.equal((await fetch(`${base}/admin/api/me`, { headers: { 'x-forwarded-for': '1.2.3.4', 'x-forwarded-proto': 'https' } })).status, 404, 'public path is invisible');
+    assert.equal((await fetch(`${base}/admin`, { headers: { 'x-forwarded-for': '1.2.3.4', 'x-forwarded-proto': 'https' } })).status, 404, 'admin page is not served publicly');
+    assert.equal((await fetch(`${base}/v1/me`, { headers: { 'x-forwarded-proto': 'http' } })).status, 426, 'https still required for forwarded http');
+    const walk = c.service.createSession(c.tester.id).token;
+    assert.equal((await fetch(`${base}/admin/api/overview`, { headers: { authorization: `Bearer ${walk}` } })).status, 401);
+  } finally { server.close(); }
+});

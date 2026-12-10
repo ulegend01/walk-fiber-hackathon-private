@@ -16,7 +16,9 @@ const bearer = request => { const v = String(request.headers.authorization ?? ''
 /** Returns true when the request was handled. `readBody` parses JSON only for write methods. Errors propagate to the server's common handler. */
 export async function handlePlatform({ request, response, url, readBody, service, admin, faucet, secret, adminLoopbackOnly = false }) {
   const method = request.method, path = url.pathname;
+  const isLocal = ['127.0.0.1', '::1', '::ffff:127.0.0.1'].includes(request.socket?.remoteAddress) && !request.headers['x-forwarded-for'] && !request.headers['x-forwarded-proto'];
   const page = PAGES[path];
+  if (page && adminLoopbackOnly && !isLocal && path.startsWith('/admin')) return json(response, 404, { error: 'Not found.' });
   if (page && ['GET', 'HEAD'].includes(method)) {
     const file = resolve(PUBLIC, page[0]);
     if ((path.startsWith('/admin') && !admin) || (path.startsWith('/faucet') && !faucet) || !existsSync(file)) return json(response, 404, { error: 'Not found.' });
@@ -48,7 +50,7 @@ export async function handlePlatform({ request, response, url, readBody, service
   // ---- Walk Admin API
   if (path.startsWith('/admin/api/')) {
     if (!admin) return json(response, 404, { error: 'Not found.' });
-    const local = ['127.0.0.1', '::1', '::ffff:127.0.0.1'].includes(request.socket?.remoteAddress) && !request.headers['x-forwarded-for'];
+    const local = ['127.0.0.1', '::1', '::ffff:127.0.0.1'].includes(request.socket?.remoteAddress) && !request.headers['x-forwarded-for'] && !request.headers['x-forwarded-proto'];
     if (adminLoopbackOnly && !local) return json(response, 404, { error: 'Not found.' });
     if (method === 'POST' && path === '/admin/api/login') return json(response, 200, admin.login(await readBody(), requester));
     const actor = admin.authenticate(bearer(request));

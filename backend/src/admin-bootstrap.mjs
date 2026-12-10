@@ -11,7 +11,7 @@ const email = process.argv[2];
 if (!email) { console.error('Usage: node backend/src/admin-bootstrap.mjs <email>'); process.exit(2); }
 const database = openDatabase(process.env.WALK_DATABASE_PATH ?? resolve('backend', 'data', 'walk.sqlite'));
 const service = new WalkService({ database, fiber: null, attestation: null, rewardNetwork: 'disabled', walletEnabled: false });
-const result = new AdminService({ service, adminKey: loadAdminKey() }).bootstrapSuperAdmin(email);
+const result = new AdminService({ service, adminKey: loadAdminKey() }).bootstrapSuperAdmin(email, 'host-bootstrap', { requirePasswordChange: process.env.WALK_ALLOW_UNCHANGED_PASSWORD !== 'yes' });
 console.log(`Super administrator created for @${result.handle}.`);
 console.log('Add this to an authenticator app now. It is shown once and stored only in encrypted form:');
 console.log(`  secret : ${result.secret}`);
