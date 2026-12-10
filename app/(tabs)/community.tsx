@@ -1,6 +1,6 @@
 import { Link, router } from 'expo-router';
 import { useRefreshOn } from '../../src/data/refresh';
-import { Compass, Plus, Ticket } from 'lucide-react-native';
+import { ChevronRight, Compass, Plus, Ticket, UserRoundPlus } from 'lucide-react-native';
 import { useCallback, useRef, useState } from 'react';
 import { Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -9,7 +9,7 @@ import { apiRequest, getSharedUser, type SharedUser } from '../../src/api/client
 import { formatSteps } from '../../src/components/charts';
 import { SharingPanel } from '../../src/components/social';
 import type { SharingState } from '../../src/data/social';
-import { ActionButton, Avatar, SectionTitle, StatePanel, StatusPill } from '../../src/components/ui';
+import { Avatar, SectionTitle, StatePanel, StatusPill } from '../../src/components/ui';
 import { getProfile, listUserCommunities, type LocalCommunity } from '../../src/data/database';
 import { getOrCreateLocalSubjectId } from '../../src/data/session';
 import { useActivity } from '../../src/data/useActivity';
@@ -34,6 +34,7 @@ export default function SocialRoute() {
   const [account, setAccount] = useState<SharedUser | null | undefined>(undefined);
   const [overview, setOverview] = useState<Overview | null>(null);
   const [discover, setDiscover] = useState<Discoverable[]>([]);
+  const [friendsInfo, setFriendsInfo] = useState<{ friends: number; incoming: number } | null>(null);
   const [local, setLocal] = useState<LocalCommunity[]>([]);
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(true);
@@ -46,16 +47,18 @@ export default function SocialRoute() {
       setLocal(profile ? await listUserCommunities(profile.id) : []);
       const user = await getSharedUser(); setAccount(user);
       // A different account (or sign-out) must never keep showing the previous account's communities, even if the next fetch fails.
-      if (lastAccountId.current !== (user?.id ?? null)) { lastAccountId.current = user?.id ?? null; setOverview(null); setDiscover([]); }
+      if (lastAccountId.current !== (user?.id ?? null)) { lastAccountId.current = user?.id ?? null; setOverview(null); setDiscover([]); setFriendsInfo(null); }
       if (user) {
         const today = dateKey(new Date());
         const from = which === 'today' ? today : which === 'week' ? weekStart(today) : monthStart(today);
-        const [mine, open] = await Promise.all([
+        const [mine, open, people] = await Promise.all([
           apiRequest<Overview>(`/v1/social/overview?from=${from}&to=${today}`),
           apiRequest<{ communities: Discoverable[] }>('/v1/community-discovery'),
+          apiRequest<{ friends: unknown[]; incoming: unknown[] }>('/v1/friends'),
         ]);
+        setFriendsInfo({ friends: people.friends.length, incoming: people.incoming.length });
         setOverview(mine); setDiscover(open.communities.filter(group => !group.joined));
-      } else { setOverview(null); setDiscover([]); }
+      } else { setOverview(null); setDiscover([]); setFriendsInfo(null); }
     } catch (caught) { setError(caught instanceof Error ? caught.message : 'Communities could not be refreshed.'); }
     finally { setLoading(false); }
   }, []);
@@ -77,6 +80,13 @@ export default function SocialRoute() {
       </View>
 
       {account === undefined ? <StatePanel title="Loading your communities" body="Checking your account…" /> : !account ? <StatePanel title="Sign in to walk together" body="Communities, shared step totals and rankings need a Walk account. Your steps stay on this phone until you choose to share them." action={<Link href="/auth" style={styles.link}>Create account or sign in</Link>} /> : <>
+        <Pressable accessibilityRole="button" accessibilityLabel={friendsInfo?.incoming ? `Friends, ${friendsInfo.incoming} requests waiting` : 'Friends'} onPress={() => router.push('/friends')} style={styles.friendsRow}>
+          <View style={styles.friendsIcon}><UserRoundPlus color={colors.forest} size={20} /></View>
+          <View style={{ flex: 1 }}><Text style={styles.friendsTitle}>Friends</Text><Text style={styles.friendsSub}>{friendsInfo ? `${friendsInfo.friends} friend${friendsInfo.friends === 1 ? '' : 's'} · find people by username` : 'Find people by username'}</Text></View>
+          {friendsInfo?.incoming ? <View style={styles.friendsBadge}><Text style={styles.friendsBadgeText}>{friendsInfo.incoming} request{friendsInfo.incoming === 1 ? '' : 's'}</Text></View> : null}
+          <ChevronRight color={colors.muted} size={20} />
+        </Pressable>
+
         <SharingPanel activity={activity} onChange={() => void load(period)} onState={setShareState} />
 
         <View accessibilityRole="tablist" style={styles.segment}>{PERIODS.map(item => <Pressable key={item.key} accessibilityRole="tab" accessibilityState={{ selected: period === item.key }} onPress={() => setPeriod(item.key)} style={[styles.segItem, period === item.key && styles.segActive]}><Text style={[styles.segText, period === item.key && styles.segTextActive]}>{item.label}</Text></Pressable>)}</View>
@@ -108,8 +118,6 @@ export default function SocialRoute() {
         <SectionTitle aside={<Compass color={colors.moss} size={17} />}>Discover</SectionTitle>
         {discover.length ? discover.map(item => <Link key={item.id} href={{ pathname: '/community/[id]', params: { id: item.id } }} asChild><Pressable accessibilityRole="button" style={styles.card}><View style={styles.cardTop}><Avatar name={item.name} size={38} /><View style={styles.cardCopy}><Text style={styles.cardName}>{item.name}</Text><Text style={styles.cardSub}>{item.member_count} members · open to join</Text></View></View>{item.description ? <Text style={styles.empty}>{item.description}</Text> : null}</Pressable></Link>) : <StatePanel title="No open groups yet" body="Public communities appear here when they exist." />}
 
-        <SectionTitle>Friends</SectionTitle>
-        <StatePanel title="Walk with friends" body="Add friends by handle, compare weekly steps, and invite them to challenges. You choose what friends can see." action={<ActionButton label="Open friends" onPress={() => router.push('/friends')} />} />
       </>}
 
       {account === null && local.length ? <><SectionTitle>On this phone</SectionTitle>{local.map(item => <View key={item.id} style={styles.card}><Text style={styles.cardName}>{item.name}</Text><Text style={styles.cardSub}>{item.memberCount} member{item.memberCount === 1 ? '' : 's'} · local only</Text></View>)}</> : null}
@@ -118,6 +126,10 @@ export default function SocialRoute() {
 }
 
 const styles = StyleSheet.create({
+  friendsRow: { flexDirection: 'row', alignItems: 'center', gap: 12, backgroundColor: colors.card, borderColor: colors.border, borderWidth: 1, borderRadius: 18, padding: 14, minHeight: 64 },
+  friendsIcon: { width: 40, height: 40, borderRadius: 20, backgroundColor: colors.lime, alignItems: 'center', justifyContent: 'center' },
+  friendsTitle: { color: colors.ink, fontSize: 16, fontWeight: '900' }, friendsSub: { color: colors.muted, fontSize: 13, marginTop: 2 },
+  friendsBadge: { backgroundColor: colors.forest, borderRadius: 12, paddingHorizontal: 10, paddingVertical: 5 }, friendsBadgeText: { color: '#FFFFFF', fontSize: 12, fontWeight: '900' },
   screen: { backgroundColor: colors.background, flex: 1 }, content: { paddingBottom: 36, paddingHorizontal: 20, paddingTop: 12 },
   head: { alignItems: 'center', flexDirection: 'row', justifyContent: 'space-between' }, title: { color: colors.ink, fontSize: 28, fontWeight: '900', letterSpacing: -1 }, headActions: { flexDirection: 'row', gap: 8 },
   iconButton: { alignItems: 'center', backgroundColor: '#E8EBE3', borderRadius: 22, height: 44, justifyContent: 'center', width: 44 }, iconPrimary: { backgroundColor: colors.forest },
