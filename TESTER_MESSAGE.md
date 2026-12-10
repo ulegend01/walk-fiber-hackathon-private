@@ -1,31 +1,23 @@
-# Message to send to independent testers (ready to send once Alpha 2 is confirmed)
+# Message to forward to independent testers (Alpha 2)
 
-Only one thing is outstanding: confirm the download link serves the Alpha 2 file (checksum below), then send.
+Send this once the public download is confirmed as Alpha 2 (checksum in `ALPHA2_RELEASE_CHECKLIST.md`). Direct download: **https://[HOSTNAME REDACTED]/download/android** (page: https://[HOSTNAME REDACTED]).
 
 ---
 
-Hi! I'm building **Walk**, an Android fitness app: it reads your daily steps from Health Connect, lets you set goals and see Day/Week/Month/Year history, join challenges, add friends and form communities. It's an early alpha and I want honest feedback, including "this was confusing".
+Hi! I'm building **Walk**, an Android fitness app. It reads your daily steps from Health Connect and gives you goals, streaks, history, challenges, friends and communities. It's an early alpha and I'd love your honest feedback, especially "this was confusing".
 
-**What you need:** an Android 9+ phone with Health Connect (built in on Android 14+; a free Play Store app on Android 9-13) and some steps recorded by a fitness app, watch or the phone itself.
+**You need:** an Android 9+ phone with Health Connect (built in on Android 14+; a free Play Store app, "Health Connect by Android", on Android 9-13) and some steps recorded by your phone, watch or a fitness app.
 
 **Install**
-1. On your Android phone open: **https://[HOSTNAME REDACTED]** and tap **Download for Android**.
-2. When Android asks, allow your browser to install apps, then open the downloaded file and tap **Install**. (It is not from the Play Store, so Android shows a warning. That is expected for an alpha.)
-3. Open Walk, create an account with an email and password, and follow the onboarding.
-4. When asked, allow **step access** in Health Connect. Walk only reads steps. If you decline, Walk tells you it can't read steps instead of showing zeros.
+1. On your phone open https://[HOSTNAME REDACTED]/download/android (or tap **Download for Android** on https://[HOSTNAME REDACTED]).
+2. Android will ask to allow your browser to install apps. Allow it, open the downloaded file, tap **Install**. It isn't from the Play Store, so Android shows a warning. That's normal for an alpha.
+3. Open Walk. Choose **Create an account** (or **Explore Walk first** and create one later when you want friends or communities).
+4. When Walk asks for step access, tap Allow. It reads step totals only. If you decline, Walk tells you and offers a way to turn it on later in Settings.
 
-**Please try (about 15 minutes)**
-- Check Home and Activity (Day, Week, Month, Year). Do the numbers match your other fitness app?
-- Change your daily goal; join a free challenge.
-- Social tab: add a friend by username (ask me for a second tester to pair with), create a community, turn step-sharing on and off.
-- Close and reopen the app; sign out and back in.
+**Please try (about 15 minutes):** look at Home and Activity (Day/Week/Month/Year); change your daily goal; join a free challenge; in Social add a friend by username (ask me for another tester to pair with) and create or join a community; close and reopen the app; try it once without internet.
 
-**Feedback:** Settings → **Send feedback**. Please include your phone model and Android version, what you did, and what you expected. Screenshots by message are welcome.
+**Feedback:** Settings → **Send feedback**, or reply to me. Please include your phone model, Android version, what you did and what you expected. The checklist in `TESTER_CHECKLIST.md` lists what I'm hoping to learn.
 
-**Known limits**
-- It is an alpha: bugs are likely, and the server runs on the developer's computer, so it can be offline for a while. If sign-up or sync says it can't reach the service, try again later and tell me.
-- Distance and calories are estimates from steps, not measurements. Walk only syncs when you open it (no background sync).
-- Wallet and sponsored reward features are restricted to a small set of approved test accounts and use test money only; you do not need them.
-- Your steps stay on your phone unless you turn sharing on.
+**Good to know:** it's an alpha, so bugs are likely. The server runs on my computer and can be offline for a while: if sign-up or sync says it can't reach Walk, try again later and tell me. Distance and calories are estimates from steps. Your steps stay on your phone unless you turn sharing on. No wallet or payment is needed; reward features are limited to approved test accounts using test money.
 
 Thank you!
