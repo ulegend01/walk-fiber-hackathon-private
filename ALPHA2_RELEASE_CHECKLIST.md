@@ -28,3 +28,9 @@ Candidate under test: `artifacts/walk-alpha2-candidate9.apk`, SHA-256 `fbacdacb0
 - Fix (owner, 1 minute): run `sdkmanager --sdk_root=C:\Users\[LOCAL USER PATH REDACTED]\AppData\Local\Android\Sdk --licenses` in a terminal and accept; then the install can resume.
 - Alternative: a second physical Android phone for fresh-install and upgrade testing.
 - An emulator build would be x86_64 and point at the isolated fixture server (`backend/test-env/build-emulator-apk.sh`, built: `artifacts/walk-emulator-x86_64-fixture.apk`). Results from it apply to the app code, **not** to the exact ARM64 release artifact.
+
+### Emulator blocker: corrected diagnosis (later, same day)
+- The licence was **not** the cause: the package metadata says it uses `android-sdk-license`, which was already accepted. The SDK's `sdkmanager`/`android` CLI simply hangs without output (also after the owner accepted licences and with the stale 2026-12-03 partial NDK download present).
+- Workaround in progress, no duplicate processes: the official image zip (`https://dl.google.com/android/repository/sys-img/google_apis/x86_64-34_r14.zip`, 1.56 GB, SHA-1 `e0f6c9a0691aa27bd597d0deb1bcfdc943ac8ca7` from Google's repository manifest) is downloading with a resumable `curl` to `C:\Users\[LOCAL USER PATH REDACTED]\emu-dl\`. Measured speed about 200 KB/s, so roughly 2 hours. Not unpacked or verified yet.
+- RAM: about 2 GB free (Windows memory compression holds ~3 GB; browsers use ~2.5 GB). An emulator needs a 2 GB guest; it will only run well after browsers are closed.
+- Decision: emulator is deferred, not a gate. A second physical Android device running the exact ARM64 APK is the preferred fresh-install/upgrade test.
