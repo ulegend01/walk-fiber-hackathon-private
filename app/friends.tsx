@@ -6,6 +6,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { apiRequest, getSharedUser } from '../src/api/client';
 import { formatSteps } from '../src/components/charts';
+import { emitDataChanged } from '../src/data/refresh';
 import { KeyboardAwareScrollView } from '../src/components/keyboard';
 import { ActionButton, Avatar, StatePanel } from '../src/components/ui';
 import { addDays, dateKey, weekStart } from '../src/domain';
@@ -42,7 +43,7 @@ export default function Friends() {
 
   async function run(work: () => Promise<unknown>, done?: string) {
     setError(''); setMessage('');
-    try { await work(); await load(); if (done) setMessage(done); } catch (caught) { setError(caught instanceof Error ? caught.message : 'That did not work.'); }
+    try { await work(); emitDataChanged('friends'); await load(); if (done) setMessage(done); } catch (caught) { setError(caught instanceof Error ? caught.message : 'That did not work.'); }
   }
   async function search() {
     setError(''); setMessage('');

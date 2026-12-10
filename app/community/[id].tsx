@@ -60,6 +60,15 @@ export default function CommunityDetailRoute() {
       finally { setBusy(false); }
     } }]);
   }
+  function removeMember(member: Member) {
+    if (!community) return;
+    Alert.alert(`Remove ${member.display_name}?`, 'They will leave this community and stop appearing in its totals and rankings. Their own step history and any rewards they have earned are not erased. They can rejoin if the community is public or they are invited again.', [{ text: 'Cancel', style: 'cancel' }, { text: 'Remove', style: 'destructive', onPress: async () => {
+      try { setBusy(true); setError(''); await apiRequest(`/v1/communities/${community.id}/members/${member.user_id}`, { method: 'DELETE' }); emitDataChanged('community'); await refresh(); }
+      catch (caught) { setError(caught instanceof Error ? caught.message : 'Could not remove this member.'); }
+      finally { setBusy(false); }
+    } }]);
+  }
+  const canRemove = (member: Member) => Boolean(account) && member.user_id !== account?.id && member.role !== 'owner' && (community?.role === 'owner' || (community?.role === 'moderator' && member.role === 'member'));
   async function invitePeople() {
     if (!community) return;
     try {
@@ -83,7 +92,7 @@ export default function CommunityDetailRoute() {
       <SectionTitle aside={community.role === 'owner' || community.role === 'moderator' ? <Pressable accessibilityRole="button" disabled={busy} onPress={invitePeople} style={styles.shareButton}><Share2 color={colors.forest} size={15}/><Text style={styles.shareText}>Invite</Text></Pressable> : undefined}>Members</SectionTitle>
       {invite ? <View style={styles.invite}><Text style={styles.inviteTitle}>One-use invitation</Text><Text selectable style={styles.inviteCode}>{invite}</Text><Text style={styles.inviteHelp}>Share sheet opened. This code expires after one use or seven days.</Text></View> : null}
       {error ? <Text accessibilityRole="alert" style={styles.error}>{error}</Text> : null}
-      {members.length ? members.map(member => <View key={member.user_id} style={styles.memberRow}><Avatar name={member.display_name} size={38}/><View style={styles.memberCopy}><Text style={styles.memberName}>{member.display_name}</Text><Text style={styles.memberHandle}>@{member.handle} · {member.role}</Text></View></View>) : <StatePanel title={loading ? 'Loading members' : 'No members to show'} body="Membership information will appear here." />}
+      {members.length ? members.map(member => <View key={member.user_id} style={styles.memberRow}><Avatar name={member.display_name} size={38}/><View style={styles.memberCopy}><Text style={styles.memberName}>{member.display_name}</Text><Text style={styles.memberHandle}>@{member.handle} · {member.role}</Text></View>{canRemove(member) ? <Pressable accessibilityRole="button" accessibilityLabel={`Remove ${member.display_name}`} disabled={busy} onPress={() => removeMember(member)} style={{ minHeight: 44, minWidth: 44, paddingHorizontal: 10, justifyContent: 'center' }}><Text style={{ color: colors.danger, fontWeight: '800', fontSize: 13 }}>Remove</Text></Pressable> : null}</View>) : <StatePanel title={loading ? 'Loading members' : 'No members to show'} body="Membership information will appear here." />}
       {account && community.role ? <><SectionTitle>Movement</SectionTitle><CommunityMovement communityId={community.id} today={dateKey(new Date())} canSetGoal={community.role === 'owner' || community.role === 'moderator'} /></> : null}
       {account && community.role ? <Pressable accessibilityRole="button" disabled={busy} onPress={leave} style={{ alignSelf: 'center', padding: 14, minHeight: 48, justifyContent: 'center' }}><Text style={{ color: colors.danger, fontWeight: '800', textDecorationLine: 'underline' }}>Leave community</Text></Pressable> : null}
     </> : null}
