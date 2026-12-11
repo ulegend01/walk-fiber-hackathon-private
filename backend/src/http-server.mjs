@@ -40,13 +40,28 @@ export function createHttpServer({ service, allowedOrigins = [], publicHtml = ''
         // Counted as a download REQUEST only (not an install); the visitor is stored as a salted hash.
         if (request.method === 'GET') try { recordDownload(service.db, { clientClass: /android/i.test(String(request.headers['user-agent'] ?? '')) ? 'android' : 'other', visitor: clientKey(request), secret: platformSecret, source: url.searchParams.get('src') }); } catch { /* counting must never block a download */ }
         const stats = statSync(androidApkPath);
-        response.statusCode = 200;
+        // Phones resume interrupted downloads with a Range request; without it every stall restarts a 54 MB transfer from zero.
+        let start = 0; let end = stats.size - 1; let status = 200;
+        const range = /^bytes=(\d*)-(\d*)$/.exec(String(request.headers.range ?? ''));
+        if (range && (range[1] !== '' || range[2] !== '')) {
+          if (range[1] === '') { start = Math.max(0, stats.size - Number(range[2])); } else { start = Number(range[1]); if (range[2] !== '') end = Math.min(end, Number(range[2])); }
+          if (start > end || start >= stats.size) { response.writeHead(416, { 'content-range': `bytes */${stats.size}` }); response.end(); return; }
+          status = 206;
+        }
+        const length = end - start + 1;
+        response.statusCode = status;
         response.setHeader('content-type', 'application/vnd.android.package-archive');
-        response.setHeader('content-length', stats.size);
+        response.setHeader('content-length', length);
+        response.setHeader('accept-ranges', 'bytes');
+        if (status === 206) response.setHeader('content-range', `bytes ${start}-${end}/${stats.size}`);
         response.setHeader('content-disposition', 'attachment; filename="Walk-Android.apk"');
         response.setHeader('cache-control', 'no-cache');
         if (request.method === 'HEAD') { response.end(); return; }
-        createReadStream(androidApkPath).pipe(response);
+        const began = Date.now(); const stream = createReadStream(androidApkPath, { start, end });
+        // Log how each download ended, so a stalled or abandoned transfer is visible in the API log (the request alone only proves it started).
+        response.on('close', () => { console.warn(`[download] ${response.writableFinished ? 'completed' : 'ABORTED'} status=${status} bytes=${response.socket?.bytesWritten ?? '?'} of ${length} in ${((Date.now() - began) / 1000).toFixed(1)}s`); });
+        stream.on('error', () => response.destroy());
+        stream.pipe(response);
         return;
       }
       if (['GET', 'HEAD'].includes(request.method) && url.pathname === '/health') return send(response, 200, { status: 'ok' });

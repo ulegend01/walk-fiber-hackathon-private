@@ -113,6 +113,14 @@ test('APK download is public, served only from the configured file, and a missin
   assert.equal(head.status, 200);
   assert.equal(head.headers.get('content-length'), String('PK-test-apk'.length));
   assert.equal((await fetch(`http://127.0.0.1:${missing.address().port}/download/%2e%2e/release.apk`)).status, 401);
+  // Resumable downloads: a phone that stalls asks for the rest, not the whole file again.
+  const url = `http://127.0.0.1:${missing.address().port}/download/android`;
+  assert.equal(response.headers.get('accept-ranges'), 'bytes');
+  const part = await fetch(url, { headers: { range: 'bytes=3-6' } });
+  assert.equal(part.status, 206); assert.equal(part.headers.get('content-range'), 'bytes 3-6/11'); assert.equal(await part.text(), 'test');
+  const tail = await fetch(url, { headers: { range: 'bytes=-4' } }); assert.equal(tail.status, 206); assert.equal(await tail.text(), '-apk');
+  const open = await fetch(url, { headers: { range: 'bytes=5-' } }); assert.equal(await open.text(), 'st-apk');
+  assert.equal((await fetch(url, { headers: { range: 'bytes=99-' } })).status, 416);
 });
 
 test('web password field never demands more than the server and Android app accept', () => {
