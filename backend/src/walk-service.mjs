@@ -595,7 +595,8 @@ export class WalkService {
     return Boolean(row && row.funding_status === 'confirmed' && this.hasRole(row.sponsor_id, 'sponsor'));
   }
   isDemoParticipantId(user, challengeId) {
-    if (this.demoPolicy?.mode === 'human-review-v1' && this.demoPolicy.challengeIds.has(challengeId)) return this.demoPolicy.participantIds.has(user.id);
+    // The legacy allowlist still grants its listed people, but is no longer the only way in: the default access policy applies too.
+    if (this.demoPolicy?.mode === 'human-review-v1' && this.demoPolicy.challengeIds.has(challengeId) && this.demoPolicy.participantIds.has(user.id)) return true;
     if (!this.isRoleBasedChallenge(challengeId)) return false;
     const sponsor = this.db.prepare('SELECT sponsor_id FROM sponsored_challenges WHERE id=?').get(challengeId)?.sponsor_id;
     return user.id !== sponsor && this.hasRole(user.id, 'reward_participant') && this.hasRole(user.id, 'wallet_user');
@@ -604,7 +605,7 @@ export class WalkService {
   isDemoReviewer(user, challenge) {
     if (this.rewardNetwork !== 'testnet') return false;
     if (this.demoPolicy?.mode === 'human-review-v1' && this.demoPolicy.challengeIds.has(challenge.id)) {
-      return Boolean(this.demoPolicy.reviewerIds.has(user.id) && user.role === 'sponsor' && challenge.sponsor_id === user.id);
+      if (this.demoPolicy.reviewerIds.has(user.id) && user.role === 'sponsor' && challenge.sponsor_id === user.id) return true;
     }
     if (!this.isRoleBasedChallenge(challenge.id)) return false;
     return (challenge.sponsor_id === user.id && this.hasRole(user.id, 'sponsor')) || (this.hasRole(user.id, 'reviewer') && user.id !== challenge.sponsor_id);
@@ -1529,6 +1530,14 @@ export class WalkService {
     this.audit(user.id, 'challenge.funding_confirmed', 'challenge', challengeId, { paymentHash: challenge.funding_payment_hash });
     this.wallet.mirrorExternalFunding(this.getChallenge(challengeId));
     return this.getChallenge(challengeId);
+  }
+
+  /** Background: confirms campaigns whose external funding invoice has been paid, without the sponsor having to reopen the app. */
+  async reconcilePendingFunding(limit = 50) {
+    if (this.rewardNetwork !== 'testnet') return { checked: 0, confirmed: 0 };
+    const rows = this.db.prepare("SELECT id,sponsor_id FROM sponsored_challenges WHERE funding_status='pending' AND funding_payment_hash IS NOT NULL ORDER BY created_at LIMIT ?").all(limit); let confirmed = 0;
+    for (const row of rows) { try { const result = await this.verifyChallengeFunding({ id: row.sponsor_id }, row.id); if (result.funding_status === 'confirmed') confirmed += 1; } catch { /* retry next round */ } }
+    return { checked: rows.length, confirmed };
   }
 
   listChallenges(user) {

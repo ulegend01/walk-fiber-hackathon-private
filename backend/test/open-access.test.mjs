@@ -71,3 +71,30 @@ test('a restriction removes access even when the default policy allows it', asyn
   assert.throws(() => w.service.wallet.assertEnabled(u), /limited|authorised/);
   assert.equal(w.service.isDemoParticipantId(u, 'x'), false);
 });
+
+test('paid deposits and campaign funding are reconciled in the background, exactly once, without the owner reopening the app', async () => {
+  const w = openWorld(); const u = w.reg('dana'); w.fiber.autoPay = false;
+  const dep = await w.service.wallet.createDeposit(u, { amountShannons: String(CKB) });
+  assert.deepEqual(await w.service.wallet.reconcilePendingDeposits(), { checked: 1, credited: 0 }, 'unpaid stays pending');
+  const hash = [...w.fiber.own.keys()][0]; w.fiber.paid.add(hash);
+  assert.deepEqual(await w.service.wallet.reconcilePendingDeposits(), { checked: 1, credited: 1 });
+  assert.deepEqual(await w.service.wallet.reconcilePendingDeposits(), { checked: 0, credited: 0 }, 'nothing left to credit twice');
+  assert.equal(w.service.wallet.available(u.id), CKB); assert.equal((await w.service.wallet.checkDeposit(u, dep.id)).status, 'credited'); assert.equal(w.service.wallet.available(u.id), CKB, 'opening it later does not credit again');
+  const c = await w.service.createSponsoredChallenge(u, { title: 'Pending fund', description: 'Background funding check', startsOn: iso(new Date()), endsOn: iso(new Date(Date.now() + 5 * DAY)), targetSteps: 300, rewardPerUser: String(CKB / 4n), maxRewardedParticipants: 1, budgetShannons: String(CKB / 2n) });
+  assert.equal(c.fundingStatus ?? c.funding_status, 'pending');
+  assert.deepEqual(await w.service.reconcilePendingFunding(), { checked: 1, confirmed: 0 });
+  w.fiber.paid.add([...w.fiber.own.keys()].at(-1));
+  assert.deepEqual(await w.service.reconcilePendingFunding(), { checked: 1, confirmed: 1 });
+  assert.equal(w.service.getChallenge(c.id).funding_status, 'confirmed'); ledgerBalanced(w);
+});
+
+test('legacy allowlisted campaigns also admit ordinary participants; sponsors of other campaigns may participate; nobody approves their own evidence', async () => {
+  const w = openWorld(); const s1 = w.reg('spone'); const s2 = w.reg('sptwo'); const listed = w.reg('listed');
+  const c = await w.campaign(s1, { title: 'Legacy listed', rewardPerUser: String(CKB / 4n), maxRewardedParticipants: 3, budgetShannons: String(CKB) });
+  w.service.demoPolicy = { mode: 'human-review-v1', challengeIds: new Set([c.id]), participantIds: new Set([listed.id]), reviewerIds: new Set([s1.id]), adminReviewerIds: new Set() };
+  w.join(s2, c.id); const ev = w.evidence(s2, c.id, 400);
+  assert.throws(() => approve(w, s2, ev), /review|authorized|sponsor|own/i, 'a participant (even a sponsor elsewhere) cannot approve their own evidence');
+  approve(w, s1, ev); await w.service.wallet.claimToWallet(s2, c.id); assert.equal(w.service.wallet.available(s2.id), CKB / 4n);
+  const own = await w.campaign(s2, { title: 'Second sponsor campaign', rewardPerUser: String(CKB / 4n), maxRewardedParticipants: 1, budgetShannons: String(CKB / 2n) });
+  assert.throws(() => w.evidence(s2, own.id, 400), /./, 'cannot submit to your own campaign'); ledgerBalanced(w);
+});

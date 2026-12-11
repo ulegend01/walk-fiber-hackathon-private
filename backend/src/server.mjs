@@ -62,6 +62,8 @@ server.listen(port, host, () => {
     const walletTimer = setInterval(() => { service.wallet.processWithdrawals().catch(error => logPayoutWorkerFailure('wallet', error)); }, 15_000);
     walletTimer.unref?.();
     service.wallet.processWithdrawals().catch(error => logPayoutWorkerFailure('wallet-startup', error));
+    let reconciling = false; const reconcileTimer = setInterval(async () => { if (reconciling) return; reconciling = true; try { await service.wallet.reconcilePendingDeposits(); await service.reconcilePendingFunding(); } catch (error) { logPayoutWorkerFailure('reconcile', error); } finally { reconciling = false; } }, 20_000);
+    reconcileTimer.unref?.();
   }
 });
 
