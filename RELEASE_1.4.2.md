@@ -1,12 +1,12 @@
-# Walk 1.4.2 (versionCode 12), "Candidate 13"
+# Walk 1.4.2 (versionCode 12), alpha 3: PUBLISHED 2026-12-11
 
-**Status: built and installed on the owner's Xiaomi 13T as an in-place upgrade (data preserved). NOT yet published.** The public download is still Alpha 2 (1.4.0, versionCode 10, SHA-256 `7f9223e557a5402831e4a75853fa6f75f70fe3c659d6b7ae247f270a2def7664`), kept as the rollback artifact (`artifacts/Walk-1.4.0-alpha2-arm64.apk`).
+**Status: published.** Public URL: https://[HOSTNAME REDACTED]/download/android . Re-downloaded through the public URL and compared: identical. Built from git commit `7c80cd9` (app code); backend serving it is the commit tagged `checkpoint-release-1.4.2`.
 
 | | |
 |---|---|
-| File | `artifacts/Walk-1.4.2-candidate13-arm64.apk` |
-| Size | 53,947,675 bytes |
-| SHA-256 | `bdf0f9dc1a0980b4c514f760d7db53edebe9171abb0564f056168258a0aa784d` |
+| File | `artifacts/Walk-1.4.2-arm64.apk` |
+| Size | 53,948,459 bytes |
+| SHA-256 | `4a44d483b2fc06755dd82defb50e240ef1bd3aa413e1505f063d6040e746e08a` |
 | Signer certificate SHA-256 | `fac61745dc0903786fb9ede62a962b399f7348f0bb6f899b8332667591033b9c` (same as Alpha 2; an Android debug certificate: acceptable for sideloaded alpha, not for a store) |
 | Embedded API | https://[HOSTNAME REDACTED] (found in the JS bundle) |
 | Secret/fixture scan | no `fixture`, `.sqlite`, `.env`, `secret` entries in the APK |
@@ -26,9 +26,19 @@
 ## Not yet verified on a device
 Campaign create/fund/join/evidence/review/claim, milestone claim, withdrawal, close-and-return, friends, communities, light/dark audit. These need the owner's funds or independent phones (see `CAMPAIGN_TEST_PLAN.md`).
 
-## Publication checklist (run when approved)
-1. `copy artifacts\Walk-1.4.2-candidate13-arm64.apk` to the served path and change `androidApkPath` in `backend/src/server.mjs` (currently the Alpha 2 file).
-2. `powershell -File backend\restart-api.ps1`.
-3. Download through https://[HOSTNAME REDACTED]/download/android and compare SHA-256 with the table above.
-4. Turn on faucet ownership proof: `node backend/src/admin-host-config.mjs policy --ticket true --reason "..."` (Alpha 2 users are then told to update).
-5. Update the website text and send `TESTER_MESSAGE.md`.
+## Published steps (done)
+1. APK path in `backend/src/server.mjs` now `artifacts/Walk-1.4.2-arm64.apk`; website text and checksum updated; API restarted with a snapshot first.
+2. Public download fetched over https: size and SHA-256 match; `aapt2` shows package `com.walklab.healthconnect`, 1.4.2 / 12; signer fac61745…b9c.
+3. Faucet ownership proof switched on (`faucetRequireTicket: true`), recorded as a host-cli policy change.
+4. The installed copy on the owner's 13T was pulled and hashed: identical to the public file.
+
+## Scan result
+No private keys, fixture strings, database or key files, or cloudflare/test endpoints in the APK. The only `localhost` strings are the app's own URL-safety regexes and React Native's default dev-server constant; the only server address is [HOSTNAME REDACTED].
+
+## Upgrade safety
+[PERSONAL ACTIVITY DETAILS REMOVED]
+
+## Rollback strategy (Android refuses a lower versionCode over a higher one)
+- **Never** ask users to uninstall: that deletes their local history.
+- If 1.4.2 has a serious fault, build a **corrective release with a higher versionCode** (1.4.3, versionCode 13) from the last good source, so it installs over 1.4.2 and keeps data: check out tag `release-1.4.0-alpha2` (or the fixed 1.4.2 commit) in a separate worktree, set `versionCode 13`/`versionName 1.4.3` in `app.json` and `android/app/build.gradle`, build with the same signing key, publish it the same way.
+- Backend side: faucet ownership proof can be turned off instantly (`admin-host-config.mjs policy --ticket false`); every deploy has a pre-deploy database snapshot; the Alpha 2 APK stays at `artifacts/Walk-1.4.0-alpha2-arm64.apk` (not served).

@@ -111,3 +111,17 @@ test('a shared campaign link shows the public facts (places left, goal, reward) 
   assert.doesNotMatch(html, /<b>walk<\/b>/, 'titles are escaped'); assert.doesNotMatch(html, /sharer|walker|@walk\.test/, 'no people are named');
   assert.equal((await fetch(`${base}/c/chl_00000000-0000-0000-0000-000000000000`)).status, 404);
 });
+
+test('analytics: polling the wallet is one event, server events never count as active users, background reconciliation records nothing', async t => {
+  const { createHttpServer } = await import('../src/http-server.mjs'); const { AdminViews } = await import('../src/admin-views.mjs');
+  const w = openWorld(); const u = w.reg('poller'); const session = w.service.createSession(u.id).token;
+  const server = createHttpServer({ service: w.service, androidApkPath: '', admin: w.admin }); await new Promise(r => server.listen(0, '127.0.0.1', r)); t.after(() => server.close());
+  const base = `http://127.0.0.1:${server.address().port}`; const get = p => fetch(base + p, { headers: { authorization: `Bearer ${session}` } });
+  for (let i = 0; i < 6; i += 1) assert.equal((await get('/v1/wallet')).status, 200);
+  const dep = await w.service.wallet.createDeposit(u, { amountShannons: String(CKB) }); for (let i = 0; i < 5; i += 1) await get(`/v1/wallet/deposits/${dep.id}`);
+  const count = name => w.database.prepare('SELECT COUNT(*) n FROM analytics_events WHERE name=?').get(name).n;
+  assert.equal(count('wallet_opened'), 1, 'six polls, one event'); assert.equal(count('deposit_reopened'), 1);
+  const before = w.database.prepare('SELECT COUNT(*) n FROM analytics_events').get().n; await w.service.wallet.reconcilePendingDeposits(); await w.service.reconcilePendingFunding();
+  assert.equal(w.database.prepare('SELECT COUNT(*) n FROM analytics_events').get().n, before, 'reconciliation is not user activity');
+  assert.equal(new AdminViews(w.admin).overview('7d').active.dau, 0, 'server events do not make anyone an active user');
+});

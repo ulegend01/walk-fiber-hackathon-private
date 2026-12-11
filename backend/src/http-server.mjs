@@ -53,7 +53,7 @@ export function createHttpServer({ service, allowedOrigins = [], publicHtml = ''
       }
       const body = ['POST', 'PUT', 'PATCH', 'DELETE'].includes(request.method) ? await readJson(request) : {};
       /** Server-observed usage events (what the API actually did), so figures cover every app version. Never stores request content. */
-      const observe = (userId, name) => { try { recordEvents(service.db, { userId, events: [{ name, props: { source: 'server' } }] }); } catch { /* analytics never affects a request */ } };
+      const observe = (userId, name) => { try { /* polling must not look like engagement: one event per person per kind per 15 minutes */ if (userId && service.db.prepare("SELECT 1 FROM analytics_events WHERE user_id=? AND name=? AND ts>? AND props_json LIKE '%server%' LIMIT 1").get(userId, name, new Date(Date.now() - 15 * 60_000).toISOString())) return; recordEvents(service.db, { userId, events: [{ name, props: { source: 'server' } }] }); } catch { /* analytics never affects a request */ } };
       if (request.method === 'POST' && url.pathname === '/v1/auth/register') { const result = service.register(body); observe(result.user?.id ?? null, 'account_created'); return send(response, 201, result); }
       if (request.method === 'POST' && url.pathname === '/v1/auth/login') { const result = service.login(body); observe(result.user?.id ?? null, 'signed_in'); return send(response, 200, result); }
       if (request.method === 'POST' && url.pathname === '/v1/account/password') return send(response, 200, service.changePassword(service.authenticate(bearer(request)), body));
