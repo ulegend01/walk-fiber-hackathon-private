@@ -248,3 +248,20 @@ test('WALLET REWARDS: one authoritative calculation; only reached, approved, unc
   assert.equal((await w.service.wallet.dashboard(sponsor)).rewards.length, 0);
   ledgerBalanced(w);
 });
+
+test('BACKWARD COMPATIBILITY: every field the published 1.4.7 app reads from Wallet, Rewards and Withdraw is still served with the same type', async () => {
+  const w = openWorld(); const sponsor = w.reg('sponsor'); const a = w.reg('alice');
+  const c = await w.campaign(sponsor, { title: 'Compat fixed', rewardPerUser: String(CKB / 2n), maxRewardedParticipants: 1, budgetShannons: String(CKB) });
+  w.join(a, c.id); approve(w, sponsor, w.evidence(a, c.id, 400));
+  const d = await w.service.wallet.dashboard(a);
+  assert.equal(typeof d.enabled, 'boolean');
+  for (const k of ['availableShannons', 'reservedCampaignShannons', 'lifetimeRewardsReceivedShannons']) assert.equal(typeof d[k], 'string', k);
+  for (const k of ['pendingDeposits', 'pendingWithdrawals', 'awaitingFunding', 'rewardsToClaim', 'rewardsUnderReview', 'rewardsReceived', 'history']) assert.ok(Array.isArray(d[k]), k);
+  const r = d.rewardsToClaim[0]; for (const k of ['challengeId', 'title', 'amountShannons']) assert.equal(typeof r[k], 'string', k); assert.equal(typeof r.canCreditToWallet, 'boolean');
+  await w.service.wallet.claimToWallet(a, c.id);
+  const after = await w.service.wallet.dashboard(a); const got = after.rewardsReceived[0];
+  for (const k of ['kind', 'amountShannons', 'title', 'at']) assert.equal(typeof got[k], 'string', k);
+  for (const k of ['id', 'kind', 'status', 'at', 'deltaShannons']) assert.equal(typeof after.history[0][k], 'string', k);
+  const claims = w.service.listClaims(a); for (const k of ['id', 'challenge_id', 'amount_shannons', 'status']) assert.ok(k in claims[0], k);
+  const ch = w.service.challengeDetail ? w.service.getChallenge(c.id) : null; for (const k of ['target_steps', 'reward_per_user', 'starts_on', 'ends_on', 'title']) assert.ok(ch[k] !== undefined, k);
+});
