@@ -85,7 +85,7 @@ export function ShareArt({ card, format = 'post', sample = false }: { card: Shar
     const hit = card.steps >= card.goal; const pct = card.steps / Math.max(1, card.goal); const size = story ? 270 : 224; const cy = story ? 250 : 205;
     return frame(DEEP,
       <Scene H={H} id={id} top="#0E3A2D" bottom="#2C7A62">
-        <Defs><RadialGradient id={`${id}-sun`} cx="0.5" cy="0.5" r="0.5"><Stop offset="0" stopColor={SUN} stopOpacity="0.55" /><Stop offset="1" stopColor={SUN} stopOpacity="0" /></RadialGradient></Defs>
+        <Defs><RadialGradient id={`${id}-sun`} cx="0.5" cy="0.5" r="0.5"><Stop offset="0" stopColor="#8FF0C4" stopOpacity="0.38" /><Stop offset="1" stopColor="#8FF0C4" stopOpacity="0" /></RadialGradient></Defs>
         <Circle cx={CARD_W / 2} cy={cy} r={size * 0.95} fill={`url(#${id}-sun)`} />
         {hit ? <Confetti H={H} seed={7} palette={[LIME, SUN, CORAL, '#FFFFFF', TEAL]} /> : <><Sparkle x={52} y={96} r={7} color={LIME} /><Sparkle x={314} y={150} r={5} color={BUTTER} /><Sparkle x={300} y={H * 0.62} r={6} color={LIME} o={0.8} /></>}
         <Hills H={H} c1="#2F8A6C" c2="#1F6B53" c3="#14503E" />
@@ -157,7 +157,7 @@ export function ShareArt({ card, format = 'post', sample = false }: { card: Shar
     const hits = card.days.filter(d => d.steps >= card.goal).length; const avg = Math.round(total / Math.max(1, card.days.length)); const topDay = card.days.reduce((a, d) => (d.steps > a.steps ? d : a), card.days[0]);
     return frame(DEEP,
       <Scene H={H} id={id} top="#0E3A2D" bottom="#1F6B53">
-        <Defs><RadialGradient id={`${id}-sun`} cx="0.5" cy="0.5" r="0.5"><Stop offset="0" stopColor={SUN} stopOpacity="0.5" /><Stop offset="1" stopColor={SUN} stopOpacity="0" /></RadialGradient></Defs>
+        <Defs><RadialGradient id={`${id}-sun`} cx="0.5" cy="0.5" r="0.5"><Stop offset="0" stopColor="#8FF0C4" stopOpacity="0.32" /><Stop offset="1" stopColor="#8FF0C4" stopOpacity="0" /></RadialGradient></Defs>
         <Circle cx={CARD_W * 0.8} cy={60} r={150} fill={`url(#${id}-sun)`} /><Sparkle x={40} y={H * 0.36} r={6} color={LIME} /><Sparkle x={330} y={H * 0.5} r={5} color={BUTTER} />
       </Scene>,
       <>
