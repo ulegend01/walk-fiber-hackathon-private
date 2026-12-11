@@ -9,10 +9,10 @@ import { KeyboardAwareScrollView as ScrollView } from '../src/components/keyboar
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { apiRequest } from '../src/api/client';
+import { RewardRow, type RewardItem } from '../src/components/reward-row';
 import { ActionButton, SectionTitle, StatePanel, StatusPill } from '../src/components/ui';
 import { normalizePayoutInvoice } from '../src/domain';
 import { colors } from '../src/theme';
-import { RewardRow, type RewardItem } from '../src/components/reward-row';
 
 type Claim = { id: string; challenge_id: string; amount_shannons: string; status: 'queued' | 'paying' | 'paid' | 'failed'; payment?: { label: string; detail: string; phase: string }; fiber_payment_hash: string | null; failure_reason: string | null; created_at: string; paid_at: string | null };
 type Eligibility = { eligible: boolean; funded: boolean; joined: boolean; verifiedSteps: number; targetSteps: number; claimStatus: string | null; reason: string | null };
@@ -24,11 +24,6 @@ export default function ClaimsRoute() {
   const [walletOn, setWalletOn] = useState(false); const [showExternal, setShowExternal] = useState(false); const [credited, setCredited] = useState(false); const [invoice, setInvoice] = useState(''); const [claims, setClaims] = useState<Claim[]>([]); const [message, setMessage] = useState(''); const [eligibility, setEligibility] = useState<Eligibility | null>(null); const [challenge, setChallenge] = useState<Challenge | null>(null); const [loading, setLoading] = useState(true); const [busy, setBusy] = useState(false);
 
   const [rewards, setRewards] = useState<RewardItem[]>([]); const [claimNotice, setClaimNotice] = useState('');
-  async function claimFromList(item: RewardItem) {
-    setClaimNotice(''); setMessage('');
-    try { const r = await apiRequest<{ amountShannons: string }>(`/v1/wallet/claim/${item.challengeId}`, { method: 'POST', body: '{}' }); setClaimNotice(`${formatCkb(r.amountShannons)} CKB was added to your Walk Wallet. This is a wallet credit, not a Fiber payment.`); emitDataChanged('wallet', 'claims', 'challenges'); await refresh(); }
-    catch (caught) { setMessage(caught instanceof Error ? caught.message : 'Could not claim this reward. Nothing was charged.'); await refresh(); }
-  }
   const refresh = useCallback(async () => {
     setLoading(true); setMessage('');
     try {
@@ -47,6 +42,11 @@ export default function ClaimsRoute() {
     } catch (caught) { setMessage(caught instanceof Error ? caught.message : 'Reward status could not be loaded.'); }
     finally { setLoading(false); }
   }, [challengeId]);
+  async function claimFromList(item: RewardItem) {
+    setClaimNotice(''); setMessage('');
+    try { const r = await apiRequest<{ amountShannons: string }>(`/v1/wallet/claim/${item.challengeId}`, { method: 'POST', body: '{}' }); setClaimNotice(`${formatCkb(r.amountShannons)} CKB was added to your Walk Wallet. This is a wallet credit, not a Fiber payment.`); emitDataChanged('wallet', 'claims', 'challenges'); await refresh(); }
+    catch (caught) { setMessage(caught instanceof Error ? caught.message : 'Could not claim this reward. Nothing was charged.'); await refresh(); }
+  }
   useRefreshOn(refresh, { topics: ['wallet', 'claims', 'challenges'], poll: claims.some(item => item.status === 'queued' || item.status === 'paying') });
 
   const [permission, requestPermission] = useCameraPermissions(); const [scanning, setScanning] = useState(false); const [scanned, setScanned] = useState(false);
