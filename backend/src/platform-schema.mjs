@@ -63,10 +63,14 @@ export function migratePlatform(database) {
       FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE RESTRICT
     );
     CREATE TABLE IF NOT EXISTS feedback_triage (
-      feedback_id TEXT PRIMARY KEY, kind TEXT CHECK (kind IN ('bug','suggestion','usability','other')), state TEXT NOT NULL DEFAULT 'open' CHECK (state IN ('open','resolved')),
+      feedback_id TEXT PRIMARY KEY, kind TEXT CHECK (kind IN ('bug','suggestion','usability','other')), state TEXT NOT NULL DEFAULT 'open' CHECK (state IN ('open','investigating','planned','resolved')),
       note TEXT, updated_by TEXT, updated_at TEXT
     );
   `);
+  // Older databases only allowed open/resolved. Rebuild the table once so feedback can also be investigating or planned (rows are kept).
+  if (!/investigating/.test(database.prepare("SELECT sql FROM sqlite_master WHERE name='feedback_triage'").get()?.sql ?? 'investigating')) {
+    database.exec("ALTER TABLE feedback_triage RENAME TO feedback_triage_old; CREATE TABLE feedback_triage (feedback_id TEXT PRIMARY KEY, kind TEXT CHECK (kind IN ('bug','suggestion','usability','other')), state TEXT NOT NULL DEFAULT 'open' CHECK (state IN ('open','investigating','planned','resolved')), note TEXT, updated_by TEXT, updated_at TEXT); INSERT INTO feedback_triage SELECT feedback_id,kind,state,note,updated_by,updated_at FROM feedback_triage_old; DROP TABLE feedback_triage_old;");
+  }
   database.exec(`
     CREATE TABLE IF NOT EXISTS platform_settings (key TEXT PRIMARY KEY, value_json TEXT NOT NULL, updated_by TEXT, updated_at TEXT);
     CREATE TABLE IF NOT EXISTS user_restrictions (

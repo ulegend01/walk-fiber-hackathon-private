@@ -78,6 +78,7 @@ export async function handlePlatform({ request, response, url, readBody, service
     }
     // ---- v2: product views
     const views = admin.views ?? (admin.views = new AdminViews(admin));
+    if (method === 'GET' && path === '/admin/api/v2/adoption') return json(response, 200, views.adoption());
     if (method === 'GET' && path === '/admin/api/v2/overview') return json(response, 200, views.overview(q.range, q.cohort));
     if (method === 'GET' && path === '/admin/api/v2/users') return json(response, 200, views.users(q));
     if (method === 'GET' && (m = path.match(/^\/admin\/api\/v2\/users\/([^/]+)$/))) return json(response, 200, views.user(m[1]));

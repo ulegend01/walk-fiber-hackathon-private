@@ -78,7 +78,7 @@
     ['Run', [['overview', 'Overview'], ['users', 'Users'], ['campaigns', 'Challenges & campaigns'], ['communities', 'Communities']]],
     ['Money', [['money', 'Wallets & transactions'], ['faucet', 'Faucet']]],
     ['Trust', [['reviews', 'Evidence reviews'], ['feedback', 'Feedback'], ['activity', 'Administrative activity']]],
-    ['Insight', [['analytics', 'Analytics']]],
+    ['Insight', [['adoption', 'Adoption'], ['analytics', 'Analytics']]],
     ['System', [['settings', 'Settings'], ['advanced', 'Advanced']]],
   ];
     const shell = (title, subtitle, actions, ...body) => {
@@ -286,10 +286,34 @@
       card('How to read these numbers', el('ul', { class: 'small' }, Object.entries(a.definitions).map(([k, v]) => el('li', {}, el('b', {}, k + ': '), v))))));
   };
 
-  pages.feedback = async () => {
+  pages.adoption = async () => {
+    const a = await call('GET', '/admin/api/v2/adoption');
+    const ck = s => `${(Number(BigInt(s || '0')) / 1e8).toLocaleString('en-US', { maximumFractionDigits: 4 })} CKB`;
+    const ext = k => `${a.fiber[k].external.count} · ${ck(a.fiber[k].external.shannons)} · ${a.fiber[k].external.people} people`;
+    const split = k => `founder ${a.fiber[k].founder.count}, synthetic ${a.fiber[k].synthetic.count}`;
+    const row = (label, k) => [label, `${ext(k)}  (excluded: ${split(k)})`];
+    mount(shell('Adoption', 'External people only. Founder and synthetic accounts are never counted here.', null,
+      el('div', { class: 'grid g4' }, stat(num(a.groups.external), 'External accounts', `${a.groups.founder} founder, ${a.groups.synthetic} synthetic (excluded)`), stat(`${num(a.activeDays.fourPlusDays)} / ${a.goal.people}`, 'People active on 4+ days', 'goal: 15 people'), stat(num(a.conversion.recordedActivity), 'Recorded activity', `of ${a.conversion.registered} registered`), stat(num(a.conversion.returned), 'Came back on a second day')),
+      el('div', { class: 'grid g2', style: 'margin-top:12px' },
+        card('Distinct days active', kv([['Never opened since tracking began', a.activeDays.neverOpenedSinceTracking], ['1 day', a.activeDays.oneDay], ['2 days', a.activeDays.twoDays], ['3 days', a.activeDays.threeDays], ['4 or more days', a.activeDays.fourPlusDays]])),
+        card('Registration to activation', kv([['Registered (external)', a.conversion.registered], ['Connected Health Connect (event)', a.conversion.connectedHealthConnect], ['Recorded activity', a.conversion.recordedActivity], ['Returned on another day', a.conversion.returned], ['Campaign sponsors (external)', a.sponsors.external]]))),
+      card('External people active per day, last 14 days', table([{ h: 'Day', f: r => r.day }, { h: 'People', f: r => num(r.externalPeople), num: true }], a.dailyActive)),
+      card('Genuine Fiber payments by external people', kv([['Payments', a.genuineExternalFiber.payments], ['Volume', ck(a.genuineExternalFiber.volumeShannons)], ['People paying or receiving', a.genuineExternalFiber.people], ['Unique receiving nodes', 'Not measurable yet']])),
+      card('Fiber payments by type (external people; others excluded)', kv([row('Deposits (not faucet)', 'deposits'), row('Withdrawals', 'withdrawals'), row('Direct reward payouts', 'directRewardPayouts'), row('Campaign funding by invoice', 'campaignFundingThroughFiber'), ['Failed withdrawals / payouts (external)', `${a.fiber.failed.withdrawals.external.count} / ${a.fiber.failed.directRewardPayouts.external.count}`]])),
+      card('Faucet (Walk paying people; never counted as adoption)', kv([['Payments settled (external)', ext('faucetPayments')], ['Payments settled (founder / synthetic)', split('faucetPayments')], ['Failed', Object.values(a.fiber.failed.faucetPayments).reduce((t, v) => t + v.count, 0)]])),
+      card('How to read these numbers', el('ul', { class: 'small' }, Object.entries(a.definitions).map(([k, v]) => el('li', {}, el('b', {}, k + ': '), v))))));
+  };
+
+  pages.feedback = async ({ query }) => {
     const d = await call('GET', '/admin/api/feedback');
-    mount(shell('Feedback', `${d.items.filter(i => i.state === 'open').length} open`, null, card(null, d.items.length ? el('div', {}, d.items.map(i => el('div', { class: 'perm' }, el('div', {}, el('div', { class: 't' }, chip(i.category || 'other', 'info'), ' ', chip(i.state, i.state === 'open' ? 'warn' : 'ok')), el('div', { style: 'margin:6px 0;white-space:pre-wrap;overflow-wrap:anywhere' }, i.message), el('div', { class: 'small faint' }, `@${i.handle} · ${when(i.created_at)} · v${i.app_version || '?'} · ${i.screen || 'unknown screen'}${i.note ? ` · Note: ${i.note}` : ''}`)),
-      el('button', { class: 'btn alt sm', onclick: () => change({ title: i.state === 'open' ? 'Mark resolved' : 'Reopen', fields: [{ name: 'note', label: 'Note (optional)', value: i.note || '' }], reason: 'Triage', send: b => call('POST', `/admin/api/feedback/${i.id}`, { state: i.state === 'open' ? 'resolved' : 'open', kind: i.kind, note: b.note }) }) }, i.state === 'open' ? 'Resolve' : 'Reopen')))) : empty('No feedback yet.'))));
+    const STATES = [['open', 'New'], ['investigating', 'Under investigation'], ['planned', 'Planned improvement'], ['resolved', 'Resolved']]; const label = Object.fromEntries(STATES);
+    const filter = query.state || '';
+    const counts = Object.fromEntries(STATES.map(([k]) => [k, d.items.filter(i => i.state === k).length]));
+    const shown = d.items.filter(i => !filter || i.state === filter);
+    const tone = st => ({ open: 'warn', investigating: 'info', planned: 'info', resolved: 'ok' })[st] || 'mute';
+    const bar = el('div', { class: 'filters' }, [['', 'All (' + d.items.length + ')'], ...STATES.map(([k, v]) => [k, v + ' (' + counts[k] + ')'])].map(([k, v]) => el('a', { class: 'btn ' + (filter === k ? '' : 'alt') + ' sm', href: '#/feedback' + (k ? '?state=' + k : '') }, v)));
+    mount(shell('Feedback', counts.open + ' new', bar, card(null, shown.length ? el('div', {}, shown.map(i => el('div', { class: 'perm' }, el('div', {}, el('div', { class: 't' }, chip(i.category || 'other', 'info'), ' ', chip(label[i.state] || i.state, tone(i.state))), el('div', { style: 'margin:6px 0;white-space:pre-wrap;overflow-wrap:anywhere' }, i.message), el('div', { class: 'small faint' }, '@' + i.handle + ' · ' + when(i.created_at) + ' · v' + (i.app_version || '?') + ' · ' + (i.screen || 'unknown screen') + (i.note ? ' · Note: ' + i.note : ''))),
+      el('div', { style: 'display:flex;gap:6px;flex-wrap:wrap' }, STATES.filter(([k]) => k !== i.state).map(([k, v]) => el('button', { class: 'btn alt sm', onclick: () => change({ title: 'Mark as ' + v.toLowerCase(), fields: [{ name: 'note', label: 'Note (optional)', value: i.note || '' }], reason: 'Triage', send: bd => call('POST', '/admin/api/feedback/' + i.id, { state: k, kind: i.kind, note: bd.note }) }) }, v))))) ) : empty('No feedback in this view.'))));
   };
 
   pages.activity = async () => {

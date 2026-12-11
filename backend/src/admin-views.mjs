@@ -295,6 +295,65 @@ export class AdminViews {
   }
   activeSince(days, cohort) { const c = this.cohortClause(cohort, 'user_id'); return this.count(`SELECT COUNT(DISTINCT COALESCE(user_id,install_id)) c FROM analytics_events WHERE name IN ('app_open','screen_view') AND ts>=?${c.sql}`, new Date(this.now().getTime() - days * DAY).toISOString(), ...c.params); }
 
+  // ---------------------------------------------------------------- adoption and genuine Fiber activity
+  /**
+   * Honest adoption numbers. Every account is put in one of three groups: founder/team (founder_owner, team_member, internal_tester),
+   * synthetic (test accounts) or external (independent_tester, ordinary_user, and anyone not yet classified: a new person who registers is external until set otherwise).
+   * Nothing synthetic or founder-owned is ever counted as adoption.
+   */
+  adoption() {
+    const groupOf = new Map();
+    for (const u of this.db.prepare(`SELECT u.id, u.created_at, ${this.cohortSql('u')} cohort FROM users u`).all()) {
+      groupOf.set(u.id, { created: u.created_at, cohort: u.cohort, group: ['founder_owner', 'team_member', 'internal_tester'].includes(u.cohort) ? 'founder' : u.cohort === 'synthetic' ? 'synthetic' : 'external' });
+    }
+    const groups = ['external', 'founder', 'synthetic'];
+    const g = id => groupOf.get(id)?.group ?? 'external';
+    const externalIds = [...groupOf].filter(([, v]) => v.group === 'external').map(([id]) => id);
+    const days = new Map(); // user -> Set of days the app was opened
+    for (const r of this.db.prepare("SELECT user_id u, substr(ts,1,10) d FROM analytics_events WHERE user_id IS NOT NULL AND name IN ('app_open','screen_view') GROUP BY user_id, substr(ts,1,10)").all()) {
+      if (!days.has(r.u)) days.set(r.u, new Set()); days.get(r.u).add(r.d);
+    }
+    const dist = { oneDay: 0, twoDays: 0, threeDays: 0, fourPlusDays: 0, neverOpenedSinceTracking: 0 };
+    for (const id of externalIds) { const n = days.get(id)?.size ?? 0; if (n >= 4) dist.fourPlusDays += 1; else if (n === 3) dist.threeDays += 1; else if (n === 2) dist.twoDays += 1; else if (n === 1) dist.oneDay += 1; else dist.neverOpenedSinceTracking += 1; }
+    const activated = new Set([...this.db.prepare('SELECT user_id FROM social_daily_steps UNION SELECT user_id FROM testnet_demo_activity_evidence UNION SELECT user_id FROM verified_activity').all().map(r => r.user_id)]);
+    const hc = new Set(this.db.prepare("SELECT DISTINCT user_id FROM analytics_events WHERE name='health_connect_connected' AND user_id IS NOT NULL").all().map(r => r.user_id));
+    const dayKey = n => new Date(this.now().getTime() - n * DAY).toISOString().slice(0, 10);
+    const dailyActive = Array.from({ length: 14 }, (_, i) => { const d = dayKey(13 - i); return { day: d, externalPeople: externalIds.filter(id => days.get(id)?.has(d)).length }; });
+    const countBy = (rows, key = 'user_id') => Object.fromEntries(groups.map(gr => { const mine = rows.filter(r => g(r[key]) === gr); return [gr, { count: mine.length, shannons: mine.reduce((t, r) => t + BigInt(r.amount ?? 0), 0n).toString(), people: new Set(mine.map(r => r[key])).size }]; }));
+    const faucetHashes = new Set(this.db.prepare("SELECT payment_hash h FROM faucet_requests WHERE status='settled'").all().map(r => r.h));
+    const deposits = this.db.prepare("SELECT user_id, amount_shannons amount, payment_hash FROM wallet_deposits WHERE status='credited'").all().filter(r => !faucetHashes.has(r.payment_hash));
+    const withdrawals = this.db.prepare("SELECT user_id, amount_shannons amount FROM wallet_withdrawals WHERE status='paid'").all();
+    const withdrawalsFailed = this.db.prepare("SELECT user_id, amount_shannons amount FROM wallet_withdrawals WHERE status IN ('failed','released','rejected')").all();
+    const payouts = this.db.prepare("SELECT user_id, amount_shannons amount FROM reward_claims WHERE status='paid' AND fiber_payment_hash IS NOT NULL").all();
+    const payoutsFailed = this.db.prepare("SELECT user_id, amount_shannons amount FROM reward_claims WHERE status='failed'").all();
+    const funding = this.db.prepare("SELECT s.sponsor_id user_id, s.budget_shannons amount FROM wallet_txns t JOIN sponsored_challenges s ON s.id=t.ref WHERE t.kind='campaign_fund_external'").all();
+    const faucet = this.db.prepare("SELECT user_id, amount_shannons amount FROM faucet_requests WHERE status='settled'").all();
+    const faucetFailed = this.db.prepare("SELECT user_id, amount_shannons amount FROM faucet_requests WHERE status='failed'").all();
+    const fiber = { deposits: countBy(deposits), withdrawals: countBy(withdrawals), directRewardPayouts: countBy(payouts), campaignFundingThroughFiber: countBy(funding), faucetPayments: countBy(faucet), failed: { withdrawals: countBy(withdrawalsFailed), directRewardPayouts: countBy(payoutsFailed), faucetPayments: countBy(faucetFailed) } };
+    const all = [deposits, withdrawals, payouts, funding]; // faucet payments are listed apart: they are Walk paying the user, not user activity
+    const genuine = all.flat().filter(r => g(r.user_id) === 'external');
+    const volume = genuine.reduce((t, r) => t + BigInt(r.amount ?? 0), 0n);
+    return {
+      definitions: {
+        'External': 'Accounts classified independent_tester or ordinary_user, plus anyone not yet classified. A newly registered person is external until you set another cohort in Users.',
+        'Founder': 'founder_owner, team_member and internal_tester cohorts. Never counted as adoption.',
+        'Synthetic': 'Test accounts used for verification. Never counted as adoption.',
+        'Active days': 'Distinct calendar days on which the account opened the app or a screen, counted since analytics began (UTC). Background polling is not counted.',
+        'Fiber': 'Deposits, withdrawals, direct reward payouts, campaign funding by invoice and faucet payments are Fiber payments. Internal Wallet credits (a reward credited to the Walk Wallet, funding a campaign from the Wallet) are not Fiber transactions and are not counted here.',
+        'Faucet': 'Faucet payments are Walk sending test CKB to a person. They are shown on their own and never added to payment volume or user activity.',
+        'Receiving nodes': 'Walk does not store the destination node of a payment, so unique external receiving nodes cannot be measured yet.',
+      },
+      groups: { external: externalIds.length, founder: [...groupOf].filter(([, v]) => v.group === 'founder').length, synthetic: [...groupOf].filter(([, v]) => v.group === 'synthetic').length },
+      goal: { people: 15, distinctDays: 4, reached: dist.fourPlusDays },
+      activeDays: dist,
+      conversion: { registered: externalIds.length, connectedHealthConnect: externalIds.filter(id => hc.has(id)).length, recordedActivity: externalIds.filter(id => activated.has(id)).length, returned: externalIds.filter(id => (days.get(id)?.size ?? 0) >= 2).length },
+      dailyActive,
+      fiber,
+      genuineExternalFiber: { payments: genuine.length, volumeShannons: volume.toString(), people: new Set(genuine.map(r => r.user_id)).size },
+      sponsors: { external: new Set(this.db.prepare('SELECT sponsor_id id FROM sponsored_challenges').all().map(r => r.id).filter(id => g(id) === 'external')).size },
+    };
+  }
+
   // ---------------------------------------------------------------- availability and advanced
   availability() {
     const since = new Date(this.now().getTime() - DAY).toISOString();

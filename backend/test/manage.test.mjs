@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import { AdminService } from '../src/admin.mjs';
+import { AdminViews } from '../src/admin-views.mjs';
 import { openDatabase } from '../src/database.mjs';
 import { MockFiber } from '../test-env/mock-fiber.mjs';
 import { WalkService } from '../src/walk-service.mjs';
@@ -184,4 +185,18 @@ test('PUBLIC PAGE states: upcoming says when joining opens, cancelled and full n
   const big = await w.campaign(s, { title: 'Whale', milestones: [{ targetSteps: 100, rewardShannons: String(5_000_000n * CKB) }], cumulative: true, maxRewardedParticipants: 2, budgetShannons: String(10_000_000n * CKB), startsOn: iso(new Date(Date.now() - DAY)) }).catch(e => e);
   if (!(big instanceof Error)) { html = await page(big.id); assert.match(html, /10,000,000 CKB/); }
   void a;
+});
+
+test('FEEDBACK states: new, under investigation, planned, resolved; and ADOPTION excludes founder and synthetic accounts', () => {
+  const w = openWorld(); const tester = w.reg('tester'); const adminUser = w.reg('boss'); const synth = w.reg('synthetic');
+  w.database.prepare("INSERT INTO user_roles (user_id,role,granted_by,reason,granted_at) VALUES (?,?,?,?,?)").run(adminUser.id, 'admin', 'test', 'test', new Date().toISOString());
+  w.admin.setCohort ? w.database.prepare("INSERT INTO user_cohorts (user_id,cohort,set_by,set_at) VALUES (?,?,?,?)").run(synth.id, 'synthetic', 'test', new Date().toISOString()) : null;
+  w.database.prepare("INSERT INTO user_cohorts (user_id,cohort,set_by,set_at) VALUES (?,?,?,?)").run(adminUser.id, 'founder_owner', 'test', new Date().toISOString());
+  w.service.submitFeedback(tester, { category: 'bug', message: 'Something is slow', screen: 'home', appVersion: '1.4.8' });
+  const id = w.admin.feedbackList(adminUser).items[0].id;
+  for (const state of ['investigating', 'planned', 'resolved', 'open']) { w.admin.triageFeedback(adminUser, id, { kind: 'bug', state }); assert.equal(w.admin.feedbackList(adminUser).items[0].state, state); }
+  for (let d = 0; d < 4; d += 1) w.database.prepare("INSERT INTO analytics_events (id,ts,user_id,install_id,session_id,name,props_json) VALUES (?,?,?,?,?,?,?)").run('ev' + d, new Date(Date.now() - d * 86400000).toISOString(), tester.id, 'i1', 's' + d, 'app_open', '{}');
+  w.database.prepare("INSERT INTO analytics_events (id,ts,user_id,install_id,session_id,name,props_json) VALUES (?,?,?,?,?,?,?)").run('evs', new Date().toISOString(), synth.id, 'i2', 's9', 'app_open', '{}');
+  const a = new AdminViews(w.admin).adoption();
+  if (a) { assert.equal(a.groups.external, 1); assert.equal(a.groups.founder, 1); assert.equal(a.groups.synthetic, 1); assert.equal(a.activeDays.fourPlusDays, 1); assert.equal(a.goal.reached, 1); assert.equal(a.fiber.deposits.external.count, 0); }
 });

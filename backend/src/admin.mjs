@@ -363,7 +363,7 @@ export class AdminService {
   triageFeedback(actor, feedbackId, input) {
     this.requireRole(actor, 'admin');
     if (!this.db.prepare('SELECT 1 FROM feedback WHERE id=?').get(feedbackId)) throw notFound('Feedback not found.');
-    const kind = ['bug', 'suggestion', 'usability', 'other'].includes(input.kind) ? input.kind : null; const state = input.state === 'resolved' ? 'resolved' : 'open';
+    const kind = ['bug', 'suggestion', 'usability', 'other'].includes(input.kind) ? input.kind : null; const state = ['resolved', 'investigating', 'planned'].includes(input.state) ? input.state : 'open';
     this.db.prepare('INSERT INTO feedback_triage (feedback_id,kind,state,note,updated_by,updated_at) VALUES (?,?,?,?,?,?) ON CONFLICT(feedback_id) DO UPDATE SET kind=excluded.kind,state=excluded.state,note=excluded.note,updated_by=excluded.updated_by,updated_at=excluded.updated_at')
       .run(feedbackId, kind, state, String(input.note ?? '').slice(0, 300), actor.id, this.iso());
     this.audit(actor, 'feedback_triaged', 'feedback', feedbackId, 'success', input.note ? String(input.note).slice(0, 100) : null, undefined, { kind, state });
