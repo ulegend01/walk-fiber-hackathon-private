@@ -8,6 +8,8 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { clearApiToken, getSharedUser, type SharedUser } from '../../src/api/client';
 import { Avatar, SectionTitle, StatePanel } from '../../src/components/ui';
+import { ShareSheet, type ShareCardData } from '../../src/components/share-card';
+import { API_URL } from '../../src/api/client';
 import { getProfile } from '../../src/data/database';
 import { useAchievements } from '../../src/data/useAchievements';
 import { useActivity } from '../../src/data/useActivity';
@@ -39,6 +41,7 @@ export default function ProfileRoute() {
   useRefreshOn(refresh, { topics: ['wallet', 'friends'] });
   async function signOut() { await clearApiToken(); setSharedUser(null); emitDataChanged('account'); }
   const fmtDate = (key: string) => new Date(`${key}T12:00:00`).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' });
+  const [card, setCard] = useState<ShareCardData | null>(null);
   const earnedCount = achievementItems.filter(item => item.earned).length;
 
   return <SafeAreaView edges={['top']} style={styles.screen}><ScrollView contentContainerStyle={styles.content} refreshControl={<RefreshControl refreshing={loading} onRefresh={() => void refresh()} tintColor={colors.forest} colors={[colors.forest]} />}>
@@ -64,7 +67,9 @@ export default function ProfileRoute() {
       <View style={[styles.badge, item.earned && styles.badgeEarned]}><Trophy color={item.earned ? colors.forest : colors.muted} size={17}/></View>
       <View style={styles.achievementCopy}><Text style={styles.achievementTitle}>{item.title}</Text><Text style={styles.achievementBody}>{item.earned ? (item.unlockedOn ? 'Earliest known ' + fmtDate(item.unlockedOn) : 'Earned') : item.body + ' · ' + item.hint}</Text>
         {!item.earned ? <View style={styles.miniTrack}><View style={[styles.miniFill, { width: `${Math.round(item.progress * 100)}%` as `${number}%` }]} /></View> : null}</View>
-      <Text style={styles.earnedMark}>{item.earned ? '✓' : Math.round(item.progress * 100) + '%'}</Text></View>)}</View>
+      {item.earned ? <Pressable accessibilityRole="button" accessibilityLabel={`Share ${item.title}`} onPress={() => setCard({ kind: 'achievement', title: item.title, body: item.body, dateLabel: item.unlockedOn ? fmtDate(item.unlockedOn) : undefined })} hitSlop={8}><Text style={styles.earnedMark}>Share ↗</Text></Pressable> : <Text style={styles.earnedMark}>{Math.round(item.progress * 100) + '%'}</Text>}</View>)}</View>
+    {API_URL ? <Pressable accessibilityRole="button" onPress={() => setCard({ kind: 'invite', link: `${API_URL}/?src=card-invite` })} style={{ alignItems: 'center', backgroundColor: colors.forest, borderRadius: 14, marginTop: 14, minHeight: 48, justifyContent: 'center' }}><Text style={{ color: '#FFFFFF', fontSize: 14, fontWeight: '800' }}>Invite a friend to Walk</Text></Pressable> : null}
+    <ShareSheet visible={Boolean(card)} data={card} onClose={() => setCard(null)} />
     <Text style={styles.coverage}>Dates show the earliest day in the history Walk has stored that qualifies. If Walk only holds part of your history, the real first time may be earlier. Community, challenge and reward achievements come from your signed-in account and show no date.</Text>
 
     <SectionTitle>Rewards</SectionTitle><Link href="/claims" asChild><Pressable accessibilityRole="button" style={styles.rowLink}><View style={styles.rowIcon}><WalletCards color={colors.forest} size={17}/></View><View style={styles.rowCopy}><Text style={styles.rowTitle}>Reward history</Text><Text style={styles.rowBody}>Claims and confirmed payment receipts</Text></View><ChevronRight color={colors.muted} size={18}/></Pressable></Link>{walletEnabled ? <Link href="/wallet" asChild><Pressable accessibilityRole="button" style={styles.rowLink}><View style={styles.rowIcon}><WalletCards color={colors.forest} size={17}/></View><View style={styles.rowCopy}><Text style={styles.rowTitle}>Walk Wallet (testnet)</Text><Text style={styles.rowBody}>Balance, deposits, withdrawals and history</Text></View><ChevronRight color={colors.muted} size={18}/></Pressable></Link> : null}

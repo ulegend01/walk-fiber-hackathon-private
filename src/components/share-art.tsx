@@ -19,6 +19,8 @@ export type ShareCard =
   | { kind: 'streak'; days: number; goal: number; recent: boolean[] }
   | { kind: 'week'; days: { label: string; steps: number }[]; goal: number; rangeLabel: string }
   | { kind: 'done'; variant?: 'challenge' | 'milestone' | 'reward'; eyebrow: string; title: string; big: string; unit: string; line?: string; reward?: string }
+  | { kind: 'achievement'; title: string; body: string; dateLabel?: string }
+  | { kind: 'invite'; link: string }
   | { kind: 'campaign'; cover?: string | null; title: string; organizer?: string | null; pool: string; perPerson: string; places?: string | null; goal: string; dates: string; status: string; link: string };
 
 export const CARD_W = 360;
@@ -29,13 +31,14 @@ const FOREST = colors.forest; const LIME = colors.lime; const CREAM = '#F6F3EA';
 type Tone = { a: string; b: string; c: string };
 const TONES = {
   daily: { a: '#143D2F', b: '#DDF58A', c: '#8EE6C0' }, best: { a: '#4A1F0B', b: '#FFB86B', c: '#FF9A66' }, streak: { a: '#5A1A12', b: '#FF8A5B', c: '#FFC94D' },
-  week: { a: '#0F3B47', b: '#7FE0E8', c: '#7BC8F5' }, challenge: { a: '#2B1E5A', b: '#C9B6FF', c: '#B79CFF' }, milestone: { a: '#12385A', b: '#8CCBFF', c: '#6FB6FF' }, reward: { a: '#4F3305', b: '#FFD25E', c: '#FFE08A' },
+  week: { a: '#0F3B47', b: '#7FE0E8', c: '#7BC8F5' }, challenge: { a: '#2B1E5A', b: '#C9B6FF', c: '#B79CFF' }, milestone: { a: '#12385A', b: '#8CCBFF', c: '#6FB6FF' }, reward: { a: '#4F3305', b: '#FFD25E', c: '#FFE08A' }, achievement: { a: '#3A1650', b: '#FF9ED2', c: '#FFB8DE' },
 } satisfies Record<string, Tone>;
-type Glyph = 'ring' | 'peak' | 'flame' | 'bars' | 'flag' | 'ladder' | 'coin';
+type Glyph = 'star' | 'ring' | 'peak' | 'flame' | 'bars' | 'flag' | 'ladder' | 'coin';
 type Bar = { label: string; steps: number; on: boolean };
 type Hero = { tone: Tone; glyph: Glyph; eyebrow: string; big: string; unit: string; caption?: string; foot?: string; pct?: number; bars?: Bar[]; goalFrac?: number; dots?: boolean[]; dotsLabel?: string; testnet?: boolean };
 
-function toHero(card: Exclude<ShareCard, { kind: 'campaign' }>): Hero {
+function toHero(card: Exclude<ShareCard, { kind: 'campaign' | 'invite' }>): Hero {
+  if (card.kind === 'achievement') return { tone: TONES.achievement, glyph: 'star', eyebrow: 'Achievement unlocked', big: card.title, unit: card.body, caption: card.dateLabel, foot: 'One of Walk’s achievements' };
   if (card.kind === 'daily') { const pct = card.steps / Math.max(1, card.goal); const hit = pct >= 1; return { tone: TONES.daily, glyph: 'ring', pct, eyebrow: hit ? 'Goal reached' : 'Today', big: n(card.steps), unit: 'steps', caption: hit ? (pct >= 3 ? `${pct.toFixed(1)}× my daily goal` : 'Daily goal smashed') : `${Math.round(pct * 100)}% of my daily goal`, foot: `${card.dateLabel} · goal ${n(card.goal)}` }; }
   if (card.kind === 'best') return { tone: TONES.best, glyph: 'peak', eyebrow: 'New personal best', big: n(card.steps), unit: 'steps in one day', caption: 'My biggest day yet', foot: card.dateLabel };
   if (card.kind === 'streak') return { tone: TONES.streak, glyph: 'flame', eyebrow: 'Goal streak', big: String(card.days), unit: card.days === 1 ? 'day in a row' : 'days in a row', caption: `Goal: ${n(card.goal)} steps a day`, dots: card.recent, dotsLabel: 'Last 7 days · filled = goal reached' };
@@ -56,6 +59,7 @@ function GlyphArt({ g, size, main, accent, line, pct = 1, bars }: { g: Glyph; si
   const sw = line ? 2 : 0; const fill = (c: string) => (line ? 'none' : c); const stroke = line ? main : undefined;
   const common = { fill: fill(main), stroke, strokeWidth: sw, strokeLinejoin: 'round' as const, strokeLinecap: 'round' as const };
   return <Svg width={size} height={size} viewBox="0 0 100 100">
+    {g === 'star' ? <><Polygon {...common} points="50,4 61,35 94,35 67,55 77,88 50,68 23,88 33,55 6,35 39,35" />{line ? null : <Circle cx={50} cy={50} r={11} fill={accent} />}</> : null}
     {g === 'ring' ? <><Circle cx={50} cy={50} r={38} fill="none" stroke={main} strokeOpacity={0.25} strokeWidth={line ? 2 : 12} /><Circle cx={50} cy={50} r={38} fill="none" stroke={accent} strokeWidth={line ? 3 : 12} strokeLinecap="round" strokeDasharray={`${238.7 * Math.min(1, Math.max(0.04, pct))} 239`} transform="rotate(-90 50 50)" /></> : null}
     {g === 'peak' ? <><Path {...common} d="M4 88 L36 38 L52 62 L68 24 L96 88Z" /><Path d="M68 24 L68 6" stroke={accent} strokeWidth={3} strokeLinecap="round" /><Path fill={accent} d="M68 6 L88 12 L68 19Z" /></> : null}
     {g === 'flame' ? <><Path {...common} d="M50 4 C58 24 82 38 82 66 C82 86 68 96 50 96 C32 96 18 86 18 66 C18 50 30 44 35 30 C41 38 45 43 48 43 C51 30 45 18 50 4Z" />{line ? null : <Path fill={accent} d="M50 40 C56 54 68 60 68 72 C68 82 60 88 50 88 C40 88 32 82 32 72 C32 64 38 60 41 54 C45 59 48 62 50 62 C52 54 48 48 50 40Z" />}</> : null}
@@ -86,7 +90,7 @@ function BoldCard({ h, H, story }: { h: Hero; H: number; story: boolean }) {
     <View style={s.row}><Text style={[s.wordmark, { color: t.b }]}>walk.</Text>{h.testnet ? <Text style={[s.chip, { backgroundColor: t.b, color: t.a }]}>TEST NETWORK</Text> : null}</View>
     <View style={{ flex: 1, justifyContent: 'center' }}>
       <Text style={[s.tag, { backgroundColor: t.b, color: t.a }]}>{h.eyebrow.toUpperCase()}</Text>
-      <Text adjustsFontSizeToFit numberOfLines={1} style={[s.boldNum, { color: t.b, fontSize: (story ? 120 : 104) * (h.big.length <= 2 ? 1.5 : h.big.length === 3 ? 1.25 : 1) }]}>{h.big}</Text>
+      <Text adjustsFontSizeToFit numberOfLines={1} style={[s.boldNum, { color: t.b, fontSize: (story ? 120 : 104) * (h.big.length <= 2 ? 1.5 : h.big.length === 3 ? 1.25 : h.big.length <= 8 ? 1 : 0.6) }]}>{h.big}</Text>
       <Text adjustsFontSizeToFit numberOfLines={2} style={[s.boldUnit, { width: h.bars ? '100%' : '60%' }]}>{h.unit.toUpperCase()}</Text>
       <View style={[s.rule, { backgroundColor: t.b }]} />
       {h.caption ? <Text adjustsFontSizeToFit numberOfLines={2} style={[s.boldCaption, { width: h.bars ? '100%' : '64%' }]}>{h.caption}</Text> : null}
@@ -153,6 +157,21 @@ function OverlayCard({ h, story }: { h: Hero; story: boolean }) {
   </View>;
 }
 
+function InviteCard({ card, story, sample }: { card: Extract<ShareCard, { kind: 'invite' }>; story: boolean; sample?: boolean }) {
+  return <View style={[s.fill, { backgroundColor: CREAM, padding: 0 }]}>
+    <View style={{ backgroundColor: '#0E3A2D', padding: 22, paddingBottom: 22 }}>
+      <View style={s.row}><Text style={[s.wordmark, { color: LIME }]}>walk.</Text><Text style={[s.chip, { backgroundColor: LIME, color: FOREST }]}>TEST NETWORK</Text></View>
+      <Text style={[s.campTitle, { fontSize: story ? 34 : 28, lineHeight: story ? 38 : 32, marginTop: 18 }]}>Walk with me.</Text>
+      <Text style={s.by}>Count your steps. Join challenges. Earn test-network rewards.</Text>
+    </View>
+    <View style={{ flex: 1, paddingHorizontal: 22, paddingTop: 16, paddingBottom: 16 + (sample ? 18 : 0) }}>
+      <Text style={s.poolLabel}>FREE ANDROID APP</Text>
+      <Text style={[s.campLine, { fontSize: 15, marginTop: 6 }]}>Uses your phone’s step count from Health Connect. Nothing is shared unless you choose.</Text>
+      <View style={[s.qrRow, { marginTop: 'auto' }]}><View style={s.qr}><QRCode value={card.link} size={story ? 130 : 78} backgroundColor="#FFFFFF" color={FOREST} /></View><View style={{ flex: 1 }}><Text style={s.join}>Scan to get Walk</Text><Text style={s.fine}>Test network rewards. No real-world value.</Text></View></View>
+    </View>
+  </View>;
+}
+
 function CampaignCard({ card, story, sample }: { card: Extract<ShareCard, { kind: 'campaign' }>; story: boolean; sample?: boolean }) {
   return <View style={[s.fill, { backgroundColor: CREAM, padding: 0 }]}>
     <View style={{ backgroundColor: '#0E3A2D', padding: story ? 22 : 18, paddingBottom: story ? 18 : 14 }}>
@@ -177,15 +196,15 @@ function CampaignCard({ card, story, sample }: { card: Extract<ShareCard, { kind
 
 export function ShareArt({ card, format = 'post', style = 'bold', sample = false }: { card: ShareCard; format?: ShareFormat; style?: ShareStyle; sample?: boolean }) {
   const H = cardHeight(format); const story = format === 'story';
-  const overlay = card.kind !== 'campaign' && style === 'overlay'; const hero = card.kind === 'campaign' ? null : toHero(card);
+  const plain = card.kind === 'campaign' || card.kind === 'invite'; const overlay = !plain && style === 'overlay'; const hero = card.kind === 'campaign' || card.kind === 'invite' ? null : toHero(card);
   return <View collapsable={false} style={{ width: CARD_W, height: H, backgroundColor: overlay ? 'transparent' : CREAM }}>
-    {card.kind === 'campaign' ? <CampaignCard card={card} story={story} sample={sample} />
+    {card.kind === 'invite' ? <InviteCard card={card} story={story} sample={sample} /> : card.kind === 'campaign' ? <CampaignCard card={card} story={story} sample={sample} />
       : style === 'minimal' ? <MinimalCard h={hero!} story={story} /> : style === 'playful' ? <PlayfulCard h={hero!} H={H} story={story} /> : style === 'overlay' ? <OverlayCard h={hero!} story={story} /> : <BoldCard h={hero!} H={H} story={story} />}
     {sample ? <Text style={s.sample}>ILLUSTRATIVE SAMPLE · NOT REAL DATA</Text> : null}
   </View>;
 }
 
-export function cardAlt(card: ShareCard) { return card.kind === 'campaign' ? `Invitation to ${card.title}` : `Walk ${card.kind} card`; }
+export function cardAlt(card: ShareCard) { return card.kind === 'invite' ? 'Invitation to Walk' : card.kind === 'campaign' ? `Invitation to ${card.title}` : `Walk ${card.kind} card`; }
 void Defs; void LinearGradient; void Stop;
 
 const s = StyleSheet.create({

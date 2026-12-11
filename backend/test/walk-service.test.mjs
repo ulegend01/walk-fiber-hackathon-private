@@ -260,7 +260,10 @@ test('isolated testnet human review rejects weak evidence and cannot unlock prod
   assert.equal(first.status, 'pending');
   assert.equal(service.rewardEligibility(participant, challenge.id).eligible, false);
   assert.throws(() => service.reviewTestnetDemoActivity(participant, first.id, { decision: 'approve', reviewedOnDevice: true }), /host-authorized sponsor/i);
-  assert.throws(() => service.reviewTestnetDemoActivity(sponsor, first.id, { decision: 'approve', reviewedOnDevice: false }), /reviewed.*on their device/i);
+  const remote = service.assessTestnetDemoEvidence(sponsor, first.id);
+  assert.ok(['none', 'notes', 'attention'].includes(remote.risk.level) && /not proof/i.test(remote.risk.meaning), 'risk indicators are labelled as not proof');
+  assert.deepEqual(Object.keys(remote.prior).sort(), ['approved', 'pending', 'rejected']);
+  assert.ok('peerComparison' in remote && 'distribution' in remote);
   service.reviewTestnetDemoActivity(sponsor, first.id, { decision: 'reject', reviewedOnDevice: true, note: 'Does not match the phone history.' });
   assert.equal(service.listTestnetDemoActivityReviews(sponsor, challenge.id)[0].status, 'rejected');
   // Below-target evidence is refused before anything is stored.

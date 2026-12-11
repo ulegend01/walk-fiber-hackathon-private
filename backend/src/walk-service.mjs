@@ -444,7 +444,6 @@ export class WalkService {
     if (row.status !== 'pending') throw conflict('This activity evidence has already been reviewed.');
     const decision = input.decision;
     if (!['approve', 'reject'].includes(decision)) throw bad('Choose approve or reject.');
-    if (input.reviewedOnDevice !== true) throw bad('Confirm that you reviewed the activity against the participant’s Health Connect history on their device.');
     const note = String(input.note ?? '').trim();
     if (decision === 'reject' && note.length < 3) throw bad('Say why you are rejecting this evidence.');
     if (decision === 'approve') {
@@ -529,7 +528,22 @@ export class WalkService {
     if (origins.length > 1) flags.push({ id: 'multiple-sources', severity: 'note', detail: `${origins.length} different recording sources.` });
     const events = this.db.prepare('SELECT e.action,e.note,e.created_at,u.handle reviewer FROM testnet_demo_review_events e JOIN users u ON u.id=e.reviewer_id WHERE e.evidence_id=? ORDER BY e.created_at').all(evidenceId);
     const failed = hardChecks.filter(check => !check.pass);
+    // Remote-review context: computed only from data Walk already holds. These are indicators for a human to weigh, never proof either way.
+    const hourly = Array.from({ length: 24 }, () => 0);
+    for (const r of intervals) { const mid = new Date((r.startMs + r.endMs) / 2).getUTCHours(); hourly[mid] += r.steps; }
+    const sorted = intervals.map(r => [r.startMs, r.endMs]).sort((a, b) => a[0] - b[0]);
+    let longestGapHours = 0; for (let i = 1; i < sorted.length; i++) longestGapHours = Math.max(longestGapHours, (sorted[i][0] - sorted[i - 1][1]) / 3600_000);
+    const activeMinutes = Math.round(intervals.reduce((t, r) => t + r.minutes, 0));
+    const topHour = Math.max(...hourly); const total = Number(row.total_steps) || 1;
+    const distribution = hasIntervals ? { hoursUtc: hourly, activeMinutes, firstMs: sorted[0][0], lastMs: sorted.at(-1)[1], longestGapHours: Math.round(longestGapHours * 10) / 10, topHourShare: Math.round(topHour / total * 100) } : null;
+    const priorRows = this.db.prepare("SELECT status,COUNT(*) c FROM testnet_demo_activity_evidence WHERE user_id=? AND id<>? GROUP BY status").all(row.user_id, evidenceId);
+    const prior = { approved: 0, rejected: 0, pending: 0 }; for (const p of priorRows) if (p.status in prior) prior[p.status] = Number(p.c);
+    const peers = this.db.prepare("SELECT total_steps FROM testnet_demo_activity_evidence WHERE challenge_id=? AND id<>? AND status IN ('pending','approved') ORDER BY total_steps").all(row.challenge_id, evidenceId).map(p => Number(p.total_steps));
+    const peerComparison = peers.length >= 3 ? { others: peers.length, median: peers[Math.floor(peers.length / 2)], max: peers.at(-1) } : { others: peers.length, median: null, max: null };
+    const reviewFlagCount = flags.filter(f => f.severity === 'review').length;
+    const risk = { level: reviewFlagCount ? 'attention' : flags.length ? 'notes' : 'none', reviewItems: reviewFlagCount, notes: flags.length - reviewFlagCount, meaning: 'Indicators are patterns that deserve a look. They are not proof of cheating, and their absence is not proof of walking.' };
     return {
+      distribution, prior, peerComparison, risk,
       id: row.id, status: row.status, submittedAt: row.created_at, reviewedAt: row.reviewed_at,
       participant: { displayName: participant.display_name, handle: participant.handle },
       challenge: { id: challenge.id, title: challenge.title, targetSteps: Number(challenge.target_steps), startsOn: challenge.starts_on, endsOn: challenge.ends_on, joinedAt },

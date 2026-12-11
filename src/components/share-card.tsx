@@ -22,7 +22,7 @@ export { personalStats } from './share-stats';
 export function ShareSheet({ data, visible, onClose }: { data: ShareCard | null; visible: boolean; onClose: () => void }) {
   const ref = useRef<View>(null); const [busy, setBusy] = useState(''); const [error, setError] = useState(''); const [note, setNote] = useState('');
   const [format, setFormat] = useState<ShareFormat>('post'); const [style, setStyle] = useState<ShareStyle>(getShareStyle());
-  const isCampaign = data?.kind === 'campaign';
+  const isCampaign = data?.kind === 'campaign' || data?.kind === 'invite';
   useEffect(() => { if (visible && data) track('share_preview_opened', { kind: data.kind }); }, [visible, data]);
   const pick = (v: ShareStyle) => { setShareStyle(v); setStyle(v); };
   async function render() {
@@ -43,8 +43,8 @@ export function ShareSheet({ data, visible, onClose }: { data: ShareCard | null;
     } catch (e) { setError(e instanceof Error && e.message.startsWith('Walk needs') ? e.message : 'The picture could not be saved. You can still use Share.'); } finally { setBusy(''); }
   }
   async function sendLink() {
-    if (data?.kind !== 'campaign') return;
-    try { track('share_initiated', { kind: 'campaign', source: 'link' }); await Share.share({ message: `Join me in "${data.title}" on Walk: ${data.link}` }); } catch { /* cancelled */ }
+    if (data?.kind !== 'campaign' && data?.kind !== 'invite') return;
+    try { track('share_initiated', { kind: data.kind, source: 'link' }); await Share.share({ message: data.kind === 'campaign' ? `Join me in "${data.title}" on Walk: ${data.link}` : `Walk with me. Free Android app, test-network rewards: ${data.link}` }); } catch { /* cancelled */ }
   }
   const overlay = style === 'overlay' && !isCampaign;
   return <Modal animationType="slide" transparent visible={visible && Boolean(data)} onRequestClose={onClose}>
