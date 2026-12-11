@@ -1,16 +1,28 @@
 # Owner checklist (things only you can do)
 
-Batch these; none blocks the rest of development.
+One short list. None of it blocks development; I keep working while you do these. Tick off in this order (most valuable first).
 
-1. **Approve the testnet budget** in `TESTNET_TEST_BUDGET.md` (10 CKB cap). Until you do, no payments are made.
-2. **Acquisition journey with a second person or phone** (needs a Walk account that is not yours): open a campaign link or scan the card QR on a phone that does not have Walk (or uninstall Walk there), install from the download page, create an account, reopen the link, connect Health Connect, join. I cannot do this without a second account and a second phone.
-3. **Signed-out check on your phone** (optional): Profile > Sign out, open the campaign link, confirm the guest page, sign in again with your password. I will not enter your password.
-4. **Large font and offline checks**: Settings > Display > Font size to largest, then open Walk; and airplane mode with Walk open. I did not change phone-wide settings.
-5. **Health Connect permission revoke and recovery**: Settings > Health Connect > Walk > remove permission, reopen Walk, then restore it.
-6. **Invite two or three real people** to try Walk with `TESTER_KIT.md`. Nothing is counted as traction until they are independent.
-7. **Decide** whether to build the sponsor impact report before the freeze (see `SHARING_INVENTORY.md`).
+## Decisions and approvals
+1. **Deploy backend changes (needs your yes).** New since the last deploy: cumulative-progress data on the campaign page, payment-state labels, withdrawal status polling, campaign visibility (adds one database column; a snapshot is taken first), sponsor "if you approve" summary. Build 60 expects it.
+2. **Publish 1.4.8?** Not before the checks below and your explicit approval. Build 60 is a candidate only.
+3. **Repository access for judges** (code may stay private but must be available to them): choose how. Nothing has been uploaded.
+4. **Register on CKBoost** and watch for the "final quest" that opens in the last week.
 
-## Needed right now (budget round, 2026-12-11)
-A. **Walk at least 150 more steps** (only steps after joining "Round test: fixed reward [ACTIVITY TOTAL REDACTED]" count), then open that campaign and tap "Share Health Connect activity for test review". Tell me when done.
-B. Open Walk > Challenges > the ladder campaign > **Submit activity** and send the evidence. Tell me when done; I will review it as the synthetic sponsor, you will then claim directly to an external invoice (I will give you the invoice to paste) and I will record the payment hash.
-C. Keep the budget in mind: 6.0 of 10 CKB counted so far.
+## Things only you can do on a phone (one sitting, ~30 minutes)
+5. **Sponsor-side review screen on a real device.** Needs a second phone, or a disposable account on yours. The review data and the new "If you approve" summary are tested through the API and automated tests, but I have not seen the screen on a device, because that needs a second account signed in and I will not enter any password. Easiest: register a throw-away account on another phone, create a small fixed-reward campaign (from Walk Wallet), let your main account join, walk, submit, then review with the throw-away account.
+6. **Signed-out and returning**: Profile → Sign out, open a campaign link, confirm the guest page, create or sign in, confirm you land back on the campaign. (I cannot type your password.)
+7. **Large font**: Settings → Display → Font size to largest, open Walk, check Home, a campaign and the wallet. **Offline**: airplane mode with Walk open; check it explains instead of failing. Switch back afterwards. I did not touch phone-wide settings.
+8. **Health Connect revoke and recovery**: Settings → Health Connect → Walk → remove steps permission, reopen Walk, confirm the prompts, restore it.
+9. **Account switching and session expiry**: sign out and sign in as a second account and back; leave a session unused for a long period or after a password change and confirm the sign-in prompt.
+10. **Install-and-return from a shared link on a phone without Walk** (second person/phone): scan a campaign QR, install, register, check you land on the campaign.
+11. **Real sharing**: from the share sheet, share an image to WhatsApp/Messages and a link as a message; confirm the other person receives and opens them.
+
+## For the submission
+12. **Record the demo video** showing the direct Fiber payout (follow `DIRECT_PAYOUT_EVIDENCE.md`).
+13. **Edit the README, the story/business text and the submission summary in your own words** (the organisers penalise unedited AI text) and read `FOUNDER_LEARNING_GUIDE.md`.
+14. **Talk to 3–5 real potential sponsors or users** and write down what they actually say. Nothing counts as traction until independent people use Walk (`TESTER_KIT.md`).
+15. **Keep the laptop awake and on power**, and test the public address from mobile data on submission day. No reboot happens without your approval.
+16. **Send me Neon's wording if it contains anything beyond what you pasted**, so I can add it to `HACKATHON_GUIDANCE.md`.
+
+## Budget
+6.3 of 10 CKB gross counted; 3.7 left. No further payment is made unless it is inside that cap.
