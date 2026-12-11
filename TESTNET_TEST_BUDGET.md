@@ -10,7 +10,7 @@ Liquidity checked 2026-12-11 (read-only): channel A to B is ChannelReady; Node A
 | 2 | Faucet deposit, second request plus a repeat on the same invoice (duplicate must not pay twice) | Yes (once) | 1.5 CKB | same wallet | hashes; proof only one credit |
 | 3 | Fund one new test campaign from that wallet (fixed reward and 3 milestones, 100-[ACTIVITY TOTAL REDACTED], 3 places) | No, internal ledger reservation | 1.0 CKB | campaign reserve | ledger entries |
 [PERSONAL ACTIVITY DETAILS REMOVED]
-| 5 | Direct Fiber payout: withdraw the claimed reward from the wallet to a Fiber invoice created on Node A | **Yes (Node B pays Node A)** | 1.0 CKB (needs the earlier balance; the owner's existing balance is not used) | Node A (ours) | payment hash both sides |
+| 5 | Direct Fiber payout: withdraw the claimed reward from the wallet to a Fiber invoice created on Node A | **Yes (Node B pays Node A)** | 1.0 CKB, taken from the test sponsor wallet (the owner's existing balance is not used) | Node A (ours) | payment hash both sides |
 | 6 | Second small campaign funded then cancelled; check refund to wallet and no double refund | No, internal | 1.0 CKB | returns to sponsor wallet | ledger |
 | 7 | Regression reserve (retry after a failure, expired invoice) | Yes if needed | up to 2.0 CKB | same | hashes |
 | | **Gross total** | | **at most 10 CKB** | | |

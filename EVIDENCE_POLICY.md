@@ -29,4 +29,4 @@ Nothing is stored and the nonce is not consumed beyond what the check requires.
 - No qualifying entries remain after exclusions
 
 ## Review
-The reviewer must confirm (a checkbox, enforced as a required true value by the server) that they compared the records with the participant’s Health Connect history on the participant’s device. The server cannot verify that comparison. Hard checks cannot be overridden; every action is audited. See EVIDENCE_AUDIT.md.
+The reviewer decides remotely from the evidence screen (rule checks, risk indicators, human decision, see EVIDENCE_AUDIT.md). Hard checks cannot be overridden; every action is audited with a written note.

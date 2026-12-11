@@ -1,22 +1,29 @@
-# Activity verification: what is actually checked (audit of 2026-12-11)
+# Activity verification: what is actually checked (audit and redesign, 2026-12-11)
 
-**Walk does not prove that anyone physically walked.** The testnet policy is a controlled human-review process on top of rule checks.
+**Walk does not prove that anyone physically walked, and nothing in the review screen claims it.** Review is three separate things: automated rule checks, risk indicators, and a human decision.
 
-## Correction to earlier wording
-Earlier text said the reviewer compares evidence with Health Connect "on the reviewer's own device". That was wrong. The code (`walk-service.mjs`, reviewedOnDevice; `app/review/[id].tsx`) asks the reviewer to confirm they compared the records with **the participant's** Health Connect history **on their device**. In practice the sponsor must look at the participant's phone (in person or by video). The server only requires the flag to be `true`; it cannot verify it. Both documents are corrected.
+## What changed (candidate 1.4.8, backend deployed 2026-12-11)
+* Removed the requirement that a reviewer confirm they compared records "on the participant's device". That was impractical for remote campaigns and was an attestation the server could not check. The backend no longer asks for it; the field is ignored if an old client sends it.
+* The review screen is now: **1 Rule checks** (cannot be overridden), **2 Risk indicators** (patterns to look at, labelled "not proof"), **3 Human decision** (note required; reviewer must acknowledge any "check this" items). Plus an **evidence at a glance** block.
 
-## What the sponsor receives (review screen)
-Participant name and handle; challenge title, target, dates; join and submission times; automated policy result and the human decision state; every hard check with pass/fail and a reason; flags ("Check this" items must be acknowledged); total steps; per source app totals; per day records with recording method and counts; the interval list (start to end per record) when available; what was excluded and why; written limitations; the audit trail of review actions; a required reviewer note.
+## What Walk can show a sponsor remotely
+Submitted total versus target; participant and challenge facts; join and submission times; data source per origin; recording method per day; record counts; each record's start, end, steps and rate; hourly distribution of steps (UTC) with first record, last record, minutes of movement, longest quiet gap and the share held by the busiest hour; how this submission compares with others in the same challenge (median and highest, when 3 or more others exist); the participant's other submissions in Walk (approved, rejected, waiting); overlapping records; reused record identifiers; near-duplicates of other accounts; device or install shared with another account; earlier review actions and notes.
 
-## Automated checks that run
-Single step source, recording method labelled automatic or active, source metadata present, no midnight-spanning or overlapping entries, nothing before the join time or after the sprint window; anti-replay nonce; one device binding per account per challenge; no duplicate record hashes across accounts; near-duplicate interval detection across accounts (30% or more); implausible rate and payload validation; totals within range and above target. Hard failures block approval and cannot be overridden.
+## Automated rule checks (hard, not overridable)
+Meets target; everything started after joining; inside the sprint window and challenge dates; allowed sources and recording methods only (no Walk-generated or manual records); no reused records; not a copy of another account (30% rule); install bound to this account only; no existing claim. Plus at submission: anti-replay nonce, one install per account per challenge, payload plausibility.
 
-## What remains manipulable
-* A person can shake the phone or use a treadmill; steps are steps.
-* Health Connect data from a rooted or modified device, or from an app that writes data labelled as automatic, could pass the rules.
-* The reviewer checkbox is an assertion. A careless or colluding reviewer (a sponsor reviewing their own friend) is the weakest point; the audit log records it but cannot prevent it.
-* Device attestation (Play Integrity style) is designed but locked off.
-* One person can run two accounts on two phones; duplicate detection only catches matching intervals.
+## Risk indicators (soft)
+High step rate in a record; very long record; overlapping records; identical step counts; round-number records; very fast accumulation after joining; multiple sources. Level shown: none found, notes only, or "N to look at". Ordinary walking can trigger some indicators and cheating can trigger none.
 
-## Is the sponsor decision meaningful?
-The screen gives rules-based facts and flags rather than only an Approve button, and approval needs a note and acknowledgements. It is still a judgement on self-reported phone data. Possible improvements (not done): show hourly distribution next to the participant's usual pattern, show the participant's step rate histogram, and require a second reviewer above a reward threshold.
+## What the system still cannot do
+* It cannot tell walking from shaking the phone, a treadmill, a vehicle, or an app that writes data labelled automatic.
+* A rooted or emulated device can produce believable records. Device attestation is designed but locked off.
+* Reinstalling Walk creates a new install identity. Two accounts on two phones are only caught if intervals match.
+* Duplicate checks compare only with evidence already in Walk.
+* A reviewer can approve without looking. The audit log records who and why; a second reviewer above a reward threshold is not implemented.
+
+## Is the review meaningful for a sponsor?
+It now gives enough to decide remotely at small scale (a handful to dozens of submissions per campaign). For hundreds or thousands of participants it does not scale: every submission still needs a human. Practical next steps, not built: auto-approve low-risk submissions under a per-campaign policy chosen by the sponsor, a review queue sorted by risk, and a participant-side summary of why something was excluded.
+
+## Verification status
+Backend assessment fields covered by an automated test (145 passing). The new review screen compiles and lints; it has **not** been exercised on a device because no pending submission exists (needs the budgeted journey, step 4 in `TESTNET_TEST_BUDGET.md`).

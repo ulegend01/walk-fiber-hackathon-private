@@ -59,3 +59,30 @@ Priority is cards that give someone else a reason to install Walk, join a commun
 
 ## Sharing images with text on Android
 Android's native share intent (`ACTION_SEND`) can carry an image and a text together (WhatsApp shows the text as a caption; some apps drop it). The libraries in the project cannot do both: `expo-sharing` sends the image only, and React Native's `Share.share` sends text/link only. Adding it needs a small native module or another dependency. Decision: keep two buttons (picture, and "Send link as a message") until that is worth a dependency.
+
+## Built since the first inventory (candidate 1.4.8, build 58)
+* **Achievement unlocked** (Profile > Achievements > "Share ↗"): uses the achievements Walk already computes, with the earliest-known date; four styles; own star glyph.
+* **Walk invitation** (Profile > "Invite a friend to Walk"): QR and link to the public download page with `?src=card-invite` (no personal data, no name). "Send link as a message" shares text with the link.
+Both exported from a phone (see the visual review ZIP) and the invitation QR decodes. Not yet exercised by a second person.
+
+## Invitation separation (design, not built)
+| Kind | Today | Safe public design |
+|------|-------|--------------------|
+| Private single-use invitation | Token pasted in "Join with invitation"; consumed on accept | Keep. Never print a token on a picture. |
+| Public community discovery link | None | `/g/<public slug>` page showing name, member count, no members; button opens Walk. Does not consume anything. |
+| Membership request needing approval | None | Visiting the page lets a signed-in user "request to join"; an admin approves. Needs a new table and screens. |
+| Public challenge invitation | **Exists** for sponsored campaigns (`/c/<id>`); free challenges have an `invite_code` but no page | Reuse the `/c/` pattern for public free challenges only. |
+| Personal profile / friend request link | None | `/u/<handle>` page with display name only plus "add friend" in app; sending a request still needs the other side's approval. |
+Priority after the freeze: public challenge page for free challenges, then community discovery link. None of these is a pre-freeze task.
+
+## Other cards: feasibility
+| Card | Data now | Value | Verdict |
+|------|----------|-------|---------|
+| Community milestone, goal completed | Community weekly goal exists ("68,636 of [ACTIVITY TOTAL REDACTED] this week") | Retention, aggregate only | Feasible; build after freeze |
+| Community weekly recap | Aggregates and "you're #n" exist | Retention | Feasible; show no member names |
+| Personal monthly recap | 30 daily totals exist | Retention | Feasible, low effort |
+| Achievement collection | Achievement list exists | Retention | Feasible (grid of earned) |
+| Leaderboard result | Rank exists for opted-in members | Retention, privacy risk | Own rank only |
+| Sponsor impact report | Server campaign stats | **Sponsor acquisition and satisfaction** | Highest value; needs a server-side summary and sponsor screen, not a phone-only card |
+| Campaign completion report | Final stats after close | Sponsor satisfaction | Same source as impact report; build together |
+Ranking by acquisition, retention and sponsor value: sponsor impact and completion report, then community weekly recap, then monthly recap, then achievement collection.
