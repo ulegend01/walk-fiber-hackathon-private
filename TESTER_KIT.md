@@ -6,7 +6,7 @@ Everything here is testnet: rewards are test CKB with no real-world value. Ordin
 > Hi! I'm building Walk, a walking app that lets sponsors reward people for steps with test coins (no real money, test network only). Would you try it for about 10 minutes and tell me what confused you?
 > 1) On an Android phone (Android 9+, 64-bit) open **https://[HOSTNAME REDACTED]** and tap Install Android alpha. Allow "install unknown apps" for your browser when asked.
 > 2) Open Walk, create an account, and allow Health Connect access to Steps when asked (you can say no; the app explains what then works).
-> 3) Open **Challenges → Discover** and pick the path below that suits you. Please use the Feedback button inside the app (You tab → Send feedback) to tell me anything odd, even small things.
+> 3) Open **Challenges → Discover** and pick the path below that suits you. Please use the Feedback button inside the app (You tab → Settings → Feedback) to tell me anything odd, even small things.
 > Thank you! If something breaks, send me a screenshot that does not include private information.
 
 ## Path A: only track steps (about 3 minutes)
@@ -29,10 +29,9 @@ Everything here is testnet: rewards are test CKB with no real-world value. Ordin
 4. Open **Manage campaign** to edit text or the cover, and **Share image** to send the invite.
 
 ## Path D: create a community and walk with friends (about 8 minutes)
-1. **Social → Communities → Create**. Share the invite code.
+1. **Social tab → Create a community**. Share the invite code.
 2. A friend joins with **Join with code** (Challenges tab) or the Communities screen.
 3. Create a community challenge (steps or days at goal) and see friends' progress.
-4. Optionally try **Friendly Race** or **Team Sprint** if they appear for your community.
 
 ## What to send back
 Feedback in the app (tick the category), plus one sentence: "I got stuck at ___". Operators: triage it in Walk Admin → Feedback.
