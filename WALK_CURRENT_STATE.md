@@ -74,3 +74,14 @@ Documents exist (`SUBMISSION_PACKAGE_FINAL.md` and others, some written earlier 
 * **Ops:** `recovery-status.ps1` all green (API, Funnel, both Fiber nodes, Tailscale, tasks, 2 fnn processes, database integrity). Hourly backups exist; a restore rehearsal on a backup copy passed integrity check. The `WalkDemoTunnel` scheduled task is disabled and the laptop remains a single point of failure.
 * **New fixes since build 58 (uncommitted to a build):** campaign detail "Reward pool" now says "Total rewards to win" and uses the same figure as the list and public page (it showed the funded budget, 1 CKB, against 0.9 CKB elsewhere).
 * **Keyboard check:** on the Feedback screen the focused field and the Send button stay above the open keyboard.
+
+## Update: direct payout, reconciliation and build 60 (2026-12-11, night)
+[PERSONAL ACTIVITY DETAILS REMOVED]
+* **2.0 CKB difference explained** (`RECONCILIATION_REPORT.md`): platform-owned liquidity from two early test payments (6 and 7 Dec) that predate the wallet ledger; not missing funds, no adjustment made. Channel 33.225 CKB held vs 31.225 CKB owed. Re-derivable with `tools/admin-e2e/reconcile-trace.mjs`.
+* **Budget:** 6.3 of 10 CKB gross used, 3.7 left. Nothing else moved.
+[PERSONAL ACTIVITY DETAILS REMOVED]
+* **Backend changes NOT yet deployed** (need owner approval; snapshot first): `my_activity` totals, payment `phase`, `GET /v1/wallet/withdrawals/:id`, `visibility` column and endpoint, `impact` in the sponsor assessment. Backend suite 148/148 passing; fresh-clone `npm ci` + backend tests pass.
+* **Invalid invoice:** a malformed invoice sent to the deployed API returns a clear 400 message and moves no funds (verified).
+* **Milestone direct payouts:** assessed, deferred until after the hackathon (`MILESTONE_DIRECT_PAYOUT_ASSESSMENT.md`).
+* **Not verified on a device:** the sponsor-facing review screen with real evidence (needs a second account on a second phone), signed-out/return flows, offline, large font, Health Connect revoke, account switching, session expiry (owner checklist items 5–11).
+* **New documents:** `HACKATHON_GUIDANCE.md`, `FOUNDER_LEARNING_GUIDE.md`, `REPRODUCIBILITY.md`, `RECONCILIATION_REPORT.md`, `DIRECT_PAYOUT_EVIDENCE.md`, `MILESTONE_DIRECT_PAYOUT_ASSESSMENT.md`.

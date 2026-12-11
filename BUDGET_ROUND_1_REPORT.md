@@ -41,3 +41,6 @@
 * Honest limits: Node A is also run by the owner on the same laptop, so it is a separate Fiber node, not an independent person's wallet. The sponsor is a synthetic test account.
 * Budget counted: 6.3 of 10 CKB gross.
 * **Bugs found:** (1) an invoice with a mistyped character produced "Internal server error"; the live API leaks a Fiber checksum error. Fixed in code (clear message), **not yet deployed** (needs the safe restart). (2) The paste field is easy to corrupt through the keyboard automation I used; real paste/scan uses the clipboard or QR so this is a test-tool artefact, not an app fault.
+
+## Final accounting (2026-12-11 night)
+Gross counted 6.3 CKB: deposits 3.0 (genuine), withdrawal 1.0 (genuine), campaigns funded from the wallet 1.0 + 1.0 + 0.2 (internal ledger; the 1.0 refund campaign was returned in full), direct payout 0.1 (genuine). Remaining allowance 3.7 CKB. Genuine Fiber movement in the round: 3.0 in, 1.1 out. Reconciliation after the round: `RECONCILIATION_REPORT.md`.
