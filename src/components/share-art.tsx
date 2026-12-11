@@ -1,254 +1,212 @@
 import { StyleSheet, Text, View } from 'react-native';
 import QRCode from 'react-native-qrcode-svg';
-import Svg, { Circle, Defs, G, LinearGradient, Path, Polygon, RadialGradient, Rect, Stop } from 'react-native-svg';
+import Svg, { Circle, Defs, G, LinearGradient, Path, Polygon, Rect, Stop } from 'react-native-svg';
 
 import { CoverArt } from './cover';
 import { colors } from '../theme';
 
 /**
- * Walk share artwork. Every kind has its own illustrated scene (sunrise hills, flame, summit, medal, bars in the sun) so a card is a picture people
- * are glad to post, not an app screen. The hero number is always the biggest thing on it. Cards carry no balance, e-mail or health history beyond
- * the single figure the person chose to share, and only the campaign invitation carries a QR code.
+ * Walk share artwork. One achievement, four ways to say it: BOLD (athletic editorial), MINIMAL (quiet and premium), PLAYFUL (bright stickers)
+ * and OVERLAY (transparent stats to lay over your own photo). The hero figure is always the largest thing on a card and nothing is placed on top of text.
+ * Cards carry no balance, e-mail or health history beyond the one figure the person chose to share. Only the campaign invitation carries a QR code.
  */
 export type ShareFormat = 'post' | 'story';
+export type ShareStyle = 'bold' | 'minimal' | 'playful' | 'overlay';
+export const SHARE_STYLES: { key: ShareStyle; label: string }[] = [{ key: 'bold', label: 'Bold' }, { key: 'minimal', label: 'Minimal' }, { key: 'playful', label: 'Playful' }, { key: 'overlay', label: 'On my photo' }];
 export type ShareCard =
   | { kind: 'daily'; steps: number; goal: number; dateLabel: string }
   | { kind: 'best'; steps: number; dateLabel: string }
   | { kind: 'streak'; days: number; goal: number; recent: boolean[] }
   | { kind: 'week'; days: { label: string; steps: number }[]; goal: number; rangeLabel: string }
-  | { kind: 'done'; eyebrow: string; title: string; big: string; unit: string; line?: string; reward?: string }
+  | { kind: 'done'; variant?: 'challenge' | 'milestone' | 'reward'; eyebrow: string; title: string; big: string; unit: string; line?: string; reward?: string }
   | { kind: 'campaign'; cover?: string | null; title: string; organizer?: string | null; pool: string; perPerson: string; places?: string | null; goal: string; dates: string; status: string; link: string };
 
 export const CARD_W = 360;
 export const cardHeight = (format: ShareFormat) => (format === 'story' ? 640 : 450);
 const n = (v: number) => v.toLocaleString('en-US');
-const FOREST = colors.forest; const LIME = colors.lime; const CREAM = colors.background;
-const DEEP = '#0C2A20'; const MOSS = '#1F5A45'; const TEAL = '#4FB89B'; const BUTTER = '#FFE59A'; const SUN = '#FFC15E'; const CORAL = '#FF7F5C'; const BLUSH = '#FFD9C7';
+const FOREST = colors.forest; const LIME = colors.lime; const CREAM = '#F6F3EA';
 
-/** Small deterministic random so a card always looks the same for the same kind. */
-function rng(seed: number) { let t = seed; return () => { t = (t * 1664525 + 1013904223) % 4294967296; return t / 4294967296; }; }
+type Tone = { a: string; b: string; c: string };
+const TONES = {
+  daily: { a: '#143D2F', b: '#DDF58A', c: '#8EE6C0' }, best: { a: '#4A1F0B', b: '#FFB86B', c: '#FF9A66' }, streak: { a: '#5A1A12', b: '#FF8A5B', c: '#FFC94D' },
+  week: { a: '#0F3B47', b: '#7FE0E8', c: '#7BC8F5' }, challenge: { a: '#2B1E5A', b: '#C9B6FF', c: '#B79CFF' }, milestone: { a: '#12385A', b: '#8CCBFF', c: '#6FB6FF' }, reward: { a: '#4F3305', b: '#FFD25E', c: '#FFE08A' },
+} satisfies Record<string, Tone>;
+type Glyph = 'ring' | 'peak' | 'flame' | 'bars' | 'flag' | 'ladder' | 'coin';
+type Bar = { label: string; steps: number; on: boolean };
+type Hero = { tone: Tone; glyph: Glyph; eyebrow: string; big: string; unit: string; caption?: string; foot?: string; pct?: number; bars?: Bar[]; goalFrac?: number; dots?: boolean[]; dotsLabel?: string; testnet?: boolean };
 
-function Sparkle({ x, y, r, color, o = 1 }: { x: number; y: number; r: number; color: string; o?: number }) {
+function toHero(card: Exclude<ShareCard, { kind: 'campaign' }>): Hero {
+  if (card.kind === 'daily') { const pct = card.steps / Math.max(1, card.goal); const hit = pct >= 1; return { tone: TONES.daily, glyph: 'ring', pct, eyebrow: hit ? 'Goal reached' : 'Today', big: n(card.steps), unit: 'steps', caption: hit ? (pct >= 3 ? `${pct.toFixed(1)}× my daily goal` : 'Daily goal smashed') : `${Math.round(pct * 100)}% of my daily goal`, foot: `${card.dateLabel} · goal ${n(card.goal)}` }; }
+  if (card.kind === 'best') return { tone: TONES.best, glyph: 'peak', eyebrow: 'New personal best', big: n(card.steps), unit: 'steps in one day', caption: 'My biggest day yet', foot: card.dateLabel };
+  if (card.kind === 'streak') return { tone: TONES.streak, glyph: 'flame', eyebrow: 'Goal streak', big: String(card.days), unit: card.days === 1 ? 'day in a row' : 'days in a row', caption: `Goal: ${n(card.goal)} steps a day`, dots: card.recent, dotsLabel: 'Last 7 days · filled = goal reached' };
+  if (card.kind === 'week') {
+    const total = card.days.reduce((a, d) => a + d.steps, 0); const hits = card.days.filter(d => d.steps >= card.goal).length; const top = Math.max(...card.days.map(d => d.steps), 1, card.goal);
+    return { tone: TONES.week, glyph: 'bars', eyebrow: 'My week', big: n(total), unit: 'steps this week', caption: `Goal reached ${hits} of ${card.days.length} days`, foot: card.rangeLabel, bars: card.days.map(d => ({ label: d.label, steps: d.steps / top, on: d.steps >= card.goal })), goalFrac: card.goal / top };
+  }
+  const v = card.variant ?? 'challenge';
+  return { tone: TONES[v], glyph: v === 'challenge' ? 'flag' : v === 'milestone' ? 'ladder' : 'coin', eyebrow: card.eyebrow, big: card.big, unit: card.unit, caption: card.title, foot: card.line, testnet: Boolean(card.reward) || v === 'reward' };
+}
+
+function Star({ x, y, r, color, o = 1 }: { x: number; y: number; r: number; color: string; o?: number }) {
   return <Path opacity={o} fill={color} d={`M${x} ${y - r} Q${x} ${y} ${x + r} ${y} Q${x} ${y} ${x} ${y + r} Q${x} ${y} ${x - r} ${y} Q${x} ${y} ${x} ${y - r}Z`} />;
 }
 
-function Confetti({ H, seed, count = 26, palette }: { H: number; seed: number; count?: number; palette: string[] }) {
-  const r = rng(seed); const bits = [];
-  for (let i = 0; i < count; i += 1) {
-    const x = r() * CARD_W; const top = r() < 0.7; const y = top ? r() * H * 0.3 : H * 0.55 + r() * H * 0.4; const c = palette[Math.floor(r() * palette.length)]; const size = 3 + r() * 5; const rot = r() * 180; const kind = Math.floor(r() * 3);
-    bits.push(kind === 0 ? <Circle key={i} cx={x} cy={y} r={size / 1.6} fill={c} opacity={0.9} /> : kind === 1 ? <Rect key={i} x={x} y={y} width={size * 1.8} height={size * 0.8} rx={1} fill={c} opacity={0.9} transform={`rotate(${rot} ${x} ${y})`} /> : <Sparkle key={i} x={x} y={y} r={size * 1.3} color={c} />);
-  }
-  return <G>{bits}</G>;
-}
-
-function Hills({ H, c1, c2, c3 }: { H: number; c1: string; c2: string; c3: string }) {
-  const W = CARD_W;
-  return <G>
-    <Path d={`M0 ${H * 0.8} Q${W * 0.3} ${H * 0.68} ${W * 0.62} ${H * 0.78} T${W} ${H * 0.72} L${W} ${H} L0 ${H}Z`} fill={c1} />
-    <Path d={`M0 ${H * 0.88} Q${W * 0.28} ${H * 0.78} ${W * 0.55} ${H * 0.86} T${W} ${H * 0.82} L${W} ${H} L0 ${H}Z`} fill={c2} />
-    <Path d={`M0 ${H * 0.95} Q${W * 0.35} ${H * 0.9} ${W * 0.7} ${H * 0.95} T${W} ${H * 0.93} L${W} ${H} L0 ${H}Z`} fill={c3} />
-  </G>;
-}
-
-function Rays({ cx, cy, R, count, color, o }: { cx: number; cy: number; R: number; count: number; color: string; o: number }) {
-  const wedges = [];
-  for (let i = 0; i < count; i += 1) {
-    const a1 = (i / count) * Math.PI * 2; const a2 = a1 + (Math.PI / count) * 0.9;
-    wedges.push(<Polygon key={i} fill={color} opacity={o} points={`${cx},${cy} ${cx + Math.cos(a1) * R},${cy + Math.sin(a1) * R} ${cx + Math.cos(a2) * R},${cy + Math.sin(a2) * R}`} />);
-  }
-  return <G>{wedges}</G>;
-}
-
-function Scene({ H, id, top, bottom, children }: { H: number; id: string; top: string; bottom: string; children: React.ReactNode }) {
-  return <Svg pointerEvents="none" width={CARD_W} height={H} viewBox={`0 0 ${CARD_W} ${H}`} style={StyleSheet.absoluteFill}>
-    <Defs><LinearGradient id={`${id}-bg`} x1="0" y1="0" x2="0" y2="1"><Stop offset="0" stopColor={top} /><Stop offset="1" stopColor={bottom} /></LinearGradient></Defs>
-    <Rect width={CARD_W} height={H} fill={`url(#${id}-bg)`} />{children}
+/** The one drawing that tells the story of the card. `line` draws it as fine strokes, otherwise as solid shapes. */
+function GlyphArt({ g, size, main, accent, line, pct = 1, bars }: { g: Glyph; size: number; main: string; accent: string; line?: boolean; pct?: number; bars?: Bar[] }) {
+  const sw = line ? 2 : 0; const fill = (c: string) => (line ? 'none' : c); const stroke = line ? main : undefined;
+  const common = { fill: fill(main), stroke, strokeWidth: sw, strokeLinejoin: 'round' as const, strokeLinecap: 'round' as const };
+  return <Svg width={size} height={size} viewBox="0 0 100 100">
+    {g === 'ring' ? <><Circle cx={50} cy={50} r={38} fill="none" stroke={main} strokeOpacity={0.25} strokeWidth={line ? 2 : 12} /><Circle cx={50} cy={50} r={38} fill="none" stroke={accent} strokeWidth={line ? 3 : 12} strokeLinecap="round" strokeDasharray={`${238.7 * Math.min(1, Math.max(0.04, pct))} 239`} transform="rotate(-90 50 50)" /></> : null}
+    {g === 'peak' ? <><Path {...common} d="M4 88 L36 38 L52 62 L68 24 L96 88Z" /><Path d="M68 24 L68 6" stroke={accent} strokeWidth={3} strokeLinecap="round" /><Path fill={accent} d="M68 6 L88 12 L68 19Z" /></> : null}
+    {g === 'flame' ? <><Path {...common} d="M50 4 C58 24 82 38 82 66 C82 86 68 96 50 96 C32 96 18 86 18 66 C18 50 30 44 35 30 C41 38 45 43 48 43 C51 30 45 18 50 4Z" />{line ? null : <Path fill={accent} d="M50 40 C56 54 68 60 68 72 C68 82 60 88 50 88 C40 88 32 82 32 72 C32 64 38 60 41 54 C45 59 48 62 50 62 C52 54 48 48 50 40Z" />}</> : null}
+    {g === 'bars' ? <G>{(bars ?? []).map((b, i) => <Rect key={i} x={6 + i * 13} y={92 - Math.max(6, b.steps * 80)} width={9} height={Math.max(6, b.steps * 80)} rx={3} fill={b.on ? accent : main} fillOpacity={b.on ? 1 : 0.45} />)}</G> : null}
+    {g === 'flag' ? <><Path d="M22 94 L22 8" stroke={main} strokeWidth={line ? 2 : 5} strokeLinecap="round" />{[0, 1, 2, 3].map(r => [0, 1, 2, 3].map(c => (r + c) % 2 === 0 ? <Rect key={`${r}${c}`} x={22 + c * 17} y={10 + r * 14} width={17} height={14} fill={line ? 'none' : main} stroke={line ? main : undefined} strokeWidth={1.5} /> : <Rect key={`${r}${c}`} x={22 + c * 17} y={10 + r * 14} width={17} height={14} fill={line ? 'none' : accent} stroke={line ? main : undefined} strokeWidth={1.5} />))}</> : null}
+    {g === 'ladder' ? <><Path {...common} d="M6 94 L6 74 L28 74 L28 56 L50 56 L50 38 L72 38 L72 20 L94 20 L94 94Z" /><Circle cx={61} cy={26} r={8} fill={accent} /><Path d="M61 14 L61 8" stroke={accent} strokeWidth={3} strokeLinecap="round" /></> : null}
+    {g === 'coin' ? <><Circle cx={50} cy={58} r={34} {...common} /><Circle cx={50} cy={58} r={24} fill="none" stroke={accent} strokeWidth={line ? 2 : 4} /><Path d="M50 44 L50 72 M42 51 L58 51 M42 65 L58 65" stroke={accent} strokeWidth={line ? 2 : 3.5} strokeLinecap="round" /><Star x={82} y={20} r={12} color={accent} /><Star x={16} y={30} r={7} color={accent} /></> : null}
   </Svg>;
 }
 
-function Brand({ dark = false, right }: { dark?: boolean; right?: string }) {
-  return <View style={s.top}><Text style={[s.brand, { color: dark ? FOREST : LIME }]}>walk.</Text>{right ? <Text style={[s.badge, dark ? { backgroundColor: FOREST, color: LIME } : null]}>{right}</Text> : null}</View>;
+function Dots({ on, onColor, offColor, round }: { on: boolean[]; onColor: string; offColor: string; round?: boolean }) {
+  return <View style={{ flexDirection: 'row', gap: 7 }}>{on.map((v, i) => <View key={i} style={{ width: 16, height: 16, borderRadius: round ? 8 : 4, backgroundColor: v ? onColor : offColor }} />)}</View>;
+}
+function BarsRow({ bars, h, on, off, label, goalFrac, goalColor }: { bars: Bar[]; h: number; on: string; off: string; label: string; goalFrac?: number; goalColor?: string }) {
+  return <View style={{ height: h + 20, flexDirection: 'row', alignItems: 'flex-end', gap: 7, width: '100%' }}>
+    {bars.map((b, i) => <View key={i} style={{ flex: 1, alignItems: 'center' }}><View style={{ width: '100%', height: Math.max(7, b.steps * h), borderRadius: 7, backgroundColor: b.on ? on : off }} /><Text style={{ color: label, fontSize: 10, fontWeight: '800', marginTop: 5 }}>{b.label}</Text></View>)}
+    {goalFrac ? <View pointerEvents="none" style={{ position: 'absolute', left: 0, right: 0, bottom: 20 + goalFrac * h, borderTopWidth: 1, borderStyle: 'dashed', borderColor: goalColor ?? label }} /> : null}
+  </View>;
 }
 
-function Ring({ size, stroke, pct, track, id }: { size: number; stroke: number; pct: number; track: string; id: string }) {
-  const r = (size - stroke) / 2; const c = 2 * Math.PI * r; const p = Math.max(0.03, Math.min(1, pct));
-  return <Svg width={size} height={size}><Defs><LinearGradient id={`${id}-ring`} x1="0" y1="0" x2="1" y2="1"><Stop offset="0" stopColor={LIME} /><Stop offset="1" stopColor={SUN} /></LinearGradient></Defs>
-    <Circle cx={size / 2} cy={size / 2} r={r} stroke={track} strokeWidth={stroke} fill="none" />
-    <Circle cx={size / 2} cy={size / 2} r={r} stroke={`url(#${id}-ring)`} strokeWidth={stroke} fill="none" strokeLinecap="round" strokeDasharray={`${c * p} ${c}`} transform={`rotate(-90 ${size / 2} ${size / 2})`} /></Svg>;
+function BoldCard({ h, H, story }: { h: Hero; H: number; story: boolean }) {
+  const t = h.tone; const gs = story ? 200 : 150;
+  return <View style={[s.fill, { backgroundColor: t.a }]}>
+    <Svg pointerEvents="none" width={CARD_W} height={H} style={StyleSheet.absoluteFill}>
+      <Polygon points={`${CARD_W * 0.55},0 ${CARD_W},0 ${CARD_W},${H * 0.62} ${CARD_W * 0.2},${H}  ${CARD_W * 0.02},${H}`} fill={t.b} opacity={0.1} />
+      <Polygon points={`0,${H * 0.9} ${CARD_W},${H * 0.7} ${CARD_W},${H} 0,${H}`} fill={t.b} opacity={0.14} />
+    </Svg>
+    <View style={s.row}><Text style={[s.wordmark, { color: t.b }]}>walk.</Text>{h.testnet ? <Text style={[s.chip, { backgroundColor: t.b, color: t.a }]}>TEST NETWORK</Text> : null}</View>
+    <View style={{ flex: 1, justifyContent: 'center' }}>
+      <Text style={[s.tag, { backgroundColor: t.b, color: t.a }]}>{h.eyebrow.toUpperCase()}</Text>
+      <Text adjustsFontSizeToFit numberOfLines={1} style={[s.boldNum, { color: t.b, fontSize: story ? 120 : 104 }]}>{h.big}</Text>
+      <Text style={s.boldUnit}>{h.unit.toUpperCase()}</Text>
+      <View style={[s.rule, { backgroundColor: t.b }]} />
+      {h.caption ? <Text adjustsFontSizeToFit numberOfLines={2} style={[s.boldCaption, { width: h.bars ? '100%' : '64%' }]}>{h.caption}</Text> : null}
+      {h.dots ? <View style={{ marginTop: 12 }}><Dots on={h.dots} onColor={t.b} offColor="rgba(255,255,255,0.25)" /><Text style={s.dotsLabel}>{h.dotsLabel}</Text></View> : null}
+      {h.bars ? <View style={{ marginTop: 14 }}><BarsRow bars={h.bars} h={story ? 150 : 84} on={t.b} off="rgba(255,255,255,0.35)" label="#BCD3DA" goalFrac={h.goalFrac} goalColor="#FFFFFF" /></View> : null}
+    </View>
+    {!h.bars ? <View style={{ position: 'absolute', right: 14, bottom: 34, opacity: 0.95 }}><GlyphArt g={h.glyph} size={gs} main={t.b} accent="#FFFFFF" pct={h.pct} /></View> : null}
+    {h.foot ? <Text style={s.boldFoot}>{h.foot.toUpperCase()}</Text> : null}
+  </View>;
 }
 
-export function ShareArt({ card, format = 'post', sample = false }: { card: ShareCard; format?: ShareFormat; sample?: boolean }) {
-  const H = cardHeight(format); const story = format === 'story'; const id = `${card.kind}-${format}`;
-  const frame = (bg: string, scene: React.ReactNode, children: React.ReactNode) => <View collapsable={false} style={[s.card, { backgroundColor: bg, height: H }, sample ? { paddingBottom: 30 } : null]}>{scene}{children}{sample ? <Text style={s.sample}>ILLUSTRATIVE SAMPLE · NOT REAL DATA</Text> : null}</View>;
+function MinimalCard({ h, story }: { h: Hero; story: boolean }) {
+  const t = h.tone;
+  return <View style={[s.fill, { backgroundColor: CREAM }]}>
+    <View style={s.row}><Text style={[s.miniLabel, { color: t.a }]}>{h.eyebrow.toUpperCase()}</Text><Text style={s.miniMark}>walk.</Text></View>
+    <View style={{ height: 1, backgroundColor: t.a, opacity: 0.25, marginTop: 14 }} />
+    <View style={{ flex: 1, justifyContent: 'center' }}>
+      <Text adjustsFontSizeToFit numberOfLines={1} style={[s.miniNum, { color: t.a, fontSize: story ? 112 : 96 }]}>{h.big}</Text>
+      <Text style={s.miniUnit}>{h.unit.toUpperCase()}</Text>
+      {h.caption ? <Text adjustsFontSizeToFit numberOfLines={2} style={[s.miniCaption, { width: h.bars ? '100%' : '66%' }]}>{h.caption}</Text> : null}
+      {h.dots ? <View style={{ marginTop: 16 }}><Dots on={h.dots} onColor={t.a} offColor={`${t.a}33`} round /><Text style={s.miniDots}>{h.dotsLabel}</Text></View> : null}
+      {h.bars ? <View style={{ marginTop: 18 }}><BarsRow bars={h.bars} h={story ? 150 : 84} on={t.a} off={`${t.a}40`} label="#6B6F66" goalFrac={h.goalFrac} goalColor="#8A8F85" /></View> : null}
+    </View>
+    {!h.bars ? <View style={{ position: 'absolute', right: 22, bottom: 40 }}><GlyphArt g={h.glyph} size={story ? 130 : 100} main={t.a} accent={t.a} line pct={h.pct} /></View> : null}
+    <View style={s.row}><Text style={s.miniFoot}>{h.foot ?? ''}</Text></View>
+  </View>;
+}
 
-  if (card.kind === 'daily') {
-    const hit = card.steps >= card.goal; const pct = card.steps / Math.max(1, card.goal); const size = story ? 270 : 224; const cy = story ? 250 : 205;
-    return frame(DEEP,
-      <Scene H={H} id={id} top="#0E3A2D" bottom="#2C7A62">
-        <Defs><RadialGradient id={`${id}-sun`} cx="0.5" cy="0.5" r="0.5"><Stop offset="0" stopColor="#8FF0C4" stopOpacity="0.38" /><Stop offset="1" stopColor="#8FF0C4" stopOpacity="0" /></RadialGradient></Defs>
-        <Circle cx={CARD_W / 2} cy={cy} r={size * 0.95} fill={`url(#${id}-sun)`} />
-        {hit ? <Confetti H={H} seed={7} palette={[LIME, SUN, CORAL, '#FFFFFF', TEAL]} /> : <><Sparkle x={52} y={96} r={7} color={LIME} /><Sparkle x={314} y={150} r={5} color={BUTTER} /><Sparkle x={300} y={H * 0.62} r={6} color={LIME} o={0.8} /></>}
-        <Hills H={H} c1="#2F8A6C" c2="#1F6B53" c3="#14503E" />
-      </Scene>,
-      <>
-        <Brand /><Text style={s.eyebrowLight}>{card.dateLabel.toUpperCase()}</Text>
-        <View style={s.center}>
-          <View style={{ width: size, height: size, alignItems: 'center', justifyContent: 'center' }}><View style={StyleSheet.absoluteFill}><Ring id={id} size={size} stroke={22} pct={pct} track="rgba(255,255,255,0.16)" /></View>
-            <Text adjustsFontSizeToFit numberOfLines={1} style={[s.ringNum, { width: size - 66 }]}>{n(card.steps)}</Text><Text style={s.ringUnit}>STEPS</Text></View>
-          <Text style={s.headline}>{hit ? (pct >= 3 ? `${pct.toFixed(1)}× my daily goal!` : 'Goal smashed!') : `${Math.round(pct * 100)}% of today’s goal`}</Text>
-          <Text style={s.subLight}>Goal {n(card.goal)} steps</Text>
+function PlayfulCard({ h, H, story }: { h: Hero; H: number; story: boolean }) {
+  const t = h.tone;
+  return <View style={[s.fill, { backgroundColor: t.c }]}>
+    <Svg pointerEvents="none" width={CARD_W} height={H} style={StyleSheet.absoluteFill}>
+      <Circle cx={CARD_W - 20} cy={30} r={96} fill={t.b} /><Circle cx={30} cy={H - 40} r={80} fill="#FFFFFF" opacity={0.35} />
+      <Star x={40} y={H * 0.22} r={11} color="#FFFFFF" /><Star x={CARD_W - 44} y={H * 0.52} r={9} color={t.a} /><Star x={CARD_W * 0.5} y={H - 24} r={7} color="#FFFFFF" />
+      <Path d={`M20 ${H * 0.4} q10 -12 20 0 t20 0 t20 0`} stroke={t.a} strokeWidth={3} fill="none" strokeLinecap="round" />
+    </Svg>
+    <View style={s.row}><Text style={[s.wordmark, { color: t.a }]}>walk.</Text>{h.testnet ? <Text style={[s.chip, { backgroundColor: t.a, color: '#FFFFFF' }]}>TEST NETWORK</Text> : null}</View>
+    <View style={{ flex: 1, justifyContent: 'center', alignItems: 'center' }}>
+      <Text style={[s.pillTag, { backgroundColor: t.a, color: '#FFFFFF', transform: [{ rotate: '-3deg' }] }]}>{h.eyebrow}!</Text>
+      <View style={{ marginTop: 14, width: '92%' }}>
+        <View style={[s.stickerShadow, { backgroundColor: t.a }]} />
+        <View style={[s.sticker, { transform: [{ rotate: '-2deg' }] }]}>
+          <Text adjustsFontSizeToFit numberOfLines={1} style={[s.playNum, { color: t.a, fontSize: story ? 84 : 72 }]}>{h.big}</Text>
+          <Text style={[s.playUnit, { color: t.a }]}>{h.unit}</Text>
         </View>
-        <Text style={s.footLight}>Made with Walk</Text>
-      </>);
-  }
-
-  if (card.kind === 'best') {
-    const W = CARD_W; const base = H * 0.78;
-    return frame(BUTTER,
-      <Scene H={H} id={id} top="#FFD27A" bottom="#FFEFC9">
-        <Circle cx={W * 0.78} cy={H * 0.3} r={H * 0.2} fill={CORAL} opacity={0.35} /><Circle cx={W * 0.78} cy={H * 0.3} r={H * 0.13} fill={CORAL} opacity={0.55} />
-        <Sparkle x={48} y={H * 0.2} r={8} color="#FFFFFF" /><Sparkle x={W * 0.9} y={H * 0.12} r={6} color="#FFFFFF" /><Sparkle x={W * 0.18} y={H * 0.36} r={5} color={CORAL} />
-        <Polygon points={`${W * 0.04},${H} ${W * 0.34},${base - 30} ${W * 0.5},${base + 10} ${W * 0.7},${base - 70} ${W},${H}`} fill={MOSS} />
-        <Polygon points={`${W * -0.1},${H} ${W * 0.2},${base + 20} ${W * 0.44},${H}`} fill={FOREST} />
-        <Polygon points={`${W * 0.7},${base - 70} ${W * 0.64},${base - 40} ${W * 0.7},${base - 48} ${W * 0.76},${base - 38}`} fill="#FFFFFF" />
-        <Path d={`M${W * 0.7} ${base - 70} L${W * 0.7} ${base - 108}`} stroke={FOREST} strokeWidth={3} /><Polygon points={`${W * 0.7},${base - 108} ${W * 0.7 + 28},${base - 99} ${W * 0.7},${base - 90}`} fill={CORAL} />
-        <Polygon points={`${W * 0.38},${H} ${W * 0.7},${base + 40} ${W * 1.1},${H}`} fill={FOREST} opacity={0.9} />
-      </Scene>,
-      <>
-        <Brand dark />
-        <View style={s.center}>
-          <View style={s.pill}><Text style={s.pillText}>NEW PERSONAL BEST</Text></View>
-          <Text adjustsFontSizeToFit numberOfLines={1} style={s.bestNum}>{n(card.steps)}</Text><Text style={s.bestUnit}>steps in one day</Text><Text style={s.dateDark}>{card.dateLabel}</Text>
-        </View>
-        <View style={{ height: story ? 150 : 100 }} />
-      </>);
-  }
-
-  if (card.kind === 'streak') {
-    const fs = story ? 280 : 210; const fh = fs * 1.2;
-    return frame(CORAL,
-      <Scene H={H} id={id} top="#FF9B6B" bottom="#FF6A55">
-        <Defs><RadialGradient id={`${id}-glow`} cx="0.5" cy="0.5" r="0.5"><Stop offset="0" stopColor={BUTTER} stopOpacity="0.9" /><Stop offset="1" stopColor={BUTTER} stopOpacity="0" /></RadialGradient></Defs>
-        <Circle cx={CARD_W / 2} cy={story ? 270 : 215} r={fs * 0.95} fill={`url(#${id}-glow)`} />
-        <Rays cx={CARD_W / 2} cy={story ? 270 : 215} R={CARD_W} count={14} color="#FFFFFF" o={0.1} />
-        <Sparkle x={46} y={H * 0.22} r={9} color="#FFFFFF" /><Sparkle x={316} y={H * 0.16} r={7} color={BUTTER} /><Sparkle x={300} y={H * 0.58} r={8} color="#FFFFFF" o={0.9} /><Sparkle x={60} y={H * 0.6} r={6} color={BUTTER} />
-      </Scene>,
-      <>
-        <Brand />
-        <View style={s.center}>
-          <View style={{ width: fs, height: fh, alignItems: 'center', justifyContent: 'center' }}>
-            <Svg width={fs} height={fh} viewBox="0 0 100 120" style={StyleSheet.absoluteFill}>
-              <Defs><LinearGradient id={`${id}-fl`} x1="0" y1="0" x2="0" y2="1"><Stop offset="0" stopColor={BUTTER} /><Stop offset="1" stopColor={SUN} /></LinearGradient></Defs>
-              <Path d="M50 2 C60 26 88 42 88 78 C88 102 71 117 50 117 C29 117 12 102 12 78 C12 58 27 49 33 32 C40 42 45 48 49 48 C52 32 45 18 50 2Z" fill="#FFFFFF" opacity={0.95} />
-              <Path d="M50 14 C58 34 80 46 80 78 C80 98 66 110 50 110 C34 110 20 98 20 78 C20 62 31 55 36 42 C42 50 47 54 50 54 C53 40 48 28 50 14Z" fill={`url(#${id}-fl)`} />
-            </Svg>
-            <Text adjustsFontSizeToFit numberOfLines={1} style={[s.flameNum, { width: fs * 0.58, marginTop: fh * 0.16 }]}>{card.days}</Text>
-          </View>
-          <Text style={s.streakUnit}>{card.days === 1 ? 'day' : 'days'} in a row!</Text>
-          <View style={s.dots}>{card.recent.map((on, i) => <View key={i} style={[s.dot, on ? s.dotOn : s.dotOff]} />)}</View>
-          <Text style={s.streakSub}>Daily goal {n(card.goal)} steps</Text>
-        </View>
-        <Text style={s.footWhite}>Made with Walk</Text>
-      </>);
-  }
-
-  if (card.kind === 'week') {
-    const max = Math.max(card.goal, ...card.days.map(d => d.steps), 1); const bh = story ? 230 : 140; const total = card.days.reduce((a, d) => a + d.steps, 0);
-    const hits = card.days.filter(d => d.steps >= card.goal).length; const avg = Math.round(total / Math.max(1, card.days.length)); const topDay = card.days.reduce((a, d) => (d.steps > a.steps ? d : a), card.days[0]);
-    return frame(DEEP,
-      <Scene H={H} id={id} top="#0E3A2D" bottom="#1F6B53">
-        <Defs><RadialGradient id={`${id}-sun`} cx="0.5" cy="0.5" r="0.5"><Stop offset="0" stopColor="#8FF0C4" stopOpacity="0.32" /><Stop offset="1" stopColor="#8FF0C4" stopOpacity="0" /></RadialGradient></Defs>
-        <Circle cx={CARD_W * 0.8} cy={60} r={150} fill={`url(#${id}-sun)`} /><Sparkle x={40} y={H * 0.36} r={6} color={LIME} /><Sparkle x={330} y={H * 0.5} r={5} color={BUTTER} />
-      </Scene>,
-      <>
-        <Brand /><Text style={s.eyebrowLight}>MY WEEK · {card.rangeLabel.toUpperCase()}</Text>
-        <View style={s.center}>
-          <Text adjustsFontSizeToFit numberOfLines={1} style={s.weekNum}>{n(total)}</Text><Text style={s.subLight}>steps this week</Text>
-          <View style={{ height: bh + 22, flexDirection: 'row', alignItems: 'flex-end', gap: 8, marginTop: 18, width: '100%' }}>
-            {card.days.map((d, i) => { const h = Math.max(8, (d.steps / max) * bh); const on = d.steps >= card.goal; return <View key={i} style={{ flex: 1, alignItems: 'center' }}>
-              {d === topDay && d.steps > 0 ? <Text style={s.crown}>★</Text> : null}
-              <View style={{ width: '100%', height: h, borderRadius: 10, backgroundColor: on ? LIME : 'rgba(255,255,255,0.28)', borderTopLeftRadius: 12, borderTopRightRadius: 12 }} /><Text style={s.dayLabel}>{d.label}</Text></View>; })}
-          </View>
-          <Text style={[s.subLight, { marginTop: 14 }]}>Goal reached {hits} of {card.days.length} days · average {n(avg)} a day</Text>
-        </View>
-        <Text style={s.footLight}>Made with Walk</Text>
-      </>);
-  }
-
-  if (card.kind === 'done') {
-    const cy = story ? 210 : 165; const md = story ? 128 : 108;
-    return frame(DEEP,
-      <Scene H={H} id={id} top="#0E3A2D" bottom="#2C7A62">
-        <Rays cx={CARD_W / 2} cy={cy} R={CARD_W} count={16} color={LIME} o={0.1} />
-        <Defs><RadialGradient id={`${id}-glow`} cx="0.5" cy="0.5" r="0.5"><Stop offset="0" stopColor={LIME} stopOpacity="0.5" /><Stop offset="1" stopColor={LIME} stopOpacity="0" /></RadialGradient></Defs>
-        <Circle cx={CARD_W / 2} cy={cy} r={md * 1.5} fill={`url(#${id}-glow)`} />
-        <Confetti H={H} seed={11} count={34} palette={[LIME, SUN, CORAL, '#FFFFFF', TEAL]} />
-        <Hills H={H} c1="#2F8A6C" c2="#1F6B53" c3="#14503E" />
-      </Scene>,
-      <>
-        <Brand right={card.reward ? 'TEST NETWORK' : undefined} />
-        <View style={s.center}>
-          <View style={{ width: md * 1.5, height: md * 1.7, alignItems: 'center', justifyContent: 'flex-start' }}>
-            <Svg width={md * 1.5} height={md * 1.7} viewBox="0 0 150 170">
-              <Polygon points="40,98 62,98 52,160 38,146 22,152" fill={CORAL} /><Polygon points="110,98 88,98 98,160 112,146 128,152" fill="#E8604A" />
-              <Circle cx={75} cy={64} r={58} fill={SUN} /><Circle cx={75} cy={64} r={48} fill={LIME} /><Circle cx={75} cy={64} r={48} fill="none" stroke="#FFFFFF" strokeOpacity={0.5} strokeWidth={3} />
-              <Path d="M50 66 L68 84 L102 46" stroke={FOREST} strokeWidth={11} strokeLinecap="round" strokeLinejoin="round" fill="none" />
-            </Svg>
-          </View>
-          <Text style={s.eyebrowLight}>{card.eyebrow.toUpperCase()}</Text>
-          <Text adjustsFontSizeToFit numberOfLines={2} style={s.doneTitle}>{card.title}</Text>
-          <Text adjustsFontSizeToFit numberOfLines={1} style={s.bigLime}>{card.big}</Text><Text style={s.subLight}>{card.unit}</Text>
-          {card.line ? <Text style={[s.subLight, { marginTop: 6 }]}>{card.line}</Text> : null}
-          {card.reward ? <View style={s.rewardPill}><Text style={s.rewardText}>{card.reward}</Text></View> : null}
-        </View>
-        <Text style={s.footLight}>{card.reward ? 'Test rewards on a test network. No real-world value.' : 'Made with Walk'}</Text>
-      </>);
-  }
-
-  // campaign invitation
-  return frame(CREAM,
-    <Svg pointerEvents="none" width={CARD_W} height={story ? 250 : 170} viewBox={`0 0 ${CARD_W} ${story ? 250 : 170}`} style={{ position: 'absolute', left: 0, top: 0 }}>
-      <Defs><LinearGradient id={`${id}-band`} x1="0" y1="0" x2="1" y2="1"><Stop offset="0" stopColor="#0E3A2D" /><Stop offset="1" stopColor="#2C7A62" /></LinearGradient></Defs>
-      <Rect width={CARD_W} height={story ? 250 : 170} fill={`url(#${id}-band)`} />
-      <Circle cx={318} cy={20} r={70} fill={LIME} opacity={0.12} /><Sparkle x={300} y={44} r={7} color={LIME} /><Sparkle x={250} y={18} r={4} color={BUTTER} />
-      <Path d={`M0 ${story ? 250 : 170} Q90 ${(story ? 250 : 170) - 22} 180 ${(story ? 250 : 170) - 8} T360 ${(story ? 250 : 170) - 14} L360 ${story ? 250 : 170} Z`} fill={CREAM} />
-    </Svg>,
-    <>
-      <Brand right="TEST NETWORK" />
-      <View style={s.heroRow}><CoverArt cover={card.cover} size={50} /><View style={{ flex: 1 }}><Text numberOfLines={1} style={s.eyebrowLight}>YOU&apos;RE INVITED{card.organizer ? ` · ${card.organizer.toUpperCase()}` : ''}</Text><Text numberOfLines={story ? 3 : 2} style={s.campTitle}>{card.title}</Text></View></View>
-      <View style={{ flex: 1, paddingTop: story ? 52 : 14 }}>
-        <Text style={s.eyebrowDark}>REWARD POOL</Text><Text adjustsFontSizeToFit numberOfLines={1} style={[s.poolBig, story ? null : { fontSize: 42, marginTop: 4 }]}>{card.pool}</Text>
-        <View style={s.facts}><View style={s.fact}><Text style={s.factV}>{card.perPerson}</Text><Text style={s.factL}>up to each</Text></View>{card.places ? <View style={s.fact}><Text style={s.factV}>{card.places}</Text><Text style={s.factL}>places</Text></View> : null}</View>
-        <Text numberOfLines={story ? 2 : 1} style={s.campLine}>{card.goal}</Text><Text style={s.campLine}>{card.dates}</Text>
-        <View style={s.qrRow}><View style={s.qr}><QRCode value={card.link} size={story ? 120 : 62} backgroundColor="#FFFFFF" color={FOREST} /></View><View style={{ flex: 1 }}><Text style={s.join}>Scan to view and join</Text><Text style={s.fine}>Test rewards on a test network. No real-world value.</Text></View></View>
       </View>
-    </>);
+      {h.caption ? <Text adjustsFontSizeToFit numberOfLines={2} style={[s.playCaption, { color: t.a }]}>{h.caption}</Text> : null}
+      {h.dots ? <View style={{ marginTop: 12, alignItems: 'center' }}><Dots on={h.dots} onColor={t.a} offColor="rgba(255,255,255,0.7)" round /><Text style={[s.dotsLabel, { color: t.a }]}>{h.dotsLabel}</Text></View> : null}
+      {h.bars ? <View style={{ marginTop: 12, width: '100%' }}><BarsRow bars={h.bars} h={story ? 120 : 64} on={t.a} off="rgba(255,255,255,0.8)" label={t.a} /></View> : null}
+      {!h.bars ? <View style={{ marginTop: 6 }}><GlyphArt g={h.glyph} size={story ? 130 : 84} main={t.a} accent="#FFFFFF" pct={h.pct} /></View> : null}
+    </View>
+    {h.foot ? <Text style={[s.playFoot, { color: t.a }]}>{h.foot}</Text> : null}
+  </View>;
+}
+
+function OverlayCard({ h, story }: { h: Hero; story: boolean }) {
+  return <View style={[s.fill, { backgroundColor: 'transparent', justifyContent: 'flex-end' }]}>
+    <View style={{ position: 'absolute', right: 22, top: 22 }}><GlyphArt g={h.glyph} size={story ? 84 : 64} main="#FFFFFF" accent="#FFFFFF" line pct={h.pct} bars={h.bars} /></View>
+    <Text style={[s.ovEyebrow, s.shadow]}>{h.eyebrow.toUpperCase()}</Text>
+    <Text adjustsFontSizeToFit numberOfLines={1} style={[s.ovNum, s.shadow, { fontSize: story ? 104 : 92 }]}>{h.big}</Text>
+    <Text style={[s.ovUnit, s.shadow]}>{h.unit.toUpperCase()}</Text>
+    {h.caption ? <Text numberOfLines={2} style={[s.ovCaption, s.shadow]}>{h.caption}</Text> : null}
+    {h.dots ? <View style={{ marginTop: 10 }}><Dots on={h.dots} onColor="#FFFFFF" offColor="rgba(255,255,255,0.3)" round /></View> : null}
+    <View style={[s.row, { marginTop: 14 }]}><Text style={[s.ovMark, s.shadow]}>walk.</Text>{h.testnet ? <Text style={[s.ovFine, s.shadow]}>Test network reward</Text> : h.foot ? <Text style={[s.ovFine, s.shadow]}>{h.foot}</Text> : null}</View>
+  </View>;
+}
+
+function CampaignCard({ card, story }: { card: Extract<ShareCard, { kind: 'campaign' }>; story: boolean }) {
+  return <View style={[s.fill, { backgroundColor: CREAM, padding: 0 }]}>
+    <View style={{ backgroundColor: '#0E3A2D', padding: 22, paddingBottom: 18 }}>
+      <View style={s.row}><Text style={[s.wordmark, { color: LIME }]}>walk.</Text><Text style={[s.chip, { backgroundColor: LIME, color: FOREST }]}>TEST NETWORK</Text></View>
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12, marginTop: 14 }}>
+        <CoverArt cover={card.cover} size={50} />
+        <View style={{ flex: 1 }}>
+          <Text adjustsFontSizeToFit minimumFontScale={0.7} numberOfLines={1} style={s.invite}>{`YOU'RE INVITED${card.organizer ? ` BY ${card.organizer.toUpperCase()}` : ''}`}</Text>
+          <Text adjustsFontSizeToFit minimumFontScale={0.6} numberOfLines={story ? 4 : 3} style={[s.campTitle, { fontSize: story ? 24 : 21 }]}>{card.title}</Text>
+        </View>
+      </View>
+    </View>
+    <View style={{ flex: 1, paddingHorizontal: 22, paddingTop: 14, paddingBottom: 16 }}>
+      <Text style={s.poolLabel}>REWARD POOL</Text>
+      <Text adjustsFontSizeToFit numberOfLines={1} style={[s.poolBig, { fontSize: story ? 52 : 44 }]}>{card.pool}</Text>
+      <View style={s.facts}><View style={s.fact}><Text adjustsFontSizeToFit numberOfLines={1} style={s.factV}>{card.perPerson}</Text><Text style={s.factL}>up to each</Text></View>{card.places ? <View style={s.fact}><Text adjustsFontSizeToFit numberOfLines={1} style={s.factV}>{card.places}</Text><Text style={s.factL}>places</Text></View> : null}</View>
+      <Text adjustsFontSizeToFit minimumFontScale={0.8} numberOfLines={story ? 2 : 1} style={s.campLine}>{card.goal}</Text><Text style={s.campLine}>{card.dates}</Text>
+      <View style={s.qrRow}><View style={s.qr}><QRCode value={card.link} size={story ? 118 : 64} backgroundColor="#FFFFFF" color={FOREST} /></View><View style={{ flex: 1 }}><Text style={s.join}>Scan to view and join</Text><Text style={s.fine}>Test network rewards. No real-world value.</Text></View></View>
+    </View>
+  </View>;
+}
+
+export function ShareArt({ card, format = 'post', style = 'bold', sample = false }: { card: ShareCard; format?: ShareFormat; style?: ShareStyle; sample?: boolean }) {
+  const H = cardHeight(format); const story = format === 'story';
+  const overlay = card.kind !== 'campaign' && style === 'overlay'; const hero = card.kind === 'campaign' ? null : toHero(card);
+  return <View collapsable={false} style={{ width: CARD_W, height: H, backgroundColor: overlay ? 'transparent' : CREAM }}>
+    {card.kind === 'campaign' ? <CampaignCard card={card} story={story} />
+      : style === 'minimal' ? <MinimalCard h={hero!} story={story} /> : style === 'playful' ? <PlayfulCard h={hero!} H={H} story={story} /> : style === 'overlay' ? <OverlayCard h={hero!} story={story} /> : <BoldCard h={hero!} H={H} story={story} />}
+    {sample ? <Text style={s.sample}>ILLUSTRATIVE SAMPLE · NOT REAL DATA</Text> : null}
+  </View>;
 }
 
 export function cardAlt(card: ShareCard) { return card.kind === 'campaign' ? `Invitation to ${card.title}` : `Walk ${card.kind} card`; }
+void Defs; void LinearGradient; void Stop;
 
 const s = StyleSheet.create({
-  card: { overflow: 'hidden', padding: 22, width: CARD_W },
-  sample: { backgroundColor: '#FFFFFF', borderRadius: 6, bottom: 6, color: '#8A1F11', fontSize: 8, fontWeight: '900', left: 6, letterSpacing: 0.6, overflow: 'hidden', paddingHorizontal: 6, paddingVertical: 2, position: 'absolute' },
-  top: { alignItems: 'center', flexDirection: 'row', justifyContent: 'space-between' }, brand: { fontSize: 26, fontWeight: '900', letterSpacing: -0.8 },
-  badge: { backgroundColor: LIME, borderRadius: 8, color: FOREST, fontSize: 9, fontWeight: '900', letterSpacing: 1, overflow: 'hidden', paddingHorizontal: 8, paddingVertical: 4 },
-  center: { alignItems: 'center', flex: 1, justifyContent: 'center' },
-  eyebrowLight: { color: '#CFE3D8', fontSize: 11, fontWeight: '800', letterSpacing: 1.4, marginTop: 12 }, eyebrowDark: { color: '#4C5B53', fontSize: 11, fontWeight: '900', letterSpacing: 1.6 },
-  ringNum: { color: '#FFFFFF', fontSize: 54, fontWeight: '900', letterSpacing: -2, textAlign: 'center' }, ringUnit: { color: LIME, fontSize: 13, fontWeight: '900', letterSpacing: 2.5 },
-  headline: { color: '#FFFFFF', fontSize: 26, fontWeight: '900', letterSpacing: -0.6, marginTop: 20, textAlign: 'center' }, subLight: { color: '#CFE3D8', fontSize: 14, fontWeight: '600', textAlign: 'center', marginTop: 4 },
-  footLight: { color: '#A9C7B8', fontSize: 11, fontWeight: '700', textAlign: 'center' }, footWhite: { color: '#FFFFFF', fontSize: 11, fontWeight: '800', textAlign: 'center' },
-  pill: { backgroundColor: FOREST, borderRadius: 999, paddingHorizontal: 14, paddingVertical: 7 }, pillText: { color: LIME, fontSize: 11, fontWeight: '900', letterSpacing: 1.6 },
-  bestNum: { color: FOREST, fontSize: 88, fontWeight: '900', letterSpacing: -4, marginTop: 10, textAlign: 'center', width: '100%' }, bestUnit: { color: FOREST, fontSize: 21, fontWeight: '900' }, dateDark: { color: '#5A4A2A', fontSize: 13, marginTop: 6, fontWeight: '700' },
-  flameNum: { color: FOREST, fontSize: 84, fontWeight: '900', letterSpacing: -3, textAlign: 'center' }, streakUnit: { color: '#FFFFFF', fontSize: 26, fontWeight: '900', letterSpacing: -0.5, marginTop: 6 }, streakSub: { color: '#FFF1E6', fontSize: 13, fontWeight: '700' },
-  dots: { flexDirection: 'row', gap: 8, marginVertical: 14 }, dot: { borderRadius: 8, height: 15, width: 15 }, dotOn: { backgroundColor: '#FFFFFF' }, dotOff: { backgroundColor: 'rgba(255,255,255,0.35)' },
-  weekNum: { color: LIME, fontSize: 60, fontWeight: '900', letterSpacing: -2, width: '100%', textAlign: 'center' }, dayLabel: { color: '#CFE3D8', fontSize: 11, fontWeight: '800', marginTop: 6 }, crown: { color: SUN, fontSize: 15, height: 18 },
-  bigLime: { color: LIME, fontSize: 56, fontWeight: '900', letterSpacing: -1.5, marginTop: 4, width: '100%', textAlign: 'center' },
-  doneTitle: { color: '#FFFFFF', fontSize: 22, fontWeight: '900', letterSpacing: -0.5, marginTop: 6, textAlign: 'center' },
-  rewardPill: { backgroundColor: LIME, borderRadius: 999, marginTop: 12, paddingHorizontal: 16, paddingVertical: 8 }, rewardText: { color: FOREST, fontSize: 13, fontWeight: '900' },
-  heroRow: { alignItems: 'center', flexDirection: 'row', gap: 12, marginTop: 14 },
-  campTitle: { color: '#FFFFFF', fontSize: 21, fontWeight: '900', letterSpacing: -0.4, lineHeight: 25, marginTop: 3 },
-  poolBig: { color: FOREST, fontSize: 52, fontWeight: '900', letterSpacing: -2, marginTop: 10 },
+  fill: { flex: 1, padding: 22 }, row: { alignItems: 'center', flexDirection: 'row', justifyContent: 'space-between' },
+  sample: { backgroundColor: '#FFFFFF', borderRadius: 6, bottom: 5, color: '#8A1F11', fontSize: 8, fontWeight: '900', left: 6, letterSpacing: 0.6, overflow: 'hidden', paddingHorizontal: 6, paddingVertical: 2, position: 'absolute' },
+  wordmark: { fontSize: 26, fontWeight: '900', letterSpacing: -0.8 }, chip: { borderRadius: 8, fontSize: 9, fontWeight: '900', letterSpacing: 1, overflow: 'hidden', paddingHorizontal: 8, paddingVertical: 4 },
+  tag: { alignSelf: 'flex-start', fontSize: 12, fontWeight: '900', letterSpacing: 1.5, overflow: 'hidden', paddingHorizontal: 10, paddingVertical: 5, transform: [{ skewX: '-8deg' }] },
+  boldNum: { fontStyle: 'italic', fontWeight: '900', letterSpacing: -5, marginTop: 6, width: '100%' }, boldUnit: { color: '#FFFFFF', fontSize: 17, fontStyle: 'italic', fontWeight: '900', letterSpacing: 3 },
+  rule: { height: 5, marginVertical: 12, width: 64 }, boldCaption: { color: '#FFFFFF', fontSize: 20, fontWeight: '800', lineHeight: 24 }, boldFoot: { color: '#BCD3DA', fontSize: 10, fontWeight: '800', letterSpacing: 1.4, maxWidth: '60%' },
+  dotsLabel: { color: '#D8E6DE', fontSize: 10, fontWeight: '700', marginTop: 6 },
+  miniLabel: { fontSize: 11, fontWeight: '800', letterSpacing: 2.5 }, miniMark: { color: FOREST, fontSize: 20, fontWeight: '900', letterSpacing: -0.6 },
+  miniNum: { fontWeight: '300', letterSpacing: -4, width: '100%' }, miniUnit: { color: '#6B6F66', fontSize: 12, fontWeight: '700', letterSpacing: 3.5, marginTop: 2 }, miniCaption: { color: '#2B332E', fontSize: 17, fontWeight: '400', lineHeight: 23, marginTop: 18 }, miniDots: { color: '#6B6F66', fontSize: 10, marginTop: 8 }, miniFoot: { color: '#6B6F66', fontSize: 11, letterSpacing: 0.4 },
+  pillTag: { borderRadius: 999, fontSize: 15, fontWeight: '900', overflow: 'hidden', paddingHorizontal: 16, paddingVertical: 7 },
+  stickerShadow: { borderRadius: 22, bottom: -6, left: 6, position: 'absolute', right: -6, top: 6 }, sticker: { alignItems: 'center', backgroundColor: '#FFFFFF', borderColor: '#101010', borderRadius: 22, borderWidth: 3, paddingHorizontal: 12, paddingVertical: 10 },
+  playNum: { fontWeight: '900', letterSpacing: -2, width: '100%', textAlign: 'center' }, playUnit: { fontSize: 15, fontWeight: '900' }, playCaption: { fontSize: 20, fontWeight: '900', marginTop: 14, textAlign: 'center' }, playFoot: { fontSize: 11, fontWeight: '800', textAlign: 'center' },
+  shadow: { textShadowColor: 'rgba(0,0,0,0.55)', textShadowOffset: { width: 0, height: 2 }, textShadowRadius: 8 },
+  ovEyebrow: { color: '#FFFFFF', fontSize: 12, fontWeight: '800', letterSpacing: 2.5 }, ovNum: { color: '#FFFFFF', fontWeight: '900', letterSpacing: -4, width: '100%' }, ovUnit: { color: '#FFFFFF', fontSize: 14, fontWeight: '800', letterSpacing: 3 }, ovCaption: { color: '#FFFFFF', fontSize: 16, fontWeight: '600', marginTop: 6 }, ovMark: { color: LIME, fontSize: 22, fontWeight: '900' }, ovFine: { color: '#FFFFFF', fontSize: 10, fontWeight: '700' },
+  invite: { color: '#CFE3D8', fontSize: 11, fontWeight: '800', letterSpacing: 1.2 }, campTitle: { color: '#FFFFFF', fontWeight: '900', letterSpacing: -0.4, lineHeight: 26, marginTop: 3 },
+  poolLabel: { color: '#33423A', fontSize: 11, fontWeight: '900', letterSpacing: 1.8 }, poolBig: { color: FOREST, fontWeight: '900', letterSpacing: -1.5, marginTop: 2 },
   facts: { flexDirection: 'row', gap: 10, marginTop: 8 }, fact: { backgroundColor: '#FFFFFF', borderColor: colors.border, borderRadius: 14, borderWidth: 1, flex: 1, padding: 10 }, factV: { color: FOREST, fontSize: 16, fontWeight: '900' }, factL: { color: '#4C5B53', fontSize: 10, marginTop: 2 },
   campLine: { color: colors.ink, fontSize: 13, fontWeight: '600', marginTop: 6 },
-  qrRow: { alignItems: 'center', flexDirection: 'row', gap: 12, marginTop: 'auto', marginBottom: 6 }, qr: { backgroundColor: '#FFFFFF', borderColor: colors.border, borderRadius: 10, borderWidth: 1, padding: 6 }, join: { color: FOREST, fontSize: 14, fontWeight: '900' }, fine: { color: '#4C5B53', fontSize: 10, lineHeight: 14, marginTop: 4 },
+  qrRow: { alignItems: 'center', flexDirection: 'row', gap: 12, marginTop: 'auto' }, qr: { backgroundColor: '#FFFFFF', borderColor: colors.border, borderRadius: 10, borderWidth: 1, padding: 6 }, join: { color: FOREST, fontSize: 14, fontWeight: '900' }, fine: { color: '#4C5B53', fontSize: 10, lineHeight: 14, marginTop: 4 },
 });

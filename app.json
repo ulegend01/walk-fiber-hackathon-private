@@ -12,7 +12,7 @@
       "blockedPermissions": [
         "android.permission.SYSTEM_ALERT_WINDOW",
         "android.permission.READ_EXTERNAL_STORAGE",
-        "android.permission.WRITE_EXTERNAL_STORAGE"
+        "android.permission.READ_MEDIA_VISUAL_USER_SELECTED"
       ],
       "permissions": [
         "android.permission.health.READ_STEPS"
@@ -33,6 +33,7 @@
         }
       ],
       "expo-font",
+      ["expo-media-library", { "granularPermissions": [], "savePhotosPermission": false, "photosPermission": false }],
       [
         "expo-camera",
         {
