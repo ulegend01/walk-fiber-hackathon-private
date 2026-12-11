@@ -1,5 +1,7 @@
 # Walk 1.4.2 (versionCode 12), alpha 3: PUBLISHED 2026-12-11
 
+> **Superseded by 1.4.3 (2026-12-11).** 1.4.2 had a crash on the Sponsor screen for accounts with no sponsor limit. See `RELEASE_1.4.3.md`.
+
 **Status: published.** Public URL: https://[HOSTNAME REDACTED]/download/android . Re-downloaded through the public URL and compared: identical. Built from git commit `7c80cd9` (app code); backend serving it is the commit tagged `checkpoint-release-1.4.2`.
 
 | | |
