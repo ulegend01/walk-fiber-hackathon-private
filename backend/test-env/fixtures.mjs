@@ -34,7 +34,9 @@ export async function seedFixtures({ service, database, clock, fiber }) {
   const evidence = (walker, challengeId, steps, minutesAgo) => {
     rec += 1;
     const now = clock.value ?? new Date();
-    const end = new Date(now.getTime() - minutesAgo * 60000); const start = new Date(end.getTime() - 18 * 60000);
+    let end = new Date(now.getTime() - minutesAgo * 60000); let start = new Date(end.getTime() - 18 * 60000);
+    // Reviewed intervals may not cross local midnight; shortly after 00:00 UTC move the window to just before midnight.
+    if (start.toISOString().slice(0, 10) !== end.toISOString().slice(0, 10)) { end = new Date(Date.parse(end.toISOString().slice(0, 10) + 'T00:00:00Z') - 60000); start = new Date(end.getTime() - 18 * 60000); }
     const nonce = service.issueTestnetDemoActivityNonce(walker, challengeId).nonce;
     return service.submitTestnetDemoActivity(walker, challengeId, { nonce, timezone: 'UTC', deviceId: `fixture-install-${walker.id.slice(-6)}`, records: [{ recordId: `fx-rec-${rec}`, dataOrigin: 'com.android.healthconnect.phone.fixture', recordingMethod: 2, startTime: start.toISOString(), endTime: end.toISOString(), count: steps }] });
   };

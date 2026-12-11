@@ -83,7 +83,8 @@ export class AdminService {
   }
   updatePolicy(actor, patch, input) {
     this.requireRole(actor, 'admin'); const reason = this.reasonOf(input);
-    if (patch.newSponsorCap?.mode === 'none' || patch.campaignAccess === 'wallet_users' || patch.campaignAccess === 'funded_wallets' || patch.walletAccess === 'everyone') this.requireRole(actor, 'super_admin');
+    const widening = patch.newSponsorCap?.mode === 'none' || patch.campaignAccess === 'wallet_users' || patch.campaignAccess === 'funded_wallets' || patch.walletAccess === 'everyone' || patch.rewardParticipation === 'wallet_users' || patch.rewardParticipation === 'everyone' || patch.faucetRequireTicket === false;
+    if (widening) { this.requireRole(actor, 'super_admin'); this.confirmPassword(actor, input); }
     const { before, after } = this.access.updateSettings(actor.id, patch);
     this.audit(actor, 'default_policy_changed', 'platform', 'access', 'success', reason, before, after);
     return { settings: after };

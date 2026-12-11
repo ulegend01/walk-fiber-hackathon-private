@@ -472,7 +472,7 @@ test('default policy: wallet and sponsor access follow the policy, restrictions 
   const ctx = setup(); const owner = ctx.reg('owner'); const newcomer = ctx.reg('newcomer'); makeSuper(ctx, owner);
   assert.equal(ctx.admin.access.can(newcomer.id, 'wallet'), false, 'default: by approval');
   assert.equal(ctx.admin.access.can(newcomer.id, 'sponsor'), false);
-  ctx.admin.updatePolicy(owner, { walletAccess: 'everyone', campaignAccess: 'wallet_users' }, { reason: 'open to all testers' });
+  ctx.admin.updatePolicy(owner, { walletAccess: 'everyone', campaignAccess: 'wallet_users' }, { ...confirm, reason: 'open to all testers' });
   const perms = ctx.admin.access.all(newcomer.id);
   assert.equal(perms.wallet.allowed, true); assert.equal(perms.wallet.source, 'default');
   assert.equal(perms.faucet.source, 'inherited'); assert.equal(perms.sponsor.allowed, true);
@@ -559,4 +559,18 @@ test('admin read models: every page renders from a realistic database without er
   assert.equal(views.campaigns().campaigns.length, 0);
   await views.runHealthChecks({ integrity: true }); const adv = await views.advanced(); assert.equal(adv.database.integrity, 'ok');
   assert.ok(views.overview('7d').availability.checks.some(x => x.name === 'database_integrity' && x.ok));
+});
+
+test('private admin listener forwards only admin paths, strips forwarded headers and never exposes the API', async () => {
+  const http = await import('node:http'); const { startPrivateAdminListener } = await import('../src/admin-private-listener.mjs');
+  const seen = []; const upstream = http.createServer((req, res) => { seen.push({ url: req.url, headers: req.headers }); res.setHeader('content-type', 'application/json'); res.end('{"ok":true}'); });
+  await new Promise(r => upstream.listen(0, '127.0.0.1', r)); const targetPort = upstream.address().port;
+  const door = startPrivateAdminListener({ targetPort, port: 0 }); await new Promise(r => door.once('listening', r)); const base = `http://127.0.0.1:${door.address().port}`;
+  try {
+    assert.equal((await fetch(`${base}/admin`, { headers: { 'x-forwarded-for': '203.0.113.9', 'x-forwarded-proto': 'https' } })).status, 200);
+    assert.equal(seen[0].headers['x-forwarded-for'], undefined, 'forwarded headers are stripped so the API sees a local request');
+    assert.equal((await fetch(`${base}/admin/api/me`, { headers: { authorization: 'Bearer abc' } })).status, 200); assert.equal(seen[1].headers.authorization, 'Bearer abc');
+    for (const path of ['/v1/wallet', '/v1/auth/login', '/faucet/api/info', '/download/android', '/adminx']) assert.equal((await fetch(`${base}${path}`)).status, 404, path);
+    assert.equal(seen.length, 2, 'nothing else reached the API');
+  } finally { door.close(); upstream.close(); }
 });

@@ -1,0 +1,1 @@
+{"name":"walk-admin-e2e","private":true,"version":"1.0.0","type":"module","description":"Browser journeys for Walk Admin against an isolated instance","dependencies":{"puppeteer-core":"^26.1.0"}}

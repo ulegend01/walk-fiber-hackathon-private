@@ -46,6 +46,7 @@ const server = createHttpServer({ service, allowedOrigins, publicHtml, publicScr
 if (faucet) { const t = setInterval(() => { faucet.reconcile().catch(() => {}); }, 60_000); t.unref?.(); }
 { const views = admin.views ?? (admin.views = new (await import('./admin-views.mjs')).AdminViews(admin)); let beat = 0; const t = setInterval(() => { beat += 1; views.runHealthChecks({ publicUrl: process.env.WALK_PUBLIC_URL ?? '', integrity: beat % 60 === 1 }).catch(() => {}); }, 60_000); t.unref?.(); }
 
+if (process.env.WALK_ADMIN_PRIVATE_PORT) { const { startPrivateAdminListener } = await import('./admin-private-listener.mjs'); startPrivateAdminListener({ targetPort: port, port: Number(process.env.WALK_ADMIN_PRIVATE_PORT) }); console.log('Walk Admin private listener on 127.0.0.1:' + process.env.WALK_ADMIN_PRIVATE_PORT + ' (forward it with a tailnet-only proxy; never expose it publicly).'); }
 server.listen(port, host, () => {
   console.log(`Walk API listening on http://${host}:${port}`);
   if (!process.env.WALK_ATTESTATION_VERIFY_URL) {

@@ -32,6 +32,7 @@ const serviceEnvironment = {
   WALK_FAUCET_RPC_URL: 'http://127.0.0.1:8227/',
   // Walk Admin is reachable only from this laptop (http://127.0.0.1:8787/admin), never through the public funnel.
   WALK_ADMIN_LOOPBACK_ONLY: 'true',
+  WALK_ADMIN_PRIVATE_PORT: '8788',
   WALK_REQUIRE_HTTPS: 'true',
   WALK_ALLOWED_ORIGINS: '',
   WALK_ATTESTATION_VERIFY_URL: '',
