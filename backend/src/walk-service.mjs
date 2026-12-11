@@ -1793,7 +1793,7 @@ export class WalkService {
 
   async createRewardClaim(user, challengeId, input) {
     const challenge = await this.assertClaimEligibility(user, challengeId);
-    const parsed = await this.fiber.parseInvoice(String(input.payoutInvoice ?? ''));
+    const parsed = await this.fiber.parseInvoice(String(input.payoutInvoice ?? '')).catch(() => { throw bad('We could not read that invoice. Check that you copied all of it, or scan its QR code again.'); });
     const invoiceAmount = fromHex(parsed.invoice?.amount ?? '0x0');
     const payoutHash = parsed.invoice?.data?.payment_hash;
     if (parsed.invoice?.currency !== 'Fibt') throw bad('Payout invoice must use CKB testnet.');

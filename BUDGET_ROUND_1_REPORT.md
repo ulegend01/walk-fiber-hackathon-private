@@ -32,3 +32,12 @@
 * **Finding:** milestone campaigns only offer a claim to the Walk Wallet; the claim to an external invoice exists only for fixed-reward campaigns. So the direct external payout needs a fixed-reward campaign. I created and funded one ("Round test: fixed reward [ACTIVITY TOTAL REDACTED]", 0.1 CKB per person, 2 places, 0.2 CKB from the sponsor wallet) and the owner joined it. Budget counted: 6.2 of 10 CKB.
 * **Pending:** owner walks 100+ steps, submits, sponsor approves, owner claims to an invoice on Node A for 0.1 CKB (the direct Fiber payout).
 * **Small findings:** after submitting, the campaign page still says "Recorded on this phone since you joined: [ACTIVITY TOTAL REDACTED]" (it counts unreviewed steps only); the page was otherwise clear about progress, reward and next milestone.
+
+## Update: genuine direct reward payout to an external Fiber invoice (2026-12-11, 17:11 UTC)
+[PERSONAL ACTIVITY DETAILS REMOVED]
+* In the app (claim screen, "Claim to an external wallet instead") the invoice for exactly 0.1 CKB, created on independent-side Fiber Node A, was entered and "Claim reward" tapped.
+* Walk showed "Reward sending", then "Reward paid · 0.1 CKB · Paid 11 Dec". Node A's own invoice status: **Paid**. Claim record `clm_cdde2eaa-0c7b-4a2a-ab45-e36dbb1fbadb`, status paid, 25 s from request to paid.
+* **Payment hash (receipt): `0x6edf3fb1bcb76d99ab8d7d6993c7e08f236c0c724c1688c64bdbf988348ebbf0`**, 0.1 CKB, Walk's Node B to Node A. This is a genuine Fiber payment.
+* Honest limits: Node A is also run by the owner on the same laptop, so it is a separate Fiber node, not an independent person's wallet. The sponsor is a synthetic test account.
+* Budget counted: 6.3 of 10 CKB gross.
+* **Bugs found:** (1) an invoice with a mistyped character produced "Internal server error"; the live API leaks a Fiber checksum error. Fixed in code (clear message), **not yet deployed** (needs the safe restart). (2) The paste field is easy to corrupt through the keyboard automation I used; real paste/scan uses the clipboard or QR so this is a test-tool artefact, not an app fault.
