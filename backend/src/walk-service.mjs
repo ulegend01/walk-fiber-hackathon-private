@@ -1532,11 +1532,20 @@ export class WalkService {
     return this.getChallenge(challengeId);
   }
 
+  /** What anyone holding a shared link may see: only campaigns that are funded, open to everyone and not scoped to a community. No people, no money movements. */
+  publicCampaignCard(challengeId) {
+    const c = this.db.prepare("SELECT * FROM sponsored_challenges WHERE id=? AND funding_status='confirmed' AND community_id IS NULL").get(String(challengeId ?? ''));
+    if (!c) return null;
+    const taken = Number(this.db.prepare('SELECT COUNT(*) n FROM reward_places WHERE challenge_id=?').get(c.id).n);
+    const milestones = this.db.prepare('SELECT title,target_steps,reward_shannons FROM campaign_milestones WHERE challenge_id=? ORDER BY idx').all(c.id);
+    return { id: c.id, title: c.title, description: String(c.description ?? '').slice(0, 280), targetSteps: c.target_steps, startsOn: c.starts_on, endsOn: c.ends_on, rewardPerUser: c.reward_per_user, milestoneMode: c.milestone_mode ?? null, milestones, placesTotal: c.max_rewarded ?? null, placesLeft: c.max_rewarded == null ? null : Math.max(0, c.max_rewarded - taken), status: c.status, closed: Boolean(c.closed_at), windowMinutes: c.window_minutes ?? null };
+  }
+
   /** Background: confirms campaigns whose external funding invoice has been paid, without the sponsor having to reopen the app. */
   async reconcilePendingFunding(limit = 50) {
     if (this.rewardNetwork !== 'testnet') return { checked: 0, confirmed: 0 };
-    const rows = this.db.prepare("SELECT id,sponsor_id FROM sponsored_challenges WHERE funding_status='pending' AND funding_payment_hash IS NOT NULL ORDER BY created_at LIMIT ?").all(limit); let confirmed = 0;
-    for (const row of rows) { try { const result = await this.verifyChallengeFunding({ id: row.sponsor_id }, row.id); if (result.funding_status === 'confirmed') confirmed += 1; } catch { /* retry next round */ } }
+    const rows = this.db.prepare("SELECT id,sponsor_id FROM sponsored_challenges WHERE funding_status='pending' AND funding_payment_hash IS NOT NULL ORDER BY created_at LIMIT ?").all(limit); let confirmed = 0; let failures = 0;
+    for (const row of rows) { if (failures >= 3) break; try { const result = await this.verifyChallengeFunding({ id: row.sponsor_id }, row.id); if (result.funding_status === 'confirmed') confirmed += 1; } catch { failures += 1; /* retry next round */ } }
     return { checked: rows.length, confirmed };
   }
 

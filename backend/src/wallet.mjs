@@ -155,8 +155,8 @@ export class WalkWallet {
   /** Background reconciliation: credits deposits whose invoice was paid even if the owner never reopens the app, and expires dead ones.
    *  Idempotent (same ledger key as checkDeposit). Never invents money: only a Paid invoice on Walk's own node credits. */
   async reconcilePendingDeposits(limit = 100) {
-    const rows = this.db.prepare("SELECT id,user_id FROM wallet_deposits WHERE status='pending' ORDER BY created_at LIMIT ?").all(limit); let credited = 0;
-    for (const row of rows) { try { const before = this.db.prepare('SELECT status FROM wallet_deposits WHERE id=?').get(row.id).status; await this.checkDeposit({ id: row.user_id, role: 'user' }, row.id); if (before === 'pending' && this.db.prepare('SELECT status FROM wallet_deposits WHERE id=?').get(row.id).status === 'credited') credited += 1; } catch { /* the user may be restricted or the node briefly unavailable: try again next round */ } }
+    const rows = this.db.prepare("SELECT id,user_id FROM wallet_deposits WHERE status='pending' ORDER BY created_at LIMIT ?").all(limit); let credited = 0; let failures = 0;
+    for (const row of rows) { if (failures >= 3) break; /* the node looks unavailable: stop this round instead of hammering it */ try { const before = this.db.prepare('SELECT status FROM wallet_deposits WHERE id=?').get(row.id).status; await this.checkDeposit({ id: row.user_id, role: 'user' }, row.id); if (before === 'pending' && this.db.prepare('SELECT status FROM wallet_deposits WHERE id=?').get(row.id).status === 'credited') credited += 1; } catch { failures += 1; /* restricted user or node unavailable: try again next round */ } }
     return { checked: rows.length, credited };
   }
 

@@ -596,3 +596,23 @@ test('metrics: charts cover exactly the selected period, cohorts filter figures,
   assert.equal(views.overview('7d', 'founder_owner').active.dau, 0);
   assert.equal(o.challenges.completedAttempts, 0); assert.equal(views.analytics('7d').funnels.length, 3);
 });
+
+test('faucet ownership tickets: expired, foreign, replayed and concurrent requests never pay or credit twice', async () => {
+  const c = await faucetCtx(); const hash = id => c.database.prepare('SELECT payment_hash h FROM wallet_deposits WHERE id=?').get(id).h;
+  c.admin.updatePolicy(c.owner, { faucetRequireTicket: true }, { reason: 'ownership proof on' });
+  const dep = await c.service.wallet.createDeposit(c.tester, { amountShannons: String(3n * CKB) }); const h = hash(dep.id);
+  assert.equal(c.faucet.verifyTicket(c.faucet.mintTicket(c.tester.id, h, -1000), h), false, 'expired ticket rejected');
+  const stranger = c.owner; // another real account holding the invoice text
+  assert.equal(c.faucet.verifyTicket(c.faucet.mintTicket(stranger.id, h), h), false, 'a ticket minted for someone else does not own this invoice');
+  assert.equal((await c.faucet.decode(dep.invoice, { ticket: c.faucet.mintTicket(stranger.id, h) })).canRequest, false);
+  assert.equal((await c.faucet.decode(dep.invoice)).canRequest, false, 'no ticket, no request');
+  const ticket = c.faucet.mintTicket(c.tester.id, h);
+  const [a, b] = await Promise.all([c.faucet.request(dep.invoice, { requesterHash: 'x', ticket }), c.faucet.request(dep.invoice, { requesterHash: 'y', ticket })]);
+  assert.ok([a, b].every(r => ['settled', 'sending'].includes(r.status)), 'both callers get the one outcome');
+  const again = await c.faucet.request(dep.invoice, { requesterHash: 'z', ticket }); assert.equal(again.paymentHash ?? h, h);
+  assert.equal(c.database.prepare('SELECT COUNT(*) n FROM faucet_requests WHERE payment_hash=?').get(h).n, 1, 'replaying the ticket does not create a second payment');
+  // reopening an existing unpaid deposit mints a ticket for the same invoice and owner
+  const unpaid = await c.service.wallet.createDeposit(c.tester, { amountShannons: String(2n * CKB) }); const reopened = await c.service.wallet.checkDeposit(c.tester, unpaid.id);
+  assert.equal(reopened.status, 'pending'); assert.equal(reopened.invoice, unpaid.invoice, 'same original invoice after reopening');
+  assert.equal(c.faucet.verifyTicket(c.faucet.mintTicket(c.tester.id, hash(unpaid.id)), hash(unpaid.id)), true);
+});

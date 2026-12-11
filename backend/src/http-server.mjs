@@ -21,6 +21,8 @@ export function createHttpServer({ service, allowedOrigins = [], publicHtml = ''
       if (SENSITIVE_QUERY_KEY.test(decodeQueryKeys(url))) return send(response, 400, { error: 'Sensitive values are never accepted in a URL.' });
       if (['GET', 'HEAD'].includes(request.method) && url.pathname === '/' && publicHtml) return sendHtml(response, publicHtml);
       if (['GET', 'HEAD'].includes(request.method) && ['/app.js', '/assets/walk-web.js'].includes(url.pathname) && publicScript) return sendScript(response, publicScript);
+      const shared = /^\/c\/(chl_[a-z0-9-]{8,80})$/.exec(url.pathname);
+      if (shared && ['GET', 'HEAD'].includes(request.method)) { const card = service.publicCampaignCard(shared[1]); return sendHtml(response, campaignPage(card, shared[1]), card ? 200 : 404); }
       const image = /^\/img\/([a-z0-9-]{1,40})\.png$/.exec(url.pathname);
       if (image && ['GET', 'HEAD'].includes(request.method)) {
         const file = resolve(IMG_DIR, `${image[1]}.png`);
@@ -240,8 +242,8 @@ function send(response, status, value) {
   response.end(JSON.stringify(value));
 }
 
-function sendHtml(response, value) {
-  response.statusCode = 200;
+function sendHtml(response, value, status = 200) {
+  response.statusCode = status;
   response.setHeader('content-type', 'text/html; charset=utf-8');
   response.setHeader('content-security-policy', "default-src 'self'; script-src 'self'; connect-src 'self'; style-src 'unsafe-inline'; img-src 'self' data:; base-uri 'none'; frame-ancestors 'none'; form-action 'none'");
   response.end(value);
@@ -258,4 +260,15 @@ function sendScript(response, value) {
 const SENSITIVE_QUERY_KEY = /pass(word|wd)?|secret|token|api[_-]?key|authorization|preimage|invoice|seed|mnemonic|private/i;
 function decodeQueryKeys(url) {
   return [...url.searchParams.keys()].join('\n');
+}
+
+const esc = value => String(value ?? '').replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
+const ckbText = shannons => { const n = BigInt(shannons ?? 0); const whole = n / 100000000n; const frac = (n % 100000000n).toString().padStart(8, '0').replace(/0+$/, ''); return `${whole}${frac ? '.' + frac : ''} CKB`; };
+/** Public landing page for a shared campaign link: what it is, how many places remain, how to get Walk, and a button that opens the app. */
+function campaignPage(card, id) {
+  const head = '<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Walk campaign</title><style>body{font-family:system-ui,sans-serif;background:#f4f5ef;color:#143d2e;margin:0;padding:24px;max-width:520px;margin:auto}h1{font-size:26px}.card{background:#fff;border-radius:16px;padding:18px;margin:14px 0;box-shadow:0 1px 4px #0001}a.b{display:block;text-align:center;background:#143d2e;color:#fff;padding:14px;border-radius:12px;margin:10px 0;text-decoration:none;font-weight:600}a.l{background:#fff;color:#143d2e;border:2px solid #143d2e}small{color:#5b6b61}</style></head><body>';
+  if (!card) return `${head}<h1>This campaign is not available</h1><div class="card">It may have ended, not started, or be private to a community. Open Walk and look under Challenges.</div><a class="b" href="/download/android">Get Walk for Android</a></body></html>`;
+  const reward = card.milestoneMode ? `Milestone rewards: ${card.milestones.map(m => `${Number(m.target_steps).toLocaleString('en-US')} steps = ${ckbText(m.reward_shannons)}`).join(', ')}` : `Reward: ${ckbText(card.rewardPerUser)} for everyone who reaches the goal`;
+  const places = card.placesTotal == null ? 'Open to everyone' : card.closed || card.placesLeft === 0 ? 'All reward places are taken' : `${card.placesLeft} of ${card.placesTotal} reward places left`;
+  return `${head}<small>Walk sponsored challenge (test network, no real-world value)</small><h1>${esc(card.title)}</h1><div class="card"><p>${esc(card.description)}</p><p><b>Goal:</b> ${Number(card.targetSteps).toLocaleString('en-US')} steps${card.windowMinutes ? ` within ${card.windowMinutes} minutes of joining` : ''}<br><b>When:</b> ${esc(card.startsOn)} to ${esc(card.endsOn)}<br><b>${esc(reward)}</b><br><b>${esc(places)}</b></p><small>Only steps after you join count. The sponsor reviews activity before rewards are released.</small></div><a class="b" href="walklab://challenges/${esc(id)}">Open in Walk</a><a class="b l" href="/download/android">I do not have Walk yet: download it</a><small>After installing, create an account, then open this link again.</small></body></html>`;
 }

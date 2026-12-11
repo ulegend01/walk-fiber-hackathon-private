@@ -17,6 +17,7 @@ if ($LASTEXITCODE -ne 0) { Write-Host 'Snapshot failed: the API was NOT restarte
 
 Write-Host '3/5 stop'
 $c = Get-NetTCPConnection -LocalPort 8787 -State Listen -ErrorAction SilentlyContinue
+"deploy $(Get-Date -Format o)" | Set-Content backend\runtime\api-restart-requested.txt
 if ($c) { Stop-Process -Id $c.OwningProcess -Force }
 for ($i = 0; $i -lt 20; $i++) { Start-Sleep 1; if (-not (Get-NetTCPConnection -LocalPort 8787 -State Listen -ErrorAction SilentlyContinue)) { break } }
 Start-Sleep 12   # the scheduled task may relaunch the service by itself

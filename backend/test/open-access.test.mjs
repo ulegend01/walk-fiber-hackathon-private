@@ -98,3 +98,16 @@ test('legacy allowlisted campaigns also admit ordinary participants; sponsors of
   const own = await w.campaign(s2, { title: 'Second sponsor campaign', rewardPerUser: String(CKB / 4n), maxRewardedParticipants: 1, budgetShannons: String(CKB / 2n) });
   assert.throws(() => w.evidence(s2, own.id, 400), /./, 'cannot submit to your own campaign'); ledgerBalanced(w);
 });
+
+test('a shared campaign link shows the public facts (places left, goal, reward) and nothing private; unknown or unfunded links say so', async t => {
+  const { createHttpServer } = await import('../src/http-server.mjs');
+  const w = openWorld(); const sponsor = w.reg('sharer'); const walker = w.reg('walker');
+  const c = await w.campaign(sponsor, { title: 'Shared <b>walk</b>', rewardPerUser: String(CKB / 10n), maxRewardedParticipants: 3, budgetShannons: String(CKB) });
+  w.join(walker, c.id);
+  const server = createHttpServer({ service: w.service, androidApkPath: '' }); await new Promise(r => server.listen(0, '127.0.0.1', r)); t.after(() => server.close());
+  const base = `http://127.0.0.1:${server.address().port}`;
+  const page = await fetch(`${base}/c/${c.id}`); const html = await page.text();
+  assert.equal(page.status, 200); assert.match(html, /2 of 3 reward places left/); assert.match(html, /300 steps/); assert.match(html, /0\.1 CKB/); assert.match(html, new RegExp(`walklab://challenges/${c.id}`));
+  assert.doesNotMatch(html, /<b>walk<\/b>/, 'titles are escaped'); assert.doesNotMatch(html, /sharer|walker|@walk\.test/, 'no people are named');
+  assert.equal((await fetch(`${base}/c/chl_00000000-0000-0000-0000-000000000000`)).status, 404);
+});

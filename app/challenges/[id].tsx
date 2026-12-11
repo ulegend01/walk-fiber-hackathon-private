@@ -6,7 +6,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { Alert, Pressable, ScrollView, Share, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
-import { apiRequest } from '../../src/api/client';
+import { API_URL, apiRequest } from '../../src/api/client';
 import { ActionButton, Avatar, SectionTitle, StatePanel, StatusPill } from '../../src/components/ui';
 import { joinLocalChallenge, type LocalChallenge } from '../../src/data/database';
 import { FREE_CHALLENGES, type FreeChallengeStatus } from '../../src/domain';
@@ -122,6 +122,7 @@ export default function ChallengeDetailRoute() {
       'Walk will send the source app, time ranges and step counts of your Health Connect step entries for this challenge’s dates to the Walk service so the sponsor can review them. Record IDs are hashed on the server. Nothing is sent unless you choose Share.',
       [{ text: 'Not now', style: 'cancel' }, { text: 'Share', onPress: () => { void submitDemoActivity(); } }]);
   }
+  async function shareCampaign() { if (detail) await Share.share({ message: `Join "${detail.title}" on Walk, a sponsored walking challenge (test network, no real money): ${API_URL}/c/${detail.id}`, title: 'Walk challenge' }); }
   async function shareInvoice() { if (detail?.funding_invoice) await Share.share({ message: detail.funding_invoice, title: 'Walk challenge funding invoice' }); }
 
   const [recorded, setRecorded] = useState<number | null>(null);
@@ -183,6 +184,7 @@ export default function ChallengeDetailRoute() {
       {error && !demoParticipant ? <Text style={styles.error}>{error}</Text> : null}
       {isLocal && !joined ? <ActionButton busy={busy} label="Join free challenge" onPress={join} /> : null}
       {!isLocal && detail?.phase === 'active' && !joined ? <ActionButton busy={busy} label="Join challenge" onPress={join} /> : null}
+      {!isLocal && detail && detail.funding_status === 'confirmed' ? <ActionButton label="Share this campaign" tone="light" onPress={() => void shareCampaign()} /> : null}
       {!isLocal && detail?.milestones ? <View style={styles.pool}><Text style={styles.poolTitle}>Milestone rewards</Text>
         <Text style={styles.poolNote}>{detail.milestones.mode === 'cumulative' ? 'Each milestone you reach pays its own reward, once.' : 'Only the highest milestone you reach is paid, once the campaign ends or you reach the top one.'} {detail.milestones.maxRewarded ? `${detail.milestones.rewardedSoFar} of ${detail.milestones.maxRewarded} reward places taken.` : ''}</Text>
         {detail.milestones.totals ? <View style={{ marginTop: 8 }}>

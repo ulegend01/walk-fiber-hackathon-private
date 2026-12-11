@@ -1,5 +1,5 @@
 import { resolve } from 'node:path';
-import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 
 import { AdminService } from './admin.mjs';
 import { loadAdminKey, loadPlatformSecret } from './admin-key.mjs';
@@ -43,6 +43,17 @@ const publicHtml = readFileSync(resolve('backend', 'public', 'index.html'), 'utf
 const publicScript = readFileSync(resolve('backend', 'public', 'app.js'), 'utf8');
 const androidApkPath = resolve('artifacts', 'Walk-1.4.0-alpha2-arm64.apk');
 const server = createHttpServer({ service, allowedOrigins, publicHtml, publicScript, androidApkPath, requireHttps: process.env.WALK_REQUIRE_HTTPS === 'true', admin, faucet, platformSecret, adminLoopbackOnly: process.env.WALK_ADMIN_LOOPBACK_ONLY === 'true' });
+// Process diagnostics: a heartbeat file lets the next start say whether the previous run ended cleanly, and why this one began.
+{
+  const beatFile = resolve('backend', 'runtime', 'api-heartbeat.json'); mkdirSync(resolve('backend', 'runtime'), { recursive: true });
+  try { const prev = JSON.parse(readFileSync(beatFile, 'utf8')); const deploy = existsSync(resolve('backend', 'runtime', 'api-restart-requested.txt')); if (deploy) { rmSync(resolve('backend', 'runtime', 'api-restart-requested.txt')); console.warn(`Previous API process ${prev.pid} was stopped by backend/restart-api.ps1 (a deployment).`); } else if (!prev.clean) console.warn(`Previous API process ${prev.pid} (started ${prev.started}) ended without a clean shutdown; last heartbeat ${prev.beat}, uptime ${prev.uptimeSeconds}s, event-loop lag ${prev.lagMs}ms. Check Windows logs around that time.`); else console.warn(`Previous API process ${prev.pid} shut down cleanly (${prev.reason}).`); } catch { console.warn('No previous heartbeat file (first start with diagnostics).'); }
+  const started = new Date().toISOString(); let last = Date.now(); let lag = 0;
+  const write = (clean, reason) => { try { writeFileSync(beatFile, JSON.stringify({ pid: process.pid, started, beat: new Date().toISOString(), uptimeSeconds: Math.round(process.uptime()), lagMs: lag, rssMb: Math.round(process.memoryUsage().rss / 1048576), clean, reason })); } catch { /* diagnostics only */ } };
+  const beat = setInterval(() => { const now = Date.now(); lag = Math.max(0, now - last - 10_000); last = now; write(false, null); }, 10_000); beat.unref?.(); write(false, null);
+  for (const signal of ['SIGINT', 'SIGTERM', 'SIGBREAK']) process.on(signal, () => { console.warn(`Received ${signal}; shutting down.`); write(true, signal); process.exit(0); });
+  process.on('uncaughtException', error => { console.error(`UNCAUGHT EXCEPTION: ${error.stack ?? error}`); write(false, 'uncaughtException'); process.exit(1); });
+  process.on('unhandledRejection', reason => { console.error(`UNHANDLED REJECTION: ${reason?.stack ?? reason}`); });
+}
 // Consistent daily copies of the database (SQLite VACUUM INTO), kept for 14 days. Restore: stop the API, copy a file over backend/data/walk.sqlite, start the API.
 {
   const dir = resolve('backend', 'runtime', 'backups'); mkdirSync(dir, { recursive: true });
