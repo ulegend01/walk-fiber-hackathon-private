@@ -374,8 +374,8 @@ export class WalkService {
     // The phone shares everything Health Connect holds for the campaign dates. Records this same person already had reviewed in THIS campaign are
     // already counted, so they are set aside rather than treated as a duplicate; only genuinely new records are reviewed. Records used by anyone else,
     // or in another campaign, are still refused below.
-    const ownHash = new Set(this.db.prepare('SELECT record_hash h FROM testnet_demo_activity_record_hashes WHERE challenge_id=? AND user_id=?').all(challengeId, user.id).map(r => r.h)
-      .concat(this.db.prepare('SELECT id_hash h FROM testnet_demo_record_registry WHERE challenge_id=? AND user_id=?').all(challengeId, user.id).map(r => r.h)));
+    const ownHash = new Set(this.db.prepare('SELECT record_hash h FROM testnet_demo_activity_record_hashes WHERE user_id=?').all(user.id).map(r => r.h)
+      .concat(this.db.prepare('SELECT id_hash h FROM testnet_demo_record_registry WHERE user_id=?').all(user.id).map(r => r.h)));
     const alreadyCounted = records.length;
     records = records.filter(record => !ownHash.has(sha256(`${record.dataOrigin}:${record.recordId}`)));
     const hadEarlier = this.db.prepare("SELECT 1 FROM testnet_demo_activity_evidence WHERE challenge_id=? AND user_id=? AND status IN ('pending','approved')").get(challengeId, user.id);
