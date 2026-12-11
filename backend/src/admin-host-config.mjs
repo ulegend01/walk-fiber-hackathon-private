@@ -22,6 +22,8 @@ if (command === 'show') {
   console.log('Policy:', JSON.stringify(Object.fromEntries(db.prepare('SELECT key,value_json FROM platform_settings').all().map(r => [r.key, JSON.parse(r.value_json)]))) || '{}');
 } else if (command === 'faucet') {
   const before = faucet(); const r = reason(); const pick = (k, col) => (opt[k] === undefined ? before[col] : toShannons(opt[k]));
+  if (opt.enabled !== undefined) db.prepare('UPDATE faucet_config SET enabled=? WHERE id=1').run(opt.enabled === 'true' ? 1 : 0);
+  if (opt.paused !== undefined) db.prepare('UPDATE faucet_config SET paused=? WHERE id=1').run(opt.paused === 'true' ? 1 : 0);
   db.prepare('UPDATE faucet_config SET global_budget_shannons=?,per_request_max_shannons=?,per_user_daily_max_shannons=?,per_user_total_max_shannons=?,min_reserve_shannons=?,updated_at=?,updated_by=? WHERE id=1')
     .run(pick('budget', 'global_budget_shannons'), pick('per-request', 'per_request_max_shannons'), pick('daily', 'per_user_daily_max_shannons'), pick('lifetime', 'per_user_total_max_shannons'), pick('reserve', 'min_reserve_shannons'), new Date().toISOString(), 'host-cli');
   audit('faucet_config_changed', 'faucet', before, faucet(), r); console.log('Faucet configuration updated and recorded.'); 

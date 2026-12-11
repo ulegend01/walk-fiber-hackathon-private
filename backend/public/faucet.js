@@ -11,7 +11,7 @@
     try {
       const d = await api('/faucet/api/decode', { invoice, ticket }); if (invoice !== current) return;
       show($('details'), true); $('d-amount').textContent = fmt(d.amountShannons); $('d-asset').textContent = d.asset; $('d-network').textContent = d.network;
-      $('d-expiry').textContent = d.expiresAt ? new Date(d.expiresAt).toLocaleString() : 'not stated'; $('d-allow').textContent = d.allowance ? `${fmt(d.allowance.remainingShannons)} of ${fmt(d.allowance.totalShannons)}` : '—';
+      $('d-expiry').textContent = d.expiresAt ? new Date(d.expiresAt).toLocaleString() : 'not stated'; $('d-allow').textContent = d.allowance ? (d.allowance.dailyRemainingShannons != null ? `${fmt(d.allowance.dailyRemainingShannons)} left today` : 'No limit') + (d.allowance.unlimited ? '' : ` · ${fmt(d.allowance.remainingShannons)} of ${fmt(d.allowance.totalShannons)} overall`) : '—';
       const ul = $('problems'); ul.textContent = ''; for (const p of d.problems) { const li = document.createElement('li'); li.textContent = p; ul.appendChild(li); }
       $('go').disabled = !d.canRequest; if (d.existingRequest) await poll(d.paymentHash);
     } catch (e) { show($('details'), true); ['d-amount', 'd-asset', 'd-network', 'd-expiry', 'd-allow'].forEach(i => { $(i).textContent = '—'; }); const ul = $('problems'); ul.textContent = ''; const li = document.createElement('li'); li.textContent = e.message; ul.appendChild(li); }
