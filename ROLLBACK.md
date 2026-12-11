@@ -5,7 +5,7 @@ Android refuses to install an APK whose versionCode is lower than the installed 
 
 ## App: roll forward
 1. `git checkout -b hotfix/rollback-1.4.7 checkpoint-release-1.4.6`
-2. In `app.json` set version `1.4.6-r1`... use `1.4.8` for the label if preferred, and **versionCode 18 or higher**. Mirror the same values in the generated `android/app/build.gradle`.
+2. In `app.json` set version `1.4.8` (the rolled-back content, labelled as a new release) and **versionCode 18 or higher**. Mirror the same values in the generated `android/app/build.gradle`.
 3. Build with the usual release script, sign with the same keystore (certificate SHA-256 `fac61745…3b9c`; a different key would also be refused as an update).
 4. Run the acceptance checks (install over 1.4.7, open, sign in, Activity, a challenge).
 5. Point `androidApkPath` in `backend/src/server.mjs` and the version, size and checksum in `backend/public/index.html` at the new file; run `backend/restart-api.ps1`; re-download and compare the hash.
