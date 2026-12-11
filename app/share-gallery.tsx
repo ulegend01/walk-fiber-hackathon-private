@@ -1,4 +1,4 @@
-import * as MediaLibrary from 'expo-media-library';
+import { Asset } from 'expo-media-library';
 import { useRef, useState } from 'react';
 import { ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -42,7 +42,7 @@ export default function ShareGallery() {
         setJob(j); await new Promise(r => setTimeout(r, 350));
         if (!ref.current) continue;
         const uri = await captureRef(ref, { format: 'png', quality: 1, result: 'tmpfile', fileName: j.name, width: CARD_W * 3, height: cardHeight(j.format) * 3 });
-        await MediaLibrary.saveToLibraryAsync(uri); n += 1; setMsg(`Exported ${n} of ${JOBS.length}`);
+        await Asset.create(uri); n += 1; setMsg(`Exported ${n} of ${JOBS.length}`);
       }
       setMsg(`Exported ${n} pictures.`);
     } catch (e) { setMsg(e instanceof Error ? e.message : 'Export stopped.'); } finally { setBusy(false); }

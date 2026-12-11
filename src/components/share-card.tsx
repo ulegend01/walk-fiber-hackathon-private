@@ -1,4 +1,4 @@
-import * as MediaLibrary from 'expo-media-library';
+import { Asset, requestPermissionsAsync } from 'expo-media-library';
 import * as Sharing from 'expo-sharing';
 import { useEffect, useRef, useState } from 'react';
 import { Modal, Platform, Pressable, ScrollView, Share, StyleSheet, Text, View } from 'react-native';
@@ -38,8 +38,8 @@ export function ShareSheet({ data, visible, onClose }: { data: ShareCard | null;
     setBusy('save'); setError(''); setNote('');
     try {
       const uri = await render();
-      if (Platform.OS === 'android' && Number(Platform.Version) < 33) { const perm = await MediaLibrary.requestPermissionsAsync(true); if (!perm.granted) throw new Error('Walk needs permission to save pictures. You can still use Share.'); }
-      await MediaLibrary.saveToLibraryAsync(uri); track('share_initiated', { kind: data?.kind ?? 'unknown', source: 'save' }); setNote('Saved to your gallery.');
+      if (Platform.OS === 'android' && Number(Platform.Version) < 33) { const perm = await requestPermissionsAsync(true); if (!perm.granted) throw new Error('Walk needs permission to save pictures. You can still use Share.'); }
+      await Asset.create(uri); track('share_initiated', { kind: data?.kind ?? 'unknown', source: 'save' }); setNote('Saved to your gallery.');
     } catch (e) { setError(e instanceof Error && e.message.startsWith('Walk needs') ? e.message : 'The picture could not be saved. You can still use Share.'); } finally { setBusy(''); }
   }
   async function sendLink() {
