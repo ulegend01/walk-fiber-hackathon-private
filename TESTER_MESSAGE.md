@@ -1,6 +1,6 @@
-# Message to forward to independent testers (Walk 1.4.2, alpha 3)
+# Message to forward to independent testers (Walk 1.4.3, alpha 3)
 
-Send this **only after** the public download is confirmed as 1.4.2 (see `RELEASE_1.4.2.md` for the checksum and the check). Download: https://[HOSTNAME REDACTED]/download/android . Page: https://[HOSTNAME REDACTED]
+Send this **only after** the public download is confirmed as 1.4.3 (see `RELEASE_1.4.3.md` for the checksum and the check). Download: https://[HOSTNAME REDACTED]/download/android . Page: https://[HOSTNAME REDACTED]
 
 ---
 
@@ -33,3 +33,6 @@ Hi! I'm building **Walk**, an Android app that turns your everyday steps into go
 **Good to know:** it's an alpha; the server runs on my computer and may be offline for a while. If Walk says it can't reach the shared service, try again later and tell me.
 
 Thank you!
+
+---
+**Optional add-on line (two live campaigns, until 17 Dec 2026):** "There are two small testnet campaigns open right now (4 places each): *Quick Walk [ACTIVITY TOTAL REDACTED]* and *Step Ladder milestones*. Open Challenges in Walk to join one. One-page guide: `CAMPAIGN_GUIDE.md`."
