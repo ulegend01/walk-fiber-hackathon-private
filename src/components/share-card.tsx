@@ -1,4 +1,3 @@
-import * as MediaLibrary from 'expo-media-library';
 import * as Sharing from 'expo-sharing';
 import { useEffect, useRef, useState } from 'react';
 import { Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
@@ -13,7 +12,7 @@ export type ShareCardData = ShareCard;
 export { personalStats } from './share-stats';
 
 /**
- * Preview, then Share or Save. Walk draws the picture on the phone and nothing leaves it until the person taps Share (to an app they pick) or Save (to their own photos).
+ * Preview, then Share. Walk draws the picture on the phone and nothing leaves it until the person taps Share (to an app they pick) or Save (to their own photos).
  * Android does not tell us whether a share was delivered, so Walk records only that the person opened the preview and started a share, never that it arrived.
  */
 export function ShareSheet({ data, visible, onClose }: { data: ShareCard | null; visible: boolean; onClose: () => void }) {
@@ -28,14 +27,6 @@ export function ShareSheet({ data, visible, onClose }: { data: ShareCard | null;
     try { const uri = await render(); if (!(await Sharing.isAvailableAsync())) throw new Error('Sharing is not available on this device.'); track('share_initiated', { kind: data?.kind ?? 'unknown', source: 'share' }); await Sharing.shareAsync(uri, { mimeType: 'image/png', dialogTitle: 'Share from Walk' }); }
     catch (e) { setError(e instanceof Error ? e.message : 'The image could not be created.'); } finally { setBusy(''); }
   }
-  async function save() {
-    setBusy('save'); setError(''); setNote('');
-    try {
-      const uri = await render(); const perm = await MediaLibrary.requestPermissionsAsync(true);
-      if (!perm.granted) throw new Error('Walk needs permission to save pictures. You can still use Share.');
-      await MediaLibrary.saveToLibraryAsync(uri); track('share_initiated', { kind: data?.kind ?? 'unknown', source: 'save' }); setNote('Saved to your photos.');
-    } catch (e) { setError(e instanceof Error ? e.message : 'The image could not be saved.'); } finally { setBusy(''); }
-  }
   return <Modal animationType="slide" transparent visible={visible && Boolean(data)} onRequestClose={onClose}>
     <View style={m.backdrop}><View style={m.sheet}>
       <Text accessibilityRole="header" style={m.title}>Share a picture</Text>
@@ -43,7 +34,7 @@ export function ShareSheet({ data, visible, onClose }: { data: ShareCard | null;
       <ScrollView contentContainerStyle={{ alignItems: 'center', paddingVertical: 8 }}><View ref={ref} collapsable={false} style={{ borderRadius: 18, overflow: 'hidden' }}>{data ? <ShareArt card={data} format={format} /> : null}</View></ScrollView>
       <Text style={m.note}>Made on your phone. Nothing is posted until you choose where it goes. No balances, e-mail or health history.</Text>
       {error ? <Text accessibilityRole="alert" style={m.error}>{error}</Text> : null}{note ? <Text style={m.ok}>{note}</Text> : null}
-      <View style={m.row}><View style={{ flex: 1 }}><ActionButton busy={busy === 'share'} label="Share" onPress={() => void send()} /></View><View style={{ flex: 1 }}><ActionButton busy={busy === 'save'} label="Save" tone="light" onPress={() => void save()} /></View></View>
+      <View style={m.row}><View style={{ flex: 1 }}><ActionButton busy={busy === 'share'} label="Share" onPress={() => void send()} /></View></View>
       <Pressable accessibilityRole="button" onPress={() => { setError(''); setNote(''); onClose(); }} style={m.close}><Text style={m.closeText}>Close</Text></Pressable>
     </View></View>
   </Modal>;
