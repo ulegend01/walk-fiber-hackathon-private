@@ -532,7 +532,7 @@ test('faucet v2: no lifetime limit when the cap is 0, cooldown, ownership ticket
   const hash = c.database.prepare('SELECT payment_hash h FROM wallet_deposits WHERE id=?').get(second.id).h;
   assert.equal(c.faucet.verifyTicket(ticket, hash), true);
   assert.equal(c.faucet.verifyTicket(ticket, c.database.prepare('SELECT payment_hash h FROM wallet_deposits WHERE id=?').get(c.dep.id).h), false, 'bound to one invoice');
-  assert.equal(c.faucet.verifyTicket(ticket.replace(/.$/, m => (m === 'a' ? 'b' : 'a')), hash), false, 'tampering fails');
+  assert.equal(c.faucet.verifyTicket(ticket.split('.').map((p, i) => (i === 1 ? p.replace(/^./, m => (m === 'a' ? 'b' : 'a')) : p)).join('.'), hash), false, 'tampering fails');
   c.admin.updatePolicy(c.owner, { faucetRequireTicket: true }, { reason: 'ownership proof on' });
   assert.match((await c.faucet.decode(second.invoice)).problems.join(' '), /inside Walk/);
   assert.equal((await c.faucet.decode(second.invoice, { ticket })).canRequest, true);
