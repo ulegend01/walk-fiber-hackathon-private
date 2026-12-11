@@ -1,0 +1,61 @@
+# Walk: current state (authoritative)
+
+Updated 2026-12-11. Older reports are history; where they disagree, this file wins. Hackathon deadline 18 Dec 2026 23:59 UTC, feature freeze 15 Dec, submission target 17 Dec.
+
+## 1. Public release
+Walk **1.4.7 alpha 6** (versionCode 17). `artifacts/Walk-1.4.7-arm64.apk`, 54,060,471 bytes, SHA-256 `2c3211b62d5b77aef72504c2195bb6b2035a4474698766182b366400808d4613`. Tag `checkpoint-release-1.4.7`. The public download served the same bytes when verified on 2026-12-11. Rollback: `ROLLBACK.md` (roll forward with a higher versionCode).
+
+## 2. Development candidate
+[PERSONAL ACTIVITY DETAILS REMOVED]
+
+## 3. Feature inventory (high level)
+Health Connect step reading and local history; Activity (day, week, hour); goals, streaks, best day, achievements; communities with daily-step sharing and rankings; friends; free challenges; sponsored campaigns (create, fund, join, milestones, evidence submission, human review, claims); custodial test-CKB wallet (deposit via Fiber invoice, withdraw, ledger); faucet; public campaign page `/c/<id>` with Open Graph previews; guest browsing of campaigns; analytics funnels and Walk Admin (loopback only); sharing pictures. Detail: `FEATURE_INVENTORY.md`, `SHARING_INVENTORY.md`.
+
+## 4. Known bugs and limitations
+* No deferred deep linking: someone who installs Walk after tapping a link must reopen the link (the public page says so).
+* Activity verification is human review, not proof of walking (`EVIDENCE_AUDIT.md`).
+* Backend faucet fix undeployed; the live faucet page may still show the older receipt behaviour for reopened invoices.
+* Saving a picture asks for a storage permission on Android 9 and below only; not tested on such a phone.
+* Long organiser names are cut to one line on the Post campaign card.
+* Android image + text in one share is not available with current libraries.
+* No independent users yet.
+
+## 5. Verified consumer journeys
+| Journey | Automated | Physical device | Independent user |
+|---|---|---|---|
+| 1.4.7 in-place upgrade | n/a | Yes (owner phone) | No |
+| Share sheet: style switch, Story format, Save to gallery of a real card (9-day streak, 1080x1920) | Types/lint | **Yes, 2026-12-11** | No |
+| 84 sample cards exported from the phone, sizes and QR codes checked | PNG checker | Yes | No |
+| Invalid campaign link shows a friendly state | Backend tests | Yes | No |
+| Public campaign page, OG tags, guest API | Yes | Browser only | No |
+| Faucet page success/receipt/duplicate | 12 browser journeys on mock | Owner's real settled invoice reopened (read-only) | No |
+| Signed-out link → sign-in → return to campaign → join → evidence → claim | Backend tests | **Not done** | No |
+| Expired session, account switching, HC revoke, offline, large font, keyboard | Partly | **Not done** | No |
+| Sending the link message and the native share chooser | n/a | **Not done** (system chooser not inspected) | No |
+
+## 6. Independent-user evidence
+None. No tester feedback exists apart from the owner's. Nothing is counted for traction.
+
+## 7. Fiber and payments
+Genuine Fiber (testnet, nodes A and B, 0.11.0-rc2): channel funded on CKB testnet and a 1 CKB payment A to B (`FIBER_TESTNET_PAYMENT_PROOF.md`); wallet deposits through Fiber invoices paid by the faucet payer; faucet payments; withdrawals via Fiber payment. **Internal ledger only (not Fiber):** reward credits to a participant's wallet, campaign funding reservations, refunds on close. Mock Fiber is used only in isolated test instances. A reproducible direct-reward-payout demo and an independently operated third-party node test are **not done**; they need the owner's approval for any live payment.
+
+## 8. Architecture and security
+`ARCHITECTURE_FOR_THE_OWNER.md`. Phone app plus Node API (SQLite), Fiber nodes on this PC, Tailscale Funnel public URL, Walk Admin loopback only. Wallet balances are the sum of immutable ledger entries. Caps and sponsor allowances unchanged.
+
+## 9. Infrastructure and risks
+Public `/health` returned ok on 2026-12-11. The PC, the Funnel and both Fiber nodes are single points of failure (laptop sleep, reboot, power). Backups: snapshot on each safe restart (`BACKUP_READINESS.md`); restore not rehearsed in this session. Faucet capacity and channel liquidity were not re-measured in this session.
+
+## 10. Release readiness
+Not ready to publish 1.4.8. Candidate is functionally complete for sharing but the acquisition journey, faucet journey and consumer audit are not verified on a device.
+
+## 11. Hackathon submission readiness
+Documents exist (`SUBMISSION_PACKAGE_FINAL.md` and others, some written earlier and possibly stale). Video demo, AI-use disclosure and final README sweep are outstanding. First commit 2026-12-02 satisfies "new project".
+
+## 12. Remaining tasks by priority
+1. Owner-assisted device run of the acquisition journey (sign out, open link, sign in, return, join) and expiry/offline checks.
+2. Approve and run one genuine faucet payment test after deploying the faucet fix (restart API).
+3. Recruit independent testers (`TESTER_KIT.md`); do not simulate any.
+4. Direct Fiber reward payout demo plan (needs approval).
+5. Build Walk invitation and Achievement unlocked cards (optional, after 1-3).
+6. Sweep stale submission documents; record the video; refresh the docs ZIP.
+7. Decide on publishing 1.4.8 only after 1-2 pass.

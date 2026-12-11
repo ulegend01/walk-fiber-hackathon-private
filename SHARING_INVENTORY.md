@@ -38,3 +38,24 @@ Privacy rules for every card: no wallet balance, no e-mail, no health history be
 * **Save** uses the Android gallery with no folder picking (Android 10+ needs no permission; Android 9 asks the ordinary storage question once). The earlier folder picker failed because Android refuses root folders such as Downloads and the owner chose a Google Drive provider; it was removed from the user flow.
 * **Message with link.** The picture share (system image share) cannot carry text, so the campaign card has a separate "Send link as a message" button that shares text with the link.
 * **Illustrative samples** in the review folder carry a red "ILLUSTRATIVE SAMPLE · NOT REAL DATA" label. The label is added only in the gallery, never on real cards.
+
+## Feasibility audit of the extra cards (2026-12-11)
+Priority is cards that give someone else a reason to install Walk, join a community, take part in a challenge or sponsor a campaign.
+
+| Card | Accurate with existing data? | Finding | Decision |
+|------|------------------------------|---------|----------|
+| Personal Walk invitation | Yes. Needs only the public download page URL (+ opaque `src`). No health data. | Download page exists. Cheapest real acquisition card. | **Build next** (after freeze checks) |
+| Community invitation | Partly. Invitations are single-use style tokens that expire or run out (`community_invitations`), and joining means pasting a code. There is no public community landing page. | Printing a live token in a public picture would expose it to everyone who sees it. A safe version needs a public landing page and a join-after-sign-in flow. | **Later**; do not put tokens in images |
+[PERSONAL ACTIVITY DETAILS REMOVED]
+| Community milestone / goal completed | Aggregate steps exist; community goals are not a first-class object (community challenges exist). | Needs a defined target to be accurate. | Later |
+| Friend challenge invitation | Free challenges have `invite_code` and visibility; no public link. | Same token issue as community invitations. | Later |
+| Leaderboard position | Rank exists (`my_rank`) but only for opted-in members. | Privacy sensitive; share only own rank, no names. | Later, low priority |
+| Sponsor impact report | Yes: campaign stats on the server (joined, completed, paid). | Not a consumer card; belongs to the sponsor dashboard as an exportable picture or PDF. Strongest sponsor acquisition item. | Build after freeze if time allows |
+| Campaign completion recap | Yes after a campaign closes (participants, steps, rewards paid in test CKB). | Needs the same "test network" disclosure. | Later |
+| Monthly personal recap | Yes (30 daily totals, goal days, best day). | Retention; similar to weekly recap. | Next |
+| Achievement collection | **Yes.** `achievements()` in `src/domain/insights.ts` already defines achievements with earned/progress and persisted unlock dates (`useAchievements`). | A single "Achievement unlocked" card and a collection grid are accurate today. | **Build next** with the Walk invitation card |
+
+**Plan:** the next two cards are the Walk invitation and "Achievement unlocked"; both use existing data and add no privacy risk. Community and friend invitation images wait for a public landing page that never exposes a token. None of these are implemented in the 1.4.8 candidate.
+
+## Sharing images with text on Android
+Android's native share intent (`ACTION_SEND`) can carry an image and a text together (WhatsApp shows the text as a caption; some apps drop it). The libraries in the project cannot do both: `expo-sharing` sends the image only, and React Native's `Share.share` sends text/link only. Adding it needs a small native module or another dependency. Decision: keep two buttons (picture, and "Send link as a message") until that is worth a dependency.
