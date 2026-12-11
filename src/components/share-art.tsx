@@ -39,12 +39,12 @@ function Peak({ w, h }: { w: number; h: number }) {
 
 export function ShareArt({ card, format = 'post', sample = false }: { card: ShareCard; format?: ShareFormat; sample?: boolean }) {
   const H = cardHeight(format); const story = format === 'story';
-  const frame = (bg: string, children: React.ReactNode) => <View collapsable={false} style={[s.card, { backgroundColor: bg, height: H }]}>{children}{sample ? <Text style={s.sample}>ILLUSTRATIVE SAMPLE · NOT REAL DATA</Text> : null}</View>;
+  const frame = (bg: string, children: React.ReactNode) => <View collapsable={false} style={[s.card, { backgroundColor: bg, height: H }, sample ? { paddingBottom: 30 } : null]}>{children}{sample ? <Text style={s.sample}>ILLUSTRATIVE SAMPLE · NOT REAL DATA</Text> : null}</View>;
 
   if (card.kind === 'daily') {
     const hit = card.steps >= card.goal; const pct = card.steps / Math.max(1, card.goal); const size = story ? 270 : 230;
     return frame(FOREST, <>
-      <View style={[s.deco, { right: -120, top: story ? 190 : 120, borderColor: '#24503F', borderWidth: 34, width: 330, height: 330, borderRadius: 165 }]} />
+      <View style={[s.deco, { right: -120, top: story ? 190 : 120, borderColor: '#1C4938', borderWidth: 34, width: 330, height: 330, borderRadius: 165 }]} />
       <Brand />
       <Text style={s.eyebrowLight}>{card.dateLabel.toUpperCase()}</Text>
       <View style={s.center}>
@@ -99,12 +99,12 @@ export function ShareArt({ card, format = 'post', sample = false }: { card: Shar
   // campaign invitation
   return frame(CREAM, <>
     <View style={[s.band, { paddingTop: 22 }]}><Brand right="TEST NETWORK" />
-      <View style={s.heroRow}><CoverArt cover={card.cover} size={50} /><View style={{ flex: 1 }}><Text style={s.eyebrowLight}>YOU&apos;RE INVITED{card.organizer ? ` · ${card.organizer.toUpperCase()}` : ''}</Text><Text numberOfLines={3} style={s.campTitle}>{card.title}</Text></View></View></View>
+      <View style={s.heroRow}><CoverArt cover={card.cover} size={50} /><View style={{ flex: 1 }}><Text numberOfLines={1} style={s.eyebrowLight}>YOU&apos;RE INVITED{card.organizer ? ` · ${card.organizer.toUpperCase()}` : ''}</Text><Text numberOfLines={story ? 3 : 2} style={s.campTitle}>{card.title}</Text></View></View></View>
     <View style={{ paddingHorizontal: 22, flex: 1, paddingTop: 16 }}>
-      <Text style={s.eyebrowDark}>REWARD POOL</Text><Text adjustsFontSizeToFit numberOfLines={1} style={s.poolBig}>{card.pool}</Text>
+      <Text style={s.eyebrowDark}>REWARD POOL</Text><Text adjustsFontSizeToFit numberOfLines={1} style={[s.poolBig, story ? null : { fontSize: 42, marginTop: 6 }]}>{card.pool}</Text>
       <View style={s.facts}><View style={s.fact}><Text style={s.factV}>{card.perPerson}</Text><Text style={s.factL}>up to each</Text></View>{card.places ? <View style={s.fact}><Text style={s.factV}>{card.places}</Text><Text style={s.factL}>places</Text></View> : null}</View>
-      <Text numberOfLines={2} style={s.campLine}>{card.goal}</Text><Text style={s.campLine}>{card.dates}</Text>
-      <View style={s.qrRow}><View style={s.qr}><QRCode value={card.link} size={story ? 96 : 74} backgroundColor="#FFFFFF" color={FOREST} /></View><View style={{ flex: 1 }}><Text style={s.join}>Scan to view and join</Text><Text style={s.fine}>Test rewards on a test network. No real-world value.</Text></View></View>
+      <Text numberOfLines={story ? 2 : 1} style={s.campLine}>{card.goal}</Text><Text style={s.campLine}>{card.dates}</Text>
+      <View style={s.qrRow}><View style={s.qr}><QRCode value={card.link} size={story ? 120 : 62} backgroundColor="#FFFFFF" color={FOREST} /></View><View style={{ flex: 1 }}><Text style={s.join}>Scan to view and join</Text><Text style={s.fine}>Test rewards on a test network. No real-world value.</Text></View></View>
     </View></>);
 }
 
