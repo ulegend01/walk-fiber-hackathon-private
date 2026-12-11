@@ -25,3 +25,10 @@
 ## Findings
 * A withdrawal first answers with status "uncertain" and the note "The payment result is not known yet" even when it completes within seconds. It reads as a failure. Worth showing "Sending…" instead.
 * Closing a funded campaign is correctly blocked until the claim deadline; cancelling before it starts refunds in full.
+
+## Update: first real participant journey (2026-12-11, evening)
+[PERSONAL ACTIVITY DETAILS REMOVED]
+* **Reward claim:** the app showed "Reached, ready to claim 0.05 CKB"; one tap on "Claim reached milestones to Walk Wallet" credited it; the page then showed "already claimed 0.05 CKB", "1 of 3 participants rewarded". The screen states the credit is an internal Walk Wallet entry. This is **not** a Fiber payment.
+* **Finding:** milestone campaigns only offer a claim to the Walk Wallet; the claim to an external invoice exists only for fixed-reward campaigns. So the direct external payout needs a fixed-reward campaign. I created and funded one ("Round test: fixed reward [ACTIVITY TOTAL REDACTED]", 0.1 CKB per person, 2 places, 0.2 CKB from the sponsor wallet) and the owner joined it. Budget counted: 6.2 of 10 CKB.
+* **Pending:** owner walks 100+ steps, submits, sponsor approves, owner claims to an invoice on Node A for 0.1 CKB (the direct Fiber payout).
+* **Small findings:** after submitting, the campaign page still says "Recorded on this phone since you joined: [ACTIVITY TOTAL REDACTED]" (it counts unreviewed steps only); the page was otherwise clear about progress, reward and next milestone.

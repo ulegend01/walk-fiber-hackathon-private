@@ -11,6 +11,6 @@ Batch these; none blocks the rest of development.
 7. **Decide** whether to build the sponsor impact report before the freeze (see `SHARING_INVENTORY.md`).
 
 ## Needed right now (budget round, 2026-12-11)
-A. **Walk at least [ACTIVITY TOTAL REDACTED]** with the phone on you (carry it, ordinary walking; do not shake it). You joined "Round test: [ACTIVITY GOAL VALUE REDACTED] ladder" already; only steps taken after joining count. [ACTIVITY TOTAL REDACTED] reaches all three milestones.
+A. **Walk at least 150 more steps** (only steps after joining "Round test: fixed reward [ACTIVITY TOTAL REDACTED]" count), then open that campaign and tap "Share Health Connect activity for test review". Tell me when done.
 B. Open Walk > Challenges > the ladder campaign > **Submit activity** and send the evidence. Tell me when done; I will review it as the synthetic sponsor, you will then claim directly to an external invoice (I will give you the invoice to paste) and I will record the payment hash.
 C. Keep the budget in mind: 6.0 of 10 CKB counted so far.
