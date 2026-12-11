@@ -12,16 +12,23 @@ import { apiRequest } from '../src/api/client';
 import { ActionButton, SectionTitle, StatePanel, StatusPill } from '../src/components/ui';
 import { normalizePayoutInvoice } from '../src/domain';
 import { colors } from '../src/theme';
+import { RewardRow, type RewardItem } from '../src/components/reward-row';
 
 type Claim = { id: string; challenge_id: string; amount_shannons: string; status: 'queued' | 'paying' | 'paid' | 'failed'; payment?: { label: string; detail: string; phase: string }; fiber_payment_hash: string | null; failure_reason: string | null; created_at: string; paid_at: string | null };
 type Eligibility = { eligible: boolean; funded: boolean; joined: boolean; verifiedSteps: number; targetSteps: number; claimStatus: string | null; reason: string | null };
-type Challenge = { id: string; title: string; target_steps: number; reward_per_user: string; starts_on: string; ends_on: string };
+type Challenge = { reward_model?: string; id: string; title: string; target_steps: number; reward_per_user: string; starts_on: string; ends_on: string };
 
 export default function ClaimsRoute() {
   const params = useLocalSearchParams<{ challengeId?: string; title?: string }>();
   const challengeId = params.challengeId;
   const [walletOn, setWalletOn] = useState(false); const [showExternal, setShowExternal] = useState(false); const [credited, setCredited] = useState(false); const [invoice, setInvoice] = useState(''); const [claims, setClaims] = useState<Claim[]>([]); const [message, setMessage] = useState(''); const [eligibility, setEligibility] = useState<Eligibility | null>(null); const [challenge, setChallenge] = useState<Challenge | null>(null); const [loading, setLoading] = useState(true); const [busy, setBusy] = useState(false);
 
+  const [rewards, setRewards] = useState<RewardItem[]>([]); const [claimNotice, setClaimNotice] = useState('');
+  async function claimFromList(item: RewardItem) {
+    setClaimNotice(''); setMessage('');
+    try { const r = await apiRequest<{ amountShannons: string }>(`/v1/wallet/claim/${item.challengeId}`, { method: 'POST', body: '{}' }); setClaimNotice(`${formatCkb(r.amountShannons)} CKB was added to your Walk Wallet. This is a wallet credit, not a Fiber payment.`); emitDataChanged('wallet', 'claims', 'challenges'); await refresh(); }
+    catch (caught) { setMessage(caught instanceof Error ? caught.message : 'Could not claim this reward. Nothing was charged.'); await refresh(); }
+  }
   const refresh = useCallback(async () => {
     setLoading(true); setMessage('');
     try {
@@ -30,7 +37,11 @@ export default function ClaimsRoute() {
         challengeId ? apiRequest<Eligibility>(`/v1/challenges/${challengeId}/eligibility`) : Promise.resolve(null),
         challengeId ? apiRequest<{ challenge: Challenge }>(`/v1/challenges/${challengeId}`) : Promise.resolve(null),
         apiRequest<{ enabled?: boolean }>('/v1/wallet').catch(() => ({ enabled: false })),
+        apiRequest<{ rewards: RewardItem[] }>('/v1/rewards').catch(() => ({ rewards: [] as RewardItem[] })),
       ]);
+      setRewards(results[4].rewards);
+      // A milestone campaign is claimed milestone by milestone from its own page, which already knows the campaign: never show it the fixed-reward form.
+      if (challengeId && results[2]?.challenge?.reward_model?.startsWith('milestones')) { router.replace({ pathname: '/challenges/[id]', params: { id: challengeId } }); return; }
       setWalletOn(Boolean(results[3].enabled));
       setClaims(results[0].claims); setEligibility(results[1]); setChallenge(results[2]?.challenge ?? null);
     } catch (caught) { setMessage(caught instanceof Error ? caught.message : 'Reward status could not be loaded.'); }
@@ -97,6 +108,7 @@ export default function ClaimsRoute() {
     {showForm && (!walletOn || showExternal) ? <View style={styles.claimCard}><Text style={styles.cardTitle}>Claim to an external wallet</Text><Text style={styles.body}>This sends {formatCkb(challenge?.reward_per_user ?? '0')} CKB over Fiber to a wallet or node you control. Create a CKB testnet invoice for exactly {formatCkb(challenge?.reward_per_user ?? '0')} CKB in that wallet and paste or scan it here. Do not use a Walk Wallet deposit invoice; Walk cannot pay its own invoices.</Text><TextInput accessibilityLabel="Reward payout invoice" autoCapitalize="none" autoCorrect={false} multiline onChangeText={setInvoice} placeholder="Paste your CKB testnet invoice" placeholderTextColor={colors.muted} style={styles.invoiceInput} value={invoice}/><View style={styles.entryRow}><Pressable accessibilityRole="button" accessibilityLabel="Paste invoice from clipboard" onPress={() => void pasteInvoice()} style={styles.entryButton}><Text style={styles.entryText}>Paste</Text></Pressable><Pressable accessibilityRole="button" accessibilityLabel="Scan invoice QR code" onPress={() => void startScan()} style={styles.entryButton}><Text style={styles.entryText}>Scan QR</Text></Pressable></View>{scanning ? <View style={styles.scanBox}><CameraView barcodeScannerSettings={{ barcodeTypes: ['qr'] }} onBarcodeScanned={result => onScanned(result.data)} style={styles.camera}/><Pressable accessibilityRole="button" onPress={() => setScanning(false)} style={styles.entryButton}><Text style={styles.entryText}>Cancel scan</Text></Pressable></View> : null}<ActionButton busy={busy} disabled={!invoice.trim()} label="Claim reward" onPress={submitClaim}/><Text style={styles.testnet}>This hackathon demonstration pays on CKB testnet.</Text></View> : null}
     {challengeId && existingClaim ? <View style={styles.receiptBanner}><CheckCircle2 color={colors.forest} size={18}/><Text style={styles.receiptText}>{humanStatus(existingClaim.status, existingClaim.payment)} · {formatCkb(existingClaim.amount_shannons)} CKB</Text></View> : null}
     {message ? <Text accessibilityRole="alert" style={styles.message}>{message}</Text> : null}
+    {!challengeId && rewards.length ? <View style={styles.claimCard}><Text style={styles.cardTitle}>Your rewards</Text>{claimNotice ? <Text style={styles.body}>{claimNotice}</Text> : null}{rewards.map(r => <RewardRow key={r.challengeId} item={r} onClaim={item => void claimFromList(item)} />)}</View> : null}
     {!challengeId ? <View style={styles.claimCard}>
       <Text style={styles.cardTitle}>{claims.filter(item => item.status === 'paid').length} paid · {claims.filter(item => item.status === 'queued' || item.status === 'paying').length} in progress · {claims.filter(item => item.status === 'failed').length} need attention</Text>
       <Text style={styles.body}>{walletOn ? 'Claimed rewards are credited to your Walk Wallet (test CKB). You can withdraw them to your own Fiber wallet or node from the Wallet screen, or claim straight to an external invoice.' : 'When you claim, you give Walk a payment invoice from a wallet or node you control, and the sponsor’s Fiber node pays that invoice.'}</Text>

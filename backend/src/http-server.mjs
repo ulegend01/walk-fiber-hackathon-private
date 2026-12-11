@@ -167,6 +167,7 @@ export function createHttpServer({ service, allowedOrigins = [], publicHtml = ''
       if (request.method === 'GET' && match) return send(response, 200, service.campaigns.describe(user, match[1]));
       match = url.pathname.match(/^\/v1\/campaigns\/([^/]+)\/amend$/);
       if (request.method === 'POST' && match) return send(response, 200, await service.campaigns.amend(user, match[1], body));
+      if (request.method === 'GET' && url.pathname === '/v1/rewards') return send(response, 200, { rewards: service.rewardsOverview(user) });
       match = url.pathname.match(/^\/v1\/campaigns\/([^/]+)\/visibility$/);
       if (request.method === 'POST' && match) return send(response, 200, service.setCampaignVisibility(user, match[1], String(body.visibility ?? '')));
       match = url.pathname.match(/^\/v1\/campaigns\/([^/]+)\/cancel$/);

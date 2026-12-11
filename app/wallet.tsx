@@ -9,11 +9,9 @@ import { apiRequest, getSharedUser } from '../src/api/client';
 import { ckb } from '../src/components/invoice';
 import { FILTERS, Pill, TxIcon, groupByDay, kindLabel } from '../src/components/walletUi';
 import type { Tx } from '../src/components/walletUi';
+import { RewardRow, type RewardItem } from '../src/components/reward-row';
 import { colors } from '../src/theme';
 
-type RewardItem = { challengeId: string; title: string; model: 'fixed' | 'cumulative' | 'highest'; state: 'claimable' | 'awaiting_review' | 'in_progress' | 'processing' | 'paid_wallet' | 'paid_fiber' | 'expired' | 'rejected'; claimableShannons: string; claimedShannons: string; processingShannons: string; maxShannons: string; message: string; canCreditToWallet: boolean; nextAction: { kind: string; label: string; route?: string } };
-const STATE_PILL: Record<RewardItem['state'], { text: string; tone: 'good' | 'warn' | 'neutral' | 'bad' }> = { claimable: { text: 'READY TO CLAIM', tone: 'good' }, awaiting_review: { text: 'IN REVIEW', tone: 'warn' }, in_progress: { text: 'IN PROGRESS', tone: 'neutral' }, processing: { text: 'SENDING', tone: 'warn' }, paid_wallet: { text: 'IN WALLET', tone: 'good' }, paid_fiber: { text: 'PAID OVER FIBER', tone: 'good' }, expired: { text: 'EXPIRED', tone: 'neutral' }, rejected: { text: 'NOT ACCEPTED', tone: 'bad' } };
-const MODEL_TEXT = { fixed: 'Fixed reward', cumulative: 'Milestones, all paid', highest: 'Milestones, highest paid' } as const;
 type Dashboard = {
   enabled: boolean; note?: string;
   availableShannons?: string; reservedCampaignShannons?: string; lifetimeRewardsReceivedShannons?: string;
@@ -97,9 +95,7 @@ export default function Wallet() {
           <Text style={styles.sectionTitle}>Rewards</Text>
           <Text style={styles.rowSub}>{data.claimableRewardsShannons && data.claimableRewardsShannons !== '0' ? `${ckb(data.claimableRewardsShannons)} ready to claim. ` : ''}Added to your wallet so far: {ckb(data.rewardsToWalletShannons ?? '0')} · paid over Fiber to your own wallet: {ckb(data.rewardsViaFiberShannons ?? '0')}</Text>
           {data.rewards.length === 0 ? <Text style={styles.muted}>Join a sponsored challenge to start earning test rewards. They appear here with what to do next.</Text> : null}
-          {data.rewards.map(r => { const pill = STATE_PILL[r.state]; const amount = r.state === 'claimable' ? r.claimableShannons : r.state === 'processing' ? r.processingShannons : r.claimedShannons !== '0' ? r.claimedShannons : r.maxShannons; const sub = r.state === 'claimable' ? `${MODEL_TEXT[r.model]} · ${ckb(r.claimableShannons)} ready to claim` : `${MODEL_TEXT[r.model]} · ${r.message}`;
-            return <Pressable key={r.challengeId} accessibilityRole="button" accessibilityLabel={`${r.title}. ${pill.text}. ${sub}`} onPress={() => router.push({ pathname: '/challenges/[id]', params: { id: r.challengeId } })} style={styles.row}><TxIcon kind={r.state === 'claimable' || r.state.startsWith('paid') ? 'reward_credit' : 'withdrawal_reserve'} /><View style={{ flex: 1 }}><Text style={styles.rowTitle} numberOfLines={1}>{r.title}</Text><Text style={styles.rowSub} numberOfLines={2}>{sub}</Text></View>
-              {r.state === 'claimable' ? (r.canCreditToWallet ? <Pressable disabled={busy} accessibilityRole="button" accessibilityLabel={`Claim ${ckb(r.claimableShannons)} from ${r.title}`} onPress={() => void claim(r.challengeId)} style={styles.claim}><Text style={styles.claimText}>Claim</Text></Pressable> : <Pressable onPress={() => router.push({ pathname: '/claims', params: { challengeId: r.challengeId } })} style={styles.claimLight}><Text style={styles.claimLightText}>Claim</Text></Pressable>) : <View style={{ alignItems: 'flex-end' }}><Text style={[styles.rowAmount, { color: colors.muted }]}>{mask(ckb(amount))}</Text><Pill text={pill.text} tone={pill.tone === 'bad' ? 'warn' : pill.tone === 'good' ? 'good' : pill.tone === 'warn' ? 'warn' : 'neutral'} /></View>}</Pressable>; })}
+          {data.rewards.map(r => <RewardRow key={r.challengeId} item={r} busy={busy} mask={mask} onClaim={item => void claim(item.challengeId)} />)}
         </View> : rewardsCount ? <View style={styles.section}>
           <Text style={styles.sectionTitle}>Rewards</Text>
           {data.rewardsToClaim?.map(r => <View key={r.challengeId} style={styles.row}><TxIcon kind="reward_credit" /><View style={{ flex: 1 }}><Text style={styles.rowTitle} numberOfLines={1}>{r.title}</Text><Text style={styles.rowSub}>Available to claim · {ckb(r.amountShannons)}</Text></View><Pressable disabled={busy} onPress={() => void claim(r.challengeId)} style={styles.claim}><Text style={styles.claimText}>Claim</Text></Pressable></View>)}
