@@ -85,3 +85,11 @@ Documents exist (`SUBMISSION_PACKAGE_FINAL.md` and others, some written earlier 
 * **Milestone direct payouts:** assessed, deferred until after the hackathon (`MILESTONE_DIRECT_PAYOUT_ASSESSMENT.md`).
 * **Not verified on a device:** the sponsor-facing review screen with real evidence (needs a second account on a second phone), signed-out/return flows, offline, large font, Health Connect revoke, account switching, session expiry (owner checklist items 5–11).
 * **New documents:** `HACKATHON_GUIDANCE.md`, `FOUNDER_LEARNING_GUIDE.md`, `REPRODUCIBILITY.md`, `RECONCILIATION_REPORT.md`, `DIRECT_PAYOUT_EVIDENCE.md`, `MILESTONE_DIRECT_PAYOUT_ASSESSMENT.md`.
+
+
+## Update: Wallet rewards, build 61/62 (11 Dec 2026)
+- One authoritative reward status (`rewardStatus` / `rewardsOverview` in walk-service.mjs) feeds the Wallet, Rewards page and `GET /v1/rewards`. Claimable = approved activity + reached milestone + not yet claimed. Wallet claim works for fixed, cumulative and highest-only campaigns (the old "claim from the challenge page" refusal is gone server-side, so the published 1.4.7 app benefits too).
+- Live data check (copy of the live DB): ladder 198 counted steps, 0 claimable, 0.05 claimed; fixed campaign paid over Fiber 0.1; lifetime 0.15 = 0.05 wallet + 0.10 Fiber. The earlier zero-steps result came from my offline script lacking the role policy, not from the data.
+- Backend deployed 11 Dec 19:37; Round test campaigns set to development visibility; organizer view, plain transaction labels and payment states for deposits, funding and faucet added.
+- Not yet verified: live claim of milestone 2 (needs 2 more real steps), the 1.4.7 app run against the new backend (no second device/emulator; covered by a field-contract test only).
+- Budget unchanged: 6.3 of 10 CKB used.

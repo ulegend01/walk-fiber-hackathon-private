@@ -3,8 +3,9 @@
 One short list. None of it blocks development; I keep working while you do these. Tick off in this order (most valuable first).
 
 ## Decisions and approvals
-1. **Deploy backend changes (needs your yes).** New since the last deploy: cumulative-progress data on the campaign page, payment-state labels, withdrawal status polling, campaign visibility (adds one database column; a snapshot is taken first), sponsor "if you approve" summary. Build 60 expects it.
-2. **Publish 1.4.8?** Not before the checks below and your explicit approval. Build 60 is a candidate only.
+1. **Done, no action:** backend deployed 11 Dec 19:37 (safe restart, snapshot kept); the three Round test campaigns are now development visibility.
+2. **Wallet claim, last step (about 2 minutes):** walk about 10 more steps with the phone, open the [ACTIVITY GOAL VALUE REDACTED] ladder campaign, tap "Submit my activity". Tell me when done; I approve it as the synthetic sponsor, then you open Wallet and tap Claim (0.10 CKB, milestone 2). I verify the result.
+2b. **Publish 1.4.8?** Not before the checks and your explicit approval. The current candidate is not published.
 3. **Repository access for judges** (code may stay private but must be available to them): choose how. Nothing has been uploaded.
 4. **Register on CKBoost** and watch for the "final quest" that opens in the last week.
 

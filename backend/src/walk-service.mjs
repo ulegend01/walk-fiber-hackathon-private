@@ -371,11 +371,20 @@ export class WalkService {
     if (existing.some(row => row.status === 'pending') || (existing.length && challenge.window_minutes != null)) throw conflict('Activity evidence is already awaiting review or has been approved.');
     // Account-independent identity: a Health Connect record that backed one review can never back another,
     // whichever account submits it. (Hashes used before 1.4 were account-scoped; see ATTESTATION_POLICY.md.)
+    // The phone shares everything Health Connect holds for the campaign dates. Records this same person already had reviewed in THIS campaign are
+    // already counted, so they are set aside rather than treated as a duplicate; only genuinely new records are reviewed. Records used by anyone else,
+    // or in another campaign, are still refused below.
+    const ownHash = new Set(this.db.prepare('SELECT record_hash h FROM testnet_demo_activity_record_hashes WHERE challenge_id=? AND user_id=?').all(challengeId, user.id).map(r => r.h)
+      .concat(this.db.prepare('SELECT id_hash h FROM testnet_demo_record_registry WHERE challenge_id=? AND user_id=?').all(challengeId, user.id).map(r => r.h)));
+    const alreadyCounted = records.length;
+    records = records.filter(record => !ownHash.has(sha256(`${record.dataOrigin}:${record.recordId}`)));
+    const hadEarlier = this.db.prepare("SELECT 1 FROM testnet_demo_activity_evidence WHERE challenge_id=? AND user_id=? AND status IN ('pending','approved')").get(challengeId, user.id);
+    if (!records.length) throw bad(alreadyCounted ? 'All of this activity was already submitted for this campaign. Walk some more, let Health Connect sync, then share again. Nothing was submitted.' : 'No activity to submit.');
     const recordHashes = records.map(record => sha256(`${record.dataOrigin}:${record.recordId}`));
     const summary = summarizeDemoRecords(records);
     const totalSteps = summary.reduce((total, day) => total + day.steps, 0);
     if (totalSteps > 900000) throw bad('This activity evidence exceeds the safe testnet review range.');
-    if (totalSteps < Number(challenge.target_steps)) {
+    if (totalSteps < (hadEarlier ? 1 : Number(challenge.target_steps))) {
       throw bad(`Walk found ${totalSteps.toLocaleString('en-US')} reviewable steps; the challenge needs ${Number(challenge.target_steps).toLocaleString('en-US')}. Keep walking, sync Health Connect and share again. Nothing was submitted.`);
     }
     const evidenceHash = sha256(canonicalJson({ challengeId, userId: user.id, nonceHash, timezone, records: records.map((record, index) => ({ ...record, recordHash: recordHashes[index] })) }));
@@ -498,7 +507,7 @@ export class WalkService {
     const claim = this.db.prepare('SELECT status FROM reward_claims WHERE challenge_id=? AND user_id=?').get(row.challenge_id, row.user_id);
     const hasIntervals = intervals.length > 0;
     const hardChecks = [
-      { id: 'target', label: 'Meets the step target', pass: Number(row.total_steps) >= Number(challenge.target_steps), detail: `${row.total_steps} reviewable steps against a target of ${challenge.target_steps}.` },
+      { id: 'target', label: 'Meets the step target', pass: (() => { const earlier = this.activityStepsForChallenge(row.user_id, challenge, row.status === 'approved' ? [] : [row]); return Math.max(Number(row.total_steps), Number(earlier)) >= Number(challenge.target_steps); })(), detail: `${row.total_steps} reviewable steps in this submission; ${this.activityStepsForChallenge(row.user_id, challenge, row.status === 'approved' ? [] : [row])} counting what was already approved, against a target of ${challenge.target_steps}.` },
       { id: 'after-join', label: 'All activity started after joining', pass: hasIntervals && joinedMs !== null ? intervals.every(r => r.startMs >= joinedMs) : joinedMs !== null, detail: joinedAt ? `Joined ${joinedAt}.` : 'Join time unavailable.' },
       ...(challenge.window_minutes ? [{ id: 'sprint-window', label: `Within ${challenge.window_minutes} minutes of joining`, pass: joinedMs !== null && intervals.length > 0 && intervals.every(r => r.endMs <= joinedMs + challenge.window_minutes * 60_000), detail: `A ${challenge.window_minutes}-minute sprint counts only activity that ends within ${challenge.window_minutes} minutes after joining.` }] : []),
       { id: 'window', label: 'Inside the challenge dates', pass: summary.every(day => day.localDate >= challenge.starts_on && day.localDate <= challenge.ends_on), detail: `Challenge runs ${challenge.starts_on} to ${challenge.ends_on}.` },

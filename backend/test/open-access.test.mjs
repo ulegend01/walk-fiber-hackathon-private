@@ -265,3 +265,15 @@ test('BACKWARD COMPATIBILITY: every field the published 1.4.7 app reads from Wal
   const claims = w.service.listClaims(a); for (const k of ['id', 'challenge_id', 'amount_shannons', 'status']) assert.ok(k in claims[0], k);
   const ch = w.service.challengeDetail ? w.service.getChallenge(c.id) : null; for (const k of ['target_steps', 'reward_per_user', 'starts_on', 'ends_on', 'title']) assert.ok(ch[k] !== undefined, k);
 });
+
+test('RESUBMIT: the phone shares everything again; records already reviewed for this person are set aside and only new walking is reviewed', async () => {
+  const w = openWorld(); const sponsor = w.reg('sponsor'); const a = w.reg('alice');
+  const c = await w.campaign(sponsor, { title: 'Resubmit', cumulative: true, milestones: [{ targetSteps: 100, rewardShannons: '5000000' }, { targetSteps: 200, rewardShannons: '10000000' }], maxRewardedParticipants: 2, budgetShannons: String(CKB) });
+  w.join(a, c.id);
+  const seen = []; const real = w.service.submitTestnetDemoActivity.bind(w.service);
+  w.service.submitTestnetDemoActivity = (u, id, input) => { seen.push(...input.records); return real(u, id, { ...input, records: [...seen.filter((r, i) => seen.findIndex(x => x.recordId === r.recordId) === i && !input.records.includes(r)), ...input.records] }); };
+  approve(w, sponsor, w.evidence(a, c.id, 150, 90));
+  const second = w.evidence(a, c.id, 60, 40); // resubmits the first record as well as the new one
+  assert.equal(second.status, 'pending'); approve(w, sponsor, second);
+  assert.equal((await w.service.wallet.dashboard(a)).rewards[0].countedSteps, 210, 'the earlier 150 are not counted twice');
+});
