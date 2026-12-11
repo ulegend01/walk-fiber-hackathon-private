@@ -54,3 +54,26 @@ Written 2026-12-11. Facts below come from this machine's scheduled tasks and `ba
 1. Stop only the API process (not the Fiber nodes).
 2. Copy the newest good file from `backend\runtime\backups\` over `backend\data\walk.sqlite`.
 3. Start the API (`backend\restart-api.ps1` or let the task start it). Reconciliation re-checks every invoice against the Fiber node, so a slightly old copy cannot invent or lose confirmed payments; withdrawals made after the backup must be compared with the node's payment list before anyone is told they are safe.
+
+## Start at boot instead of at sign-in: findings and proposed change (not applied)
+
+What exists now (read from Task Scheduler, 2026-12-11):
+
+| Task | Trigger | Runs as | Notes |
+|---|---|---|---|
+| `WalkDemoApi` | at sign-in, then every minute | your user, "Interactive" | starts the API only if port 8787 is free (a second copy exits harmlessly) |
+| `WalkFiberRecoverySupervisor` | at sign-in | your user, "Interactive" | an executable kept **outside the repository**, under `Documents\Codex\2026-12-04\...\scripts\fiber\`. Back it up with the project; losing that folder loses node recovery |
+
+"Interactive" tasks only exist while you are signed in. Windows offers two ways to run a task without a signed-in session:
+
+1. **Store your Windows password in the task** ("Run whether user is logged on or not"). Not recommended: the password is kept on the machine.
+2. **S4U logon type** (runs as *you*, no password stored, starts at boot). Files in your profile stay reachable, so the existing Fiber node folders and keys keep **the same identity**. Limits: no access to network shares, no HKCU registry hive, no desktop. Walk's node scripts do not need those, **but this has not been tested here**, and the Fiber supervisor executable's behaviour under S4U is unknown.
+
+Proposed, to be done only with your approval and a reboot you choose:
+1. Add an *At startup* trigger (delay 60 s) to `WalkDemoApi`, switch its principal to S4U (`-LogonType S4U`), keep the sign-in trigger.
+2. Check whether the Fiber supervisor allows a second copy before giving it a boot trigger (two supervisors must never start two node processes on the same data folder). If unsure, use a **separate wrapper** that starts it only when no `fnn.exe` is running.
+3. Reboot once when you are present. After 3 minutes run `backend\recovery-status.ps1` from a normal session: every line should say OK. If not, undo: set the principal back to Interactive and delete the startup trigger.
+
+Power cut recovery also needs the BIOS setting "restore on AC power loss: on" and Windows set to never sleep on AC.
+
+Nothing in this section was changed; no reboot was done.
