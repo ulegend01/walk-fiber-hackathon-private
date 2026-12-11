@@ -1,26 +1,35 @@
-# Message to forward to independent testers (Alpha 2)
+# Message to forward to independent testers (Walk 1.4.2, alpha 3)
 
-Send this once the public download is confirmed as Alpha 2 (checksum in `ALPHA2_RELEASE_CHECKLIST.md`). Direct download: **https://[HOSTNAME REDACTED]/download/android** (page: https://[HOSTNAME REDACTED]).
+Send this **only after** the public download is confirmed as 1.4.2 (see `RELEASE_1.4.2.md` for the checksum and the check). Download: https://[HOSTNAME REDACTED]/download/android . Page: https://[HOSTNAME REDACTED]
 
 ---
 
-Hi! I'm building **Walk**, an Android fitness app. It reads your daily steps from Health Connect and gives you goals, streaks, history, challenges, friends and communities. It's an early alpha and I'd love your honest feedback, especially "this was confusing".
+Hi! I'm building **Walk**, an Android app that turns your everyday steps into goals, streaks, friendly challenges, communities, and (optionally) small **sponsored rewards** paid over the **Fiber Network** on the CKB *test* network. Test tokens have no real-world value, so nothing you do can cost you money.
 
-**You need:** an Android 9+ phone with Health Connect (built in on Android 14+; a free Play Store app, "Health Connect by Android", on Android 9-13) and some steps recorded by your phone, watch or a fitness app.
+**Why try it:** if you already walk, Walk shows it nicely and lets you compete with friends. If you're curious, you can also run a tiny sponsored challenge and watch a reward arrive in your wallet within seconds. I'm entering it in the Fiber Network Product Hackathon and need honest feedback from people who aren't me.
 
-**Install**
-1. On your phone open https://[HOSTNAME REDACTED]/download/android (or tap **Download for Android** on https://[HOSTNAME REDACTED]).
-2. Android will ask to allow your browser to install apps. Allow it, open the downloaded file, tap **Install**. It isn't from the Play Store, so Android shows a warning. That's normal for an alpha.
-3. Open Walk. Choose **Create an account** (or **Explore Walk first** and create one later when you want friends or communities).
-4. When Walk asks for step access, tap Allow. It reads step totals only. If you decline, Walk tells you and offers a way to turn it on later in Settings.
+**You need:** an Android 9+ phone with Health Connect (built into Android 14+; on Android 9-13 install the free "Health Connect by Android" app from the Play Store) and some steps recorded by your phone or watch.
 
-**Please try (about 15 minutes):** look at Home and Activity (Day/Week/Month/Year); change your daily goal; join a free challenge; in Social add a friend by username (ask me for another tester to pair with) and create or join a community; close and reopen the app; try it once without internet.
+**1. Install (2 minutes)**
+- On your phone open the download link above and tap Download. Allow your browser to install apps if asked, open the file, tap Install. Android shows a warning because it isn't from the Play Store: that's normal for an alpha.
+- Open Walk, tap **Create an account**, choose a name and password.
+- When asked for step access, tap **Allow**. Walk only reads step totals.
 
-**Feedback:** Settings → **Send feedback**, or reply to me. Please include your phone model, Android version, what you did and what you expected. The checklist in `TESTER_CHECKLIST.md` lists what I'm hoping to learn.
+**2. Get free test money (3 minutes, no crypto knowledge needed)**
+- Tap the wallet icon (top right of Home) → **Deposit** → choose an amount (try 5) → **Create deposit request**.
+- Tap **Get testnet CKB (Walk faucet)**. A page opens: tap **Request testnet CKB**. Come back to Walk: your balance updates by itself within a few seconds. You can leave the screen and return later; your request stays under "Pending deposits".
 
-**Good to know:** it's an alpha, so bugs are likely. The server runs on my computer and can be offline for a while: if sign-up or sync says it can't reach Walk, try again later and tell me. Distance and calories are estimates from steps. Your steps stay on your phone unless you turn sharing on. No wallet or payment is needed; reward features are limited to approved test accounts using test money.
+**3. Join a challenge**
+- Challenges tab → open any challenge → **Join**. Walk after you join; only steps taken after joining count.
+
+**4. Sponsor your own tiny campaign (optional, 5 minutes)**
+- Wallet → **Sponsor a campaign**. Try: [ACTIVITY TOTAL REDACTED], reward 0.1 test CKB, 3 places, a one-day window. Fund it from your wallet balance. Share the campaign with a friend (Walk's Share button) and ask them to join.
+- When they send their activity, you **review and approve** it in Walk. They then tap **Claim reward** and the money lands in their wallet. Nobody can approve their own activity.
+
+**5. Social:** add a friend by username in Social, or create/join a community. Both are optional.
+
+**Feedback:** You → Settings → **Send feedback**, or reply to me. Please say your phone model, what you did and what you expected. Anything confusing is useful: I'd rather hear "I didn't understand the deposit screen" than nothing.
+
+**Good to know:** it's an alpha; the server runs on my computer and may be offline for a while. If Walk says it can't reach the shared service, try again later and tell me.
 
 Thank you!
-
----
-**Note on money features:** Walk's fitness, friends, communities and ordinary challenges work for everyone. The testnet Wallet, deposits, sponsored campaigns and rewards are limited to testers the owner has approved (the owner does this from Walk Admin, no app update needed). Testnet CKB has no real-world value. If you want to try these, tell the owner your Walk handle.
