@@ -27,21 +27,7 @@ export type EvidenceSubmission = {
   serverExcluded?: { beforeJoin: number; afterWindow: number };
 };
 
-export async function submitChallengeActivityForTestnetReview(
-  challengeId: string,
-  startsOn: string,
-  endsOn: string,
-  joinedAt: string | null,
-): Promise<EvidenceSubmission> {
-  if (!(await initialize())) throw new Error('Health Connect is not available on this device.');
-  let permissions = await getGrantedPermissions();
-  const canReadSteps = () => permissions.some(permission => permission.accessType === 'read' && permission.recordType === 'Steps');
-  if (!canReadSteps()) {
-    await requestPermission([{ accessType: 'read', recordType: 'Steps' }]);
-    permissions = await getGrantedPermissions();
-  }
-  if (!canReadSteps()) throw new Error('Allow Walk to read steps in Health Connect, then try again.');
-
+async function readReviewableRecords(startsOn: string, endsOn: string, joinedAt: string | null) {
   const timezone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
   // Activity that started before the participant joined never qualifies, so only read from the later of the two.
   const joinedMs = joinedAt ? Date.parse(joinedAt) : 0;
@@ -69,7 +55,38 @@ export async function submitChallengeActivityForTestnetReview(
   const afterJoin = rawRecords.filter(record => Date.parse(record.startTime) >= joinedMs);
   const { eligible: records, excluded, chosenOrigin } = selectSingleSourceEvidence(afterJoin, ms => dayFormatter.format(new Date(ms)));
   if (records.length > 500) throw new Error('This date range has too many source records to review safely. Try again after choosing a single step source in Health Connect.');
-  if (!records.length) throw new Error(describeNoEligibleRecords(afterJoin.length, excluded.map(item => ({ reason: item.reason, origin: item.record.dataOrigin, method: item.record.recordingMethod }))));
+
+  return { timezone, startTime, endTime, records, excluded, chosenOrigin, afterJoinCount: afterJoin.length };
+}
+
+/** How many reviewable steps are on this phone since joining (same rules as a submission, nothing is sent). Null if Health Connect is not readable. */
+export async function countReviewableSteps(startsOn: string, endsOn: string, joinedAt: string | null): Promise<number | null> {
+  try {
+    if (!(await initialize())) return null;
+    const permissions = await getGrantedPermissions();
+    if (!permissions.some(permission => permission.accessType === 'read' && permission.recordType === 'Steps')) return null;
+    const { records } = await readReviewableRecords(startsOn, endsOn, joinedAt);
+    return records.reduce((total, record) => total + record.count, 0);
+  } catch { return null; }
+}
+
+export async function submitChallengeActivityForTestnetReview(
+  challengeId: string,
+  startsOn: string,
+  endsOn: string,
+  joinedAt: string | null,
+): Promise<EvidenceSubmission> {
+  if (!(await initialize())) throw new Error('Health Connect is not available on this device.');
+  let permissions = await getGrantedPermissions();
+  const canReadSteps = () => permissions.some(permission => permission.accessType === 'read' && permission.recordType === 'Steps');
+  if (!canReadSteps()) {
+    await requestPermission([{ accessType: 'read', recordType: 'Steps' }]);
+    permissions = await getGrantedPermissions();
+  }
+  if (!canReadSteps()) throw new Error('Allow Walk to read steps in Health Connect, then try again.');
+
+  const { timezone, startTime, endTime, records, excluded, chosenOrigin, afterJoinCount } = await readReviewableRecords(startsOn, endsOn, joinedAt);
+  if (!records.length) throw new Error(describeNoEligibleRecords(afterJoinCount, excluded.map(item => ({ reason: item.reason, origin: item.record.dataOrigin, method: item.record.recordingMethod }))));
 
   // Health Connect's own aggregation de-duplicates sources by priority. If the raw records we would
   // submit add up to more than that de-duplicated total, the data is ambiguous and nothing is sent.

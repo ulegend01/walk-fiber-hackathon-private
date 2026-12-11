@@ -163,5 +163,18 @@ test('REMOTE REVIEW: ordinary evidence passes with no indicators; a very fast re
   const second = w.service.assessTestnetDemoEvidence(sponsor, more.id);
   assert.equal(second.prior.approved, 1, 'the sponsor sees the participant’s earlier approved submission');
   assert.ok(second.peerComparison.others >= 0);
+  // PROGRESS STAYS VISIBLE: approved steps keep counting, new evidence waits, rejected steps are shown but never counted, no double counting
+  let act = w.service.challengeDetail(a, c.id).my_activity;
+  assert.equal(act.countedSteps, 230); assert.equal(act.pendingSteps, 100); assert.equal(act.canSubmitMore, false);
+  assert.equal(w.service.challengeDetail(b, c.id).my_activity.rejectedSteps, 3600); assert.equal(w.service.challengeDetail(b, c.id).my_activity.countedSteps, 0); assert.equal(w.service.challengeDetail(b, c.id).my_activity.canSubmitMore, true);
+  w.service.reviewTestnetDemoActivity(sponsor, more.id, { decision: 'approve', note: 'Second walk looks plausible.' });
+  act = w.service.challengeDetail(a, c.id).my_activity;
+  assert.equal(act.countedSteps, 330); assert.equal(act.approvedSteps, 330); assert.equal(act.pendingSteps, 0); assert.equal(act.canSubmitMore, true);
+  const view = w.service.challengeDetail(a, c.id).milestones;
+  assert.deepEqual(view.items.map(m => Boolean(m.reached)), [true, true]);
+  const paid1 = await w.service.wallet.claimMilestones(a, c.id);
+  assert.equal(paid1.milestonesClaimed, 2);
+  await assert.rejects(() => w.service.wallet.claimMilestones(a, c.id), /already claimed|No milestone/);
+  assert.equal(w.service.challengeDetail(a, c.id).my_activity.countedSteps, 330, 'claiming does not reset the visible progress');
   ledgerBalanced(w);
 });

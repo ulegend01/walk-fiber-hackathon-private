@@ -11,8 +11,8 @@ import { ActionButton, Avatar, SectionTitle, StatePanel, StatusPill } from '../.
 import { joinLocalChallenge, type LocalChallenge } from '../../src/data/database';
 import { FREE_CHALLENGES, type FreeChallengeStatus } from '../../src/domain';
 import { loadLocalChallengeViews } from '../../src/data/localChallenges';
-import { stepAccess, stepsBetween } from '../../src/health/activity';
-import { submitChallengeActivityForTestnetReview } from '../../src/health/testnet-demo-evidence';
+import { ActivityProgress, type MyActivity } from '../../src/components/activity-progress';
+import { countReviewableSteps, submitChallengeActivityForTestnetReview } from '../../src/health/testnet-demo-evidence';
 import { colors } from '../../src/theme';
 
 type Challenge = {
@@ -21,7 +21,7 @@ type Challenge = {
   funding_status?: string; status?: string; phase?: string; sponsor_name?: string;
   lifecycle?: Lifecycle; cover?: string; reward_pool?: RewardPool; reward_summary?: RewardSummary; updates?: { summary: string; at: string }[];
   participant_count?: number; joined?: number; claimed?: number; can_manage_funding?: boolean;
-  starts_on?: string; ends_on?: string; verified_steps?: number; joined_at?: string | null; funding_invoice?: string;
+  starts_on?: string; ends_on?: string; verified_steps?: number; my_activity?: MyActivity | null; joined_at?: string | null; funding_invoice?: string;
   activity_policy?: 'testnet-demo-human-review'; activity_review_status?: 'not-submitted' | 'pending' | 'approved' | 'rejected' | null;
 };
 import { campaignShareData, type Lifecycle, type RewardPool, type RewardSummary } from '../../src/components/campaign';
@@ -150,9 +150,9 @@ export default function ChallengeDetailRoute() {
   useEffect(() => {
     if (!joinedAtMs) return;
     let live = true;
-    stepAccess(false).then(access => access === 'granted' ? stepsBetween(joinedAtMs, Date.now()) : null).then(steps => { if (live) setRecorded(steps); }).catch(() => undefined);
+    if (detail?.starts_on && detail.ends_on) countReviewableSteps(detail.starts_on, detail.ends_on, detail.joined_at ?? null).then(steps => { if (live) setRecorded(steps); }).catch(() => undefined);
     return () => { live = false; };
-  }, [joinedAtMs]);
+  }, [joinedAtMs, detail?.starts_on, detail?.ends_on, detail?.joined_at, detail?.my_activity?.submissions]);
   const challenge = detail ?? local;
   if (guest && !detail && !local) return <GuestCampaign card={guest} />;
   if (loading && !challenge) return <SafeAreaView edges={['top']} style={styles.screen}><View style={styles.content}><Back onPress={() => router.back()} /><StatePanel title="Opening challenge" body="Loading its rules and verified progress…" /></View></SafeAreaView>;
@@ -161,7 +161,8 @@ export default function ChallengeDetailRoute() {
   const localTemplate = local ? FREE_CHALLENGES.find(item => item.id === local.id) : undefined;
   const target = detail?.target_steps ?? local!.targetSteps;
   const value = detail ? (detail.verified_steps ?? progress) : progress;
-  const percent = Math.min(value / Math.max(target, 1), 1);
+  const stepTarget = !local && detail?.milestones?.items?.length ? (detail.milestones.items.find(m => !m.reached)?.targetSteps ?? detail.milestones.items[detail.milestones.items.length - 1].targetSteps) : target;
+  const percent = Math.min(value / Math.max(stepTarget, 1), 1);
   const isLocal = Boolean(local);
   const joined = detail ? Boolean(detail.joined) : Boolean(local?.joinedAt);
   const phase = detail?.phase ?? (localStatus ? (localStatus.state === 'active' ? 'active' : 'completed') : 'upcoming');
@@ -170,7 +171,7 @@ export default function ChallengeDetailRoute() {
   const demoParticipant = Boolean(detail?.activity_policy && joined);
   const demoReviewer = Boolean(detail?.activity_policy && detail.can_manage_funding);
   const demoStatus = detail?.activity_review_status ?? 'not-submitted';
-  const canSubmitDemoActivity = demoParticipant && !['pending', 'approved'].includes(demoStatus);
+  const canSubmitDemoActivity = demoParticipant && (detail?.my_activity ? detail.my_activity.canSubmitMore : !['pending', 'approved'].includes(demoStatus));
   const hostedId = detail?.id ?? String(id);
   const hostedTitle = detail?.title ?? challenge.title;
   const life = detail?.lifecycle;
@@ -205,9 +206,9 @@ export default function ChallengeDetailRoute() {
         <Text style={styles.poolNote}>Rewards show as earned only after your activity is verified. Credits are internal Walk Wallet entries on the testnet.</Text></View> : null}
 
       <SectionTitle>Progress</SectionTitle>
-      <View style={styles.progressCard}><View style={styles.progressTop}><View style={styles.progressIcon}><Footprints color={colors.forest} size={17}/></View><Text style={styles.progressCaption}>{isLocal ? (localStatus?.unit === 'days' ? 'DAYS AT YOUR GOAL, IN A ROW' : 'STEPS RECORDED ON THIS PHONE') : 'REWARD-ELIGIBLE STEPS'}</Text></View><Text style={styles.progressValue}>{value.toLocaleString()} <Text style={styles.progressTarget}>/ {target.toLocaleString()} {isLocal && localStatus?.unit === 'days' ? 'days' : 'steps'}</Text></Text><View style={styles.track}><View style={[styles.fill, { width: `${Math.round(percent * 100)}%` }]} /></View><Text style={styles.helper}>{isLocal ? (localStatus ? `Joined ${shortDay(localStatus.joinedOn)} · ${localStatus.state === 'completed' ? `completed${localStatus.completedOn ? ' ' + shortDay(localStatus.completedOn) : ''}` : localStatus.state === 'expired' ? `ended ${shortDay(localStatus.endsOn)} without reaching the target` : `ends ${shortDay(localStatus.endsOn)} · ${localStatus.daysLeft} day${localStatus.daysLeft === 1 ? '' : 's'} left · ${localStatus.remaining.toLocaleString()} ${localStatus.unit} to go`}. Steps come from Health Connect on this phone and the whole day you joined counts. Free challenges never create reward eligibility.` : 'Join to start. Steps recorded on this phone count from the day you join, including that whole day. Free challenges never create reward eligibility.') : eligibility?.reason || (joined ? 'Verified Health Connect activity counts for this challenge.' : 'Join this challenge to begin tracking eligible progress.')}</Text></View>
+      <View style={styles.progressCard}><View style={styles.progressTop}><View style={styles.progressIcon}><Footprints color={colors.forest} size={17}/></View><Text style={styles.progressCaption}>{isLocal ? (localStatus?.unit === 'days' ? 'DAYS AT YOUR GOAL, IN A ROW' : 'STEPS RECORDED ON THIS PHONE') : (detail?.milestones ? 'STEPS THAT COUNT · NEXT MILESTONE' : 'STEPS THAT COUNT TOWARD REWARDS')}</Text></View><Text style={styles.progressValue}>{value.toLocaleString()} <Text style={styles.progressTarget}>/ {stepTarget.toLocaleString()} {isLocal && localStatus?.unit === 'days' ? 'days' : 'steps'}</Text></Text><View style={styles.track}><View style={[styles.fill, { width: `${Math.round(percent * 100)}%` }]} /></View><Text style={styles.helper}>{isLocal ? (localStatus ? `Joined ${shortDay(localStatus.joinedOn)} · ${localStatus.state === 'completed' ? `completed${localStatus.completedOn ? ' ' + shortDay(localStatus.completedOn) : ''}` : localStatus.state === 'expired' ? `ended ${shortDay(localStatus.endsOn)} without reaching the target` : `ends ${shortDay(localStatus.endsOn)} · ${localStatus.daysLeft} day${localStatus.daysLeft === 1 ? '' : 's'} left · ${localStatus.remaining.toLocaleString()} ${localStatus.unit} to go`}. Steps come from Health Connect on this phone and the whole day you joined counts. Free challenges never create reward eligibility.` : 'Join to start. Steps recorded on this phone count from the day you join, including that whole day. Free challenges never create reward eligibility.') : eligibility?.reason || (joined ? 'Verified Health Connect activity counts for this challenge.' : 'Join this challenge to begin tracking eligible progress.')}</Text></View>
 
-      {!isLocal && joined && recorded !== null ? <Text style={styles.recorded}>Recorded on this phone since you joined: {recorded.toLocaleString()} steps. These are not yet reviewed, so they do not count toward the reward until the sponsor approves your activity.</Text> : null}
+      {!isLocal && joined && detail ? <ActivityProgress activity={detail.my_activity} phoneNew={recorded === null ? null : Math.max(0, recorded - (detail.my_activity ? detail.my_activity.pendingSteps + detail.my_activity.approvedSteps : 0))} target={target} milestones={detail.milestones?.items} cumulative={detail.milestones ? detail.milestones.mode === 'cumulative' : undefined} /> : null}
 
       <SectionTitle>What to know</SectionTitle>
       <View style={styles.rules}><Rule label="Your goal" value={`${target.toLocaleString()} ${isLocal ? (localTemplate?.unit ?? 'steps') + ' (tracked on this phone)' : 'reward-eligible steps'}`} /><Rule label="Time window" value={detail?.starts_on && detail.ends_on ? `${formatDate(detail.starts_on)} to ${formatDate(detail.ends_on)}` : localStatus ? `${shortDay(localStatus.joinedOn)} to ${shortDay(localStatus.endsOn)} (${local?.durationDays} calendar days, including the day you joined)` : `${local?.durationDays} calendar days from the day you join, including that day`} /><Rule label="People walking" value={detail ? `${detail.participant_count ?? 0}` : 'Just you'} />{detail ? <Rule label="Total rewards to win" value={`${formatCkb(detail.reward_pool?.known && detail.reward_pool.poolShannons ? detail.reward_pool.poolShannons : (detail.budget_shannons ?? '0'))} CKB total`} /> : <Rule label="Cost" value="Free" />}</View>

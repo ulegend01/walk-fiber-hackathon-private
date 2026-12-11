@@ -707,6 +707,18 @@ export class WalkService {
     return row ? { status: row.status, totalSteps: row.total_steps } : { status: 'not-submitted', totalSteps: 0 };
   }
 
+  /** What a participant has handed in and what became of it. Approved steps are what count; nothing here is ever added twice (a record can back only one submission). */
+  myActivitySummary(userId, challenge, countedSteps) {
+    const rows = this.db.prepare('SELECT status,total_steps,created_at FROM testnet_demo_activity_evidence WHERE challenge_id=? AND user_id=? ORDER BY created_at').all(challenge.id, userId);
+    const sum = status => rows.filter(r => r.status === status).reduce((t, r) => t + Number(r.total_steps), 0);
+    const count = status => rows.filter(r => r.status === status).length;
+    const pending = count('pending'), approved = count('approved');
+    // A time-boxed sprint takes one submission; a multi-day campaign accepts more once the earlier one has been decided.
+    const canSubmitMore = pending === 0 && !(challenge.window_minutes != null && approved > 0);
+    return { countedSteps: Number(countedSteps), submissions: rows.length, pendingSteps: sum('pending'), pendingCount: pending, approvedSteps: sum('approved'), approvedCount: approved,
+      rejectedSteps: sum('rejected'), rejectedCount: count('rejected'), lastSubmittedAt: rows.length ? rows[rows.length - 1].created_at : null, canSubmitMore };
+  }
+
   activityStepsForChallenge(userId, challenge) {
     const production = this.db.prepare(`SELECT local_date,steps FROM verified_activity
       WHERE user_id=? AND local_date BETWEEN ? AND ? AND source='health-connect'`).all(userId, challenge.starts_on, challenge.ends_on);
@@ -1642,6 +1654,7 @@ export class WalkService {
       sponsor_name: this.db.prepare('SELECT display_name FROM users WHERE id=?').get(challenge.sponsor_id).display_name,
       participant_count: participantCount, joined: Number(joined), claimed: Number(claimed),
       verified_steps: verifiedSteps,
+      my_activity: joined ? this.myActivitySummary(user.id, challenge, verifiedSteps) : null,
       joined_at: joined ? (this.db.prepare('SELECT joined_at FROM challenge_participations WHERE challenge_id=? AND user_id=?').get(challenge.id, user.id)?.joined_at ?? null) : null,
       window_minutes: challenge.window_minutes ?? null,
       ...(demoPolicyVisible ? { activity_review_status: demoReview?.status ?? null, activity_policy: 'testnet-demo-human-review' } : {}),
