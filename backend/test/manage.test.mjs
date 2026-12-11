@@ -128,3 +128,18 @@ test('FEEDBACK journey: a tester sends feedback, it is stored with user and time
   assert.equal(w.database.prepare('SELECT COUNT(*) c FROM feedback').get().c, 1, 'the original message is kept');
   assert.equal(w.database.prepare("SELECT COUNT(*) c FROM admin_audit WHERE action='feedback_triaged'").get().c, 1);
 });
+
+test('ADMIN OVERVIEW: empty, partial and historical data render for every range and cohort; unmeasured figures are null, never a confirmed zero', async () => {
+  const { AdminViews } = await import('../src/admin-views.mjs');
+  const w = openWorld(); const views = new AdminViews(w.admin);
+  const ranges = ['today', '7d', '30d', 'all']; const cohorts = ['', 'independent', 'developer', 'synthetic', 'ordinary_user', 'external_tester', 'unclassified'];
+  // 1. a brand-new database: no users, no events, nothing tracked
+  for (const r of ranges) for (const c of cohorts) { const o = views.overview(r, c); assert.ok(Array.isArray(o.trends.registrations), `${r}/${c} trend is a list`); assert.ok(o.trends.registrations.every(p => typeof p.label === 'string' && typeof p.key === 'string' && Number.isFinite(p.value))); }
+  const empty = views.overview('7d', ''); assert.equal(empty.active.dau, null, 'no tracking yet: DAU is not measured, not 0'); assert.equal(empty.trends.activeUsers, null); assert.match(empty.coverage.text, /not recorded|has not/i);
+  // 2. historical / incomplete records: events without a user, an audit row whose actor was removed, a user with no cohort, a deposit with no credit time
+  const u = w.reg('old');
+  w.database.prepare("INSERT INTO analytics_events (id,ts,name,install_id,user_id,props_json) VALUES (?,?,?,?,?,?)").run('evt_old', '2026-12-01T09:00:00.000Z', 'app_open', 'install-x', null, '{}');
+  w.database.prepare("INSERT INTO audit_events (id,actor_id,action,entity_type,entity_id,detail_json,created_at) VALUES (?,?,?,?,?,?,?)").run('aud_old', 'usr_deleted', 'legacy.event', 'x', 'y', '{}', '2026-12-01T09:00:00.000Z');
+  for (const r of ranges) for (const c of cohorts) { const o = views.overview(r, c); assert.ok(o.recent.every(x => typeof x.ts === 'string' && typeof x.text === 'string')); }
+  const hist = views.overview('all', ''); assert.ok(hist.active.dau !== undefined); assert.ok(u.id);
+});

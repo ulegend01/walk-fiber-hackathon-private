@@ -39,8 +39,12 @@
   const funnel = f => el('div', { class: 'funnel' }, f.steps.map((s, i) => el('div', { class: 'step' }, el('div', { class: 'row' }, el('span', {}, `${i + 1}. ${s.label} `, chip(s.source === 'events' ? 'events' : 'database', s.source === 'events' ? 'info' : 'mute')), el('b', {}, s.value === null ? 'Insufficient data' : `${num(s.value)}${i > 0 && s.ofPrevious !== null ? `  ·  ${s.ofPrevious}% of previous` : ''}`)), el('div', { class: 'meter' }, el('i', { style: `width:${s.value && f.steps[0].value ? Math.min(100, Math.round((s.value / f.steps[0].value) * 100)) : 0}%` })), s.note ? el('div', { class: 'small faint' }, s.note) : null)));
 
   // ---------------------------------------------------------------- network and dialogs
+  // The script this page runs and the server's current script must match. An open tab from before an update would otherwise misread changed API responses.
+  const BUILD = document.querySelector('meta[name=walk-admin-build]')?.content ?? '';
   const call = async (method, path, body) => {
     const r = await fetch(path, { method, headers: { 'content-type': 'application/json', ...(token ? { authorization: `Bearer ${token}` } : {}) }, body: body ? JSON.stringify(body) : undefined });
+    const live = r.headers.get('x-walk-admin-build');
+    if (BUILD && live && live !== BUILD) throw Object.assign(new Error('Walk Admin was updated while this page was open. Reload the page to continue; nothing was lost.'), { stale: true });
     const j = await r.json().catch(() => ({}));
     if (r.status === 401 && token) { token = ''; sessionStorage.removeItem('walk-admin'); me = null; render(); }
     if (!r.ok) throw Object.assign(new Error(j.error || 'Something went wrong.'), { code: j.code, critical: j.critical, status: r.status });
@@ -321,7 +325,7 @@
     if (!token) return loginView();
     if (!me) { try { me = (await call('GET', '/admin/api/me')).user; } catch (e) { if (token) toast(e.message, true); return; } }
     const r = parseHash(); const page = pages[r.page] || pages.overview; const mine = ++seq; document.body.dataset.ready = '0';
-    try { await page(r); } catch (e) { if (mine !== seq) return; mount(shell('Something went wrong', null, null, el('div', { class: 'banner bad', role: 'alert' }, e.message), el('button', { class: 'btn alt', onclick: render }, 'Try again'))); }
+    try { await page(r); } catch (e) { if (mine !== seq) return; mount(shell(e.stale ? 'Please reload' : 'Something went wrong', null, null, el('div', { class: `banner ${e.stale ? 'warn' : 'bad'}`, role: 'alert' }, e.message), el('button', { class: 'btn alt', onclick: e.stale ? () => location.reload() : render }, e.stale ? 'Reload now' : 'Try again'))); }
     if (mine === seq) document.body.dataset.ready = '1';
   }
   async function boot() { me = null; await render(); }

@@ -6,6 +6,8 @@ import { AdminViews } from './admin-views.mjs';
 import { metrics, recordEvents } from './analytics.mjs';
 
 const PUBLIC = resolve(import.meta.dirname, '..', 'public');
+/** Identifies the admin script a page was loaded with. The API repeats it on every response so an open tab running an older script can tell the server has moved on, instead of failing on a changed response shape. */
+const adminBuild = () => { try { return createHash('sha256').update(readFileSync(resolve(PUBLIC, 'admin.js'))).digest('hex').slice(0, 12); } catch { return 'unknown'; } };
 const PAGES = { '/faucet': ['faucet.html', 'text/html; charset=utf-8'], '/admin': ['admin.html', 'text/html; charset=utf-8'], '/faucet.js': ['faucet.js', 'text/javascript; charset=utf-8'], '/admin.js': ['admin.js', 'text/javascript; charset=utf-8'] };
 const CSP = "default-src 'self'; script-src 'self'; connect-src 'self'; style-src 'unsafe-inline'; img-src 'self' data:; base-uri 'none'; frame-ancestors 'none'; form-action 'self'";
 const json = (response, status, value) => { response.statusCode = status; response.setHeader('content-type', 'application/json; charset=utf-8'); response.setHeader('cache-control', 'no-store'); response.end(JSON.stringify(value)); return true; };
@@ -24,6 +26,7 @@ export async function handlePlatform({ request, response, url, readBody, service
     const file = resolve(PUBLIC, page[0]);
     if ((path.startsWith('/admin') && !admin) || (path.startsWith('/faucet') && !faucet) || !existsSync(file)) return json(response, 404, { error: 'Not found.' });
     response.statusCode = 200; response.setHeader('content-type', page[1]); response.setHeader('content-security-policy', CSP); response.setHeader('cache-control', 'no-store'); response.setHeader('x-content-type-options', 'nosniff'); response.setHeader('referrer-policy', 'no-referrer');
+    if (path === '/admin' && method === 'GET') { const b = adminBuild(); response.end(readFileSync(file, 'utf8').replace('<script src="/admin.js"></script>', `<meta name="walk-admin-build" content="${b}"><script src="/admin.js?v=${b}"></script>`)); return true; }
     response.end(method === 'HEAD' ? undefined : readFileSync(file)); return true;
   }
   const db = service.db; const requester = hashed(secret, clientKey(request));
@@ -53,6 +56,7 @@ export async function handlePlatform({ request, response, url, readBody, service
     if (!admin) return json(response, 404, { error: 'Not found.' });
     const local = ['127.0.0.1', '::1', '::ffff:127.0.0.1'].includes(request.socket?.remoteAddress) && !request.headers['x-forwarded-for'] && !request.headers['x-forwarded-proto'];
     if (adminLoopbackOnly && !local) return json(response, 404, { error: 'Not found.' });
+    response.setHeader('x-walk-admin-build', adminBuild());
     if (method === 'POST' && path === '/admin/api/login') return json(response, 200, admin.login(await readBody(), requester));
     const actor = admin.authenticate(bearer(request));
     const q = Object.fromEntries(url.searchParams);
