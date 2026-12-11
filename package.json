@@ -15,6 +15,7 @@
     "expo-linking": "~57.0.14",
     "expo-router": "~57.0.32",
     "expo-secure-store": "~57.0.4",
+    "expo-sharing": "~57.0.27",
     "expo-sqlite": "~57.0.7",
     "expo-status-bar": "~57.0.1",
     "lucide-react-native": "^1.88.0",
@@ -25,7 +26,8 @@
     "react-native-qrcode-svg": "^6.3.58",
     "react-native-safe-area-context": "~5.7.0",
     "react-native-screens": "~4.26.0",
-    "react-native-svg": "15.15.4"
+    "react-native-svg": "15.15.4",
+    "react-native-view-shot": "5.1.0"
   },
   "devDependencies": {
     "@types/react": "~19.2.2",

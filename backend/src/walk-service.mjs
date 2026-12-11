@@ -1,6 +1,6 @@
 import { Buffer } from 'node:buffer';
 import { CampaignManager } from './campaign-management.mjs';
-import { campaignLifecycle, legacyPhase, rewardSummary } from './campaign-lifecycle.mjs';
+import { campaignLifecycle, coverKey, defaultCover, legacyPhase, rewardPool, rewardSummary } from './campaign-lifecycle.mjs';
 import { canonicalJson, hashPassword, id, opaqueToken, sha256, verifyPassword } from './security.mjs';
 import { fromHex } from './fiber-client.mjs';
 import { transaction } from './database.mjs';
@@ -1425,11 +1425,11 @@ export class WalkService {
       this.db.prepare(`INSERT INTO sponsored_challenges
         (id,sponsor_id,community_id,title,description,target_steps,starts_on,ends_on,reward_per_user,
          budget_shannons,reserved_shannons,paid_shannons,funding_status,funding_invoice,
-         funding_payment_hash,status,created_at,window_minutes,max_rewarded,milestone_mode,allocation_mode,max_per_participant,claim_deadline)
-        VALUES (?,?,?,?,?,?,?,?,?,?,'0','0','pending',?,?,'draft',?,?,?,?,'reserved-at-join',?,?)`).run(
+         funding_payment_hash,status,created_at,window_minutes,max_rewarded,milestone_mode,allocation_mode,max_per_participant,claim_deadline,cover)
+        VALUES (?,?,?,?,?,?,?,?,?,?,'0','0','pending',?,?,'draft',?,?,?,?,'reserved-at-join',?,?,?)`).run(
         challengeId, user.id, input.communityId ?? null, title, description, targetSteps,
         input.startsOn, input.endsOn, reward.toString(), budget.toString(), invoiceResult.invoice_address, paymentHash, this.iso(), windowMinutes, maxRewarded ?? (milestonePlan ? Number(milestonePlan.maxRewardedParticipants) : null), milestonePlan ? (milestonePlan.cumulative ? 'cumulative' : 'highest') : null,
-        perParticipantMax.toString(), claimDeadline
+        perParticipantMax.toString(), claimDeadline, coverKey(input.cover, milestonePlan ? 'milestones' : 'sponsored')
       );
       if (milestonePlan) for (const m of milestonePlan.milestones) this.db.prepare('INSERT INTO campaign_milestones (challenge_id,idx,title,target_steps,reward_shannons) VALUES (?,?,?,?,?)').run(challengeId, m.index, m.title, m.target, m.reward.toString());
     } catch (error) {
@@ -1549,13 +1549,21 @@ export class WalkService {
     return campaignLifecycle({ challenge, today: this.iso().slice(0, 10), placesTaken, rewardRoom, isSponsor: Boolean(userId) && challenge.sponsor_id === userId, joined, claimed });
   }
 
+  /** Distributable pool = places x max per person, from exact integers. Fixed-reward campaigns without an explicit place limit use the slots the budget funds. */
+  poolFor(challenge, placesTaken = 0) {
+    const per = challenge.allocation_mode === 'reserved-at-join' && challenge.max_per_participant ? challenge.max_per_participant : challenge.reward_per_user;
+    let places = challenge.max_rewarded;
+    if (places == null) { const r = fixedRewardSlots({ budget: challenge.budget_shannons, rewardPerUser: challenge.reward_per_user, reserved: '0', paid: '0' }); places = Number(r.totalSlots); }
+    return rewardPool({ places, placesTaken, maxPerPerson: per, budget: challenge.budget_shannons, reserved: challenge.reserved_shannons, paid: challenge.paid_shannons });
+  }
+
   publicCampaignCard(challengeId) {
     const c = this.db.prepare("SELECT * FROM sponsored_challenges WHERE id=? AND funding_status='confirmed' AND community_id IS NULL").get(String(challengeId ?? ''));
     if (!c) return null;
     const taken = Number(this.db.prepare('SELECT COUNT(*) n FROM reward_places WHERE challenge_id=?').get(c.id).n);
     const milestones = this.db.prepare('SELECT title,target_steps,reward_shannons FROM campaign_milestones WHERE challenge_id=? ORDER BY idx').all(c.id);
     return { id: c.id, title: c.title, description: String(c.description ?? '').slice(0, 280), targetSteps: c.target_steps, startsOn: c.starts_on, endsOn: c.ends_on, rewardPerUser: c.reward_per_user, milestoneMode: c.milestone_mode ?? null, milestones, placesTotal: c.max_rewarded ?? null, placesLeft: c.max_rewarded == null ? null : Math.max(0, c.max_rewarded - taken), status: c.status, closed: Boolean(c.closed_at), windowMinutes: c.window_minutes ?? null,
-      lifecycle: this.lifecycleFor(c), rewardSummary: rewardSummary({ milestones, mode: c.milestone_mode, targetSteps: c.target_steps, rewardPerUser: c.reward_per_user, maxPerPerson: c.allocation_mode === 'reserved-at-join' && c.max_per_participant ? c.max_per_participant : c.reward_per_user }), organizer: this.db.prepare('SELECT display_name FROM users WHERE id=?').get(c.sponsor_id)?.display_name ?? null };
+      cover: coverKey(c.cover, defaultCover(c)), rewardPool: this.poolFor(c, taken), lifecycle: this.lifecycleFor(c), rewardSummary: rewardSummary({ milestones, mode: c.milestone_mode, targetSteps: c.target_steps, rewardPerUser: c.reward_per_user, maxPerPerson: c.allocation_mode === 'reserved-at-join' && c.max_per_participant ? c.max_per_participant : c.reward_per_user }), organizer: this.db.prepare('SELECT display_name FROM users WHERE id=?').get(c.sponsor_id)?.display_name ?? null };
   }
 
   /** Background: confirms campaigns whose external funding invoice has been paid, without the sponsor having to reopen the app. */
@@ -1608,6 +1616,8 @@ export class WalkService {
       reserved_shannons: challenge.reserved_shannons,
       paid_shannons: challenge.paid_shannons,
       funding_status: challenge.funding_status, status: challenge.status, phase, lifecycle,
+      cover: coverKey(challenge.cover, defaultCover(challenge)),
+      reward_pool: this.poolFor(challenge, participantCount),
       reward_summary: rewardSummary({ milestones: challenge.milestone_mode ? this.db.prepare('SELECT target_steps FROM campaign_milestones WHERE challenge_id=?').all(challenge.id) : [], mode: challenge.milestone_mode, targetSteps: challenge.target_steps, rewardPerUser: challenge.reward_per_user, maxPerPerson: challenge.allocation_mode === 'reserved-at-join' && challenge.max_per_participant ? challenge.max_per_participant : challenge.reward_per_user }),
       sponsor_name: this.db.prepare('SELECT display_name FROM users WHERE id=?').get(challenge.sponsor_id).display_name,
       participant_count: participantCount, joined: Number(joined), claimed: Number(claimed),

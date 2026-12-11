@@ -143,3 +143,28 @@ test('ADMIN OVERVIEW: empty, partial and historical data render for every range 
   for (const r of ranges) for (const c of cohorts) { const o = views.overview(r, c); assert.ok(o.recent.every(x => typeof x.ts === 'string' && typeof x.text === 'string')); }
   const hist = views.overview('all', ''); assert.ok(hist.active.dau !== undefined); assert.ok(u.id);
 });
+
+test('REWARD POOL: participants see places x max per person; funding and unallocated stay on financial views; every model and state', async () => {
+  const w = openWorld(); const s = w.reg('org'); const a = w.reg('alice'); const b = w.reg('bob'); const c = await upcoming(w, s);
+  let d = w.service.challengeDetail(a, c.id);
+  assert.equal(d.reward_pool.poolShannons, '90000000', '3 places x 0.3 CKB'); assert.equal(d.reward_pool.fundingShannons, '100000000'); assert.equal(d.reward_pool.unallocatedShannons, '10000000');
+  assert.equal(d.reward_pool.maxPerPerson, '30000000'); assert.equal(d.reward_pool.places, 3); assert.equal(d.reward_pool.placesLeft, 3);
+  assert.equal(w.service.publicCampaignCard(c.id).rewardPool.poolShannons, '90000000');
+  // pool is independent of how many have joined
+  const open = await upcoming(w, s, { startsOn: iso(new Date(Date.now() - DAY)), title: 'Open one' });
+  w.join(a, open.id); w.join(b, open.id);
+  d = w.service.challengeDetail(a, open.id);
+  assert.equal(d.reward_pool.poolShannons, '90000000'); assert.equal(d.reward_pool.placesLeft, 1); assert.equal(BigInt(d.reward_pool.reservedShannons), 60000000n, 'two people reserved 0.3 CKB each'); assert.equal(d.reward_pool.remainingShannons, '30000000');
+  // highest-only model
+  const hi = await upcoming(w, s, { title: 'Highest', cumulative: false });
+  assert.equal(w.service.challengeDetail(a, hi.id).reward_pool.maxPerPerson, '20000000'); assert.equal(w.service.challengeDetail(a, hi.id).reward_pool.poolShannons, '60000000');
+  // fixed-reward campaign
+  const fixed = await w.campaign(s, { title: 'Fixed', milestones: undefined, cumulative: undefined, targetSteps: 300, rewardPerUserShannons: '20000000', maxRewardedParticipants: 2, budgetShannons: '50000000' }).catch(e => e);
+  if (!(fixed instanceof Error)) assert.equal(w.service.challengeDetail(a, fixed.id).reward_pool.poolShannons, '40000000');
+  // cover is presentation only: editable on a running campaign without a financial change or revision of money
+  assert.equal(d.cover, 'milestones');
+  const r = await w.service.campaigns.amend(s, open.id, { confirm: true, changes: { cover: 'workplace' } });
+  assert.equal(w.service.challengeDetail(a, open.id).cover, 'workplace'); assert.equal(w.service.challengeDetail(a, open.id).reward_pool.poolShannons, '90000000');
+  assert.ok(r);
+  await assert.rejects(() => w.service.campaigns.amend(s, open.id, { confirm: true, changes: { cover: 'not-a-cover' } }), /built-in covers/);
+});

@@ -437,6 +437,7 @@ export function openDatabase(path) {
   if (!challengeColumns.includes('claim_deadline')) database.exec('ALTER TABLE sponsored_challenges ADD COLUMN claim_deadline TEXT');
   const evidenceColumns = database.prepare('PRAGMA table_info(testnet_demo_activity_evidence)').all().map(c => c.name);
   if (!evidenceColumns.includes('resolved_via')) database.exec('ALTER TABLE testnet_demo_activity_evidence ADD COLUMN resolved_via TEXT');
+  if (!challengeColumns.includes('cover')) database.exec('ALTER TABLE sponsored_challenges ADD COLUMN cover TEXT');
   if (!challengeColumns.includes('closed_at')) database.exec('ALTER TABLE sponsored_challenges ADD COLUMN closed_at TEXT');
   database.exec(`
     CREATE TABLE IF NOT EXISTS reward_places (

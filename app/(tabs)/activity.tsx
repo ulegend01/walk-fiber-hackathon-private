@@ -11,6 +11,7 @@ import {
   addDays, changeVersus, daysInRange, estimateDistanceKm, estimateKcal, monthGrid, periodRange, shiftMonth, shiftPeriod,
   summarize, yearMonths, type PeriodKind,
 } from '../../src/domain';
+import { ShareSheet, personalStats, type ShareCardData } from '../../src/components/share-card';
 import { loadEarlierHistory, readHourlySteps, type HourlySteps } from '../../src/health/activity';
 import { colors } from '../../src/theme';
 
@@ -29,6 +30,7 @@ function periodLabel(kind: PeriodKind, anchor: string) {
 export default function ActivityRoute() {
   const { profile, totals, today, goal, access, syncing, error, refresh } = useActivity();
   const [kind, setKind] = useState<PeriodKind>('week');
+  const [card, setCard] = useState<ShareCardData | null>(null);
   const [anchorRaw, setAnchor] = useState(today);
   const anchor = anchorRaw > today ? today : anchorRaw;
   const [selected, setSelected] = useState<string | null>(null);
@@ -113,6 +115,16 @@ export default function ActivityRoute() {
           {dayToday?.recorded ? <Text style={styles.heroNote}>{dayToday.steps >= (dayToday.goal ?? goal) ? `Goal reached${dayToday.steps > (dayToday.goal ?? goal) ? ` · ${formatSteps(dayToday.steps - (dayToday.goal ?? goal))} over` : ''}` : `${formatSteps((dayToday.goal ?? goal) - dayToday.steps)} to go`}{dayPrev ? ` · ${dayToday.steps >= dayPrev.steps ? '+' : '−'}${formatSteps(Math.abs(dayToday.steps - dayPrev.steps))} vs the day before` : ''}</Text> : null}
         </View>
         {dayToday?.recorded ? <Text style={styles.estimate}>≈ {estimateDistanceKm(dayToday.steps).toLocaleString(undefined, { maximumFractionDigits: 1 })} km · ≈ {estimateKcal(dayToday.steps)} kcal (estimates from steps)</Text> : null}
+        {(() => {
+          const stats = personalStats(totals, today, goal); const d = dayToday?.recorded ? dayToday : null; const day = (k: string) => fmt(k, { day: 'numeric', month: 'short', year: 'numeric' });
+          if (!d && !stats) return null;
+          return <View style={styles.shareRow}>
+            {d && d.steps > 0 ? <Pressable accessibilityRole="button" onPress={() => setCard({ kind: 'achievement', eyebrow: d.steps >= (d.goal ?? goal) ? 'Daily goal reached' : 'Daily steps', big: formatSteps(d.steps), unit: 'steps', line1: day(d.localDate), line2: d.steps >= (d.goal ?? goal) ? `${percent(d.steps, d.goal ?? goal)}% of a ${formatSteps(d.goal ?? goal)}-step goal` : undefined })} style={styles.shareChip}><Text style={styles.shareChipText}>Share this day</Text></Pressable> : null}
+            {stats ? <Pressable accessibilityRole="button" onPress={() => setCard({ kind: 'achievement', eyebrow: 'Personal best', big: formatSteps(stats.best.steps), unit: 'steps in one day', line1: day(stats.best.localDate) })} style={styles.shareChip}><Text style={styles.shareChipText}>Share my best day</Text></Pressable> : null}
+            {stats && stats.streak >= 2 ? <Pressable accessibilityRole="button" onPress={() => setCard({ kind: 'achievement', eyebrow: 'Goal streak', big: String(stats.streak), unit: 'days in a row at goal', line1: `Daily goal: ${formatSteps(goal)} steps` })} style={styles.shareChip}><Text style={styles.shareChipText}>Share my streak ({stats.streak} days)</Text></Pressable> : null}
+          </View>;
+        })()}
+        <ShareSheet visible={Boolean(card)} data={card} onClose={() => setCard(null)} />
         <SectionTitle>Through the day</SectionTitle>
         {hourly ? <>
           <HourlyChart hours={hourly} selected={hour} onSelect={value => setHour({ key: anchor, hour: value })} />
@@ -190,6 +202,7 @@ function Stat({ label, value, sub }: { label: string; value: string; sub?: strin
 }
 
 const styles = StyleSheet.create({
+  shareRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 12 }, shareChip: { backgroundColor: '#EAF0D7', borderRadius: 999, justifyContent: 'center', minHeight: 44, paddingHorizontal: 14 }, shareChipText: { color: colors.forest, fontSize: 12, fontWeight: '800' },
   screen: { backgroundColor: colors.background, flex: 1 }, content: { paddingBottom: 36, paddingHorizontal: 20, paddingTop: 12 },
   title: { color: colors.ink, fontSize: 28, fontWeight: '900', letterSpacing: -1 },
   segment: { backgroundColor: '#E8EBE3', borderRadius: 12, flexDirection: 'row', marginTop: 14, padding: 3 },

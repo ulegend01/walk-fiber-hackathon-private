@@ -23,3 +23,22 @@ export function lifecycleTone(l?: Lifecycle): 'success' | 'warning' | 'neutral' 
 /** One date format everywhere: "11 Dec 2026". */
 export function niceDay(day: string): string { return new Date(`${day}T12:00:00`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }); }
 export function niceDateTime(iso: string): string { return new Date(iso).toLocaleString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit' }); }
+
+/** Authoritative exact-integer pool figures from the server: places x max per person. Funding (which can be larger) is only for financial screens. */
+export type RewardPool = { known: boolean; places: number | null; placesTaken?: number; placesLeft?: number; maxPerPerson: string; poolShannons?: string; reservedShannons?: string; distributedShannons?: string; remainingShannons?: string; fundingShannons?: string; unallocatedShannons?: string };
+
+type CampaignLike = { id: string; title: string; cover?: string | null; sponsor_name?: string | null; starts_on?: string; ends_on?: string; reward_pool?: RewardPool; reward_summary?: RewardSummary; target_steps: number; reward_per_user?: string; lifecycle?: Lifecycle };
+
+/** What a share image or link card may say about a campaign: public facts only. */
+export function campaignShareData(c: CampaignLike, link: string) {
+  const p = c.reward_pool;
+  return {
+    kind: 'campaign' as const, cover: c.cover, title: c.title, organizer: c.sponsor_name ?? null,
+    pool: p?.known && p.poolShannons ? ckbText(p.poolShannons) : ckbText(c.reward_per_user ?? '0'),
+    perPerson: ckbText(p?.maxPerPerson ?? c.reward_summary?.maxPerPerson ?? c.reward_per_user ?? '0'),
+    places: p?.known && p.places ? String(p.places) : null,
+    goal: `${goalLine(c.reward_summary, c.target_steps)}${c.reward_summary?.kind === 'milestones' ? (c.reward_summary.cumulative ? ' · every milestone pays' : ' · highest milestone pays') : ''}`,
+    dates: c.starts_on && c.ends_on ? `${niceDay(c.starts_on)} – ${niceDay(c.ends_on)}` : 'Dates to be confirmed',
+    status: c.lifecycle?.label ?? 'Campaign', link,
+  };
+}

@@ -5,7 +5,9 @@ import { Alert, Pressable, Share, StyleSheet, Text, TextInput, View } from 'reac
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { API_URL, apiRequest } from '../src/api/client';
-import { ckbText, earnLine, goalLine, niceDateTime, niceDay, type Lifecycle, type RewardSummary } from '../src/components/campaign';
+import { campaignShareData, ckbText, earnLine, goalLine, niceDateTime, niceDay, type Lifecycle, type RewardPool, type RewardSummary } from '../src/components/campaign';
+import { CoverPicker } from '../src/components/cover';
+import { ShareSheet } from '../src/components/share-card';
 import { DateField } from '../src/components/DateField';
 import { KeyboardAwareScrollView } from '../src/components/keyboard';
 import { ActionButton, StatusPill } from '../src/components/ui';
@@ -14,12 +16,12 @@ import { colors } from '../src/theme';
 
 type Field = { editable: boolean; reason?: string; note?: string | null };
 type Manage = {
-  lifecycle: Lifecycle; fields: Record<'title' | 'description' | 'startsOn' | 'endsOn' | 'claimDeadline' | 'targetSteps' | 'rewards' | 'places' | 'budget', Field>;
-  canCancel: boolean; cancelNote: string; canClose: boolean; closeNote: string; counts: { joined: number; placesTaken: number; claims: number }; escrowShannons: string;
+  lifecycle: Lifecycle; fields: Record<'title' | 'description' | 'startsOn' | 'endsOn' | 'claimDeadline' | 'targetSteps' | 'rewards' | 'places' | 'budget' | 'cover', Field>;
+  cover: string; pool: RewardPool; canCancel: boolean; cancelNote: string; canClose: boolean; closeNote: string; counts: { joined: number; placesTaken: number; claims: number }; escrowShannons: string;
   revisions: { id: string; kind: string; summary: string; fundingDeltaShannons: string; at: string }[]; unsupported: string[];
 };
 type Detail = { id: string; title: string; description: string; target_steps: number; starts_on: string; ends_on: string; claim_deadline?: string | null; reward_per_user?: string; max_reward_per_person?: string; budget_shannons: string;
-  reward_summary?: RewardSummary; reward_slots?: { total: number }; allocation?: { places?: { total: number; taken: number; available: number } };
+  cover?: string; sponsor_name?: string; reward_pool?: RewardPool; reward_summary?: RewardSummary; reward_slots?: { total: number }; allocation?: { places?: { total: number; taken: number; available: number } };
   milestones?: { items: { index: number; targetSteps: number; rewardShannons: string }[] } | null };
 type Preview = { ok: boolean; problems: string[]; summaries: string[]; before: { budgetShannons: string; places: number; maxPerPersonShannons: string }; after: { budgetShannons: string; places: number; maxPerPersonShannons: string; liabilityShannons: string; unallocatedShannons: string };
   additionalFundingShannons: string; refundShannons: string; walletAvailableShannons: string };
@@ -32,12 +34,13 @@ export default function CampaignManage() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const [manage, setManage] = useState<Manage | null>(null); const [detail, setDetail] = useState<Detail | null>(null);
   const [error, setError] = useState(''); const [busy, setBusy] = useState(false); const [editing, setEditing] = useState(false); const [preview, setPreview] = useState<Preview | null>(null); const [done, setDone] = useState('');
+  const [cover, setCover] = useState('sponsored'); const [shareOpen, setShareOpen] = useState(false);
   const [f, setF] = useState({ title: '', description: '', startsOn: '', endsOn: '', claimDeadline: '', target: '', reward: '', places: '', budget: '', ms: [] as { steps: string; ckb: string }[] });
 
   const load = useCallback(async () => {
     try {
       const [m, d] = await Promise.all([apiRequest<Manage>(`/v1/campaigns/${id}/manage`), apiRequest<{ challenge: Detail }>(`/v1/challenges/${id}`)]);
-      setManage(m); setDetail(d.challenge); setError('');
+      setManage(m); setDetail(d.challenge); setError(''); setCover(m.cover);
       const c = d.challenge;
       setF({ title: c.title, description: c.description ?? '', startsOn: c.starts_on, endsOn: c.ends_on, claimDeadline: c.claim_deadline ?? c.ends_on, target: String(c.target_steps), reward: toCkb(c.reward_per_user ?? '0'),
         places: String(c.allocation?.places?.total ?? c.reward_slots?.total ?? ''), budget: toCkb(c.budget_shannons), ms: (c.milestones?.items ?? []).map(x => ({ steps: String(x.targetSteps), ckb: toCkb(x.rewardShannons) })) });
@@ -63,6 +66,7 @@ export default function CampaignManage() {
     }
     if (fl.places.editable && /^\d+$/.test(f.places) && Number(f.places) !== (detail.allocation?.places?.total ?? Number(f.places))) out.maxPlaces = Number(f.places);
     if (fl.budget.editable && validCkb(f.budget) && toShannons(f.budget) !== detail.budget_shannons) out.budgetShannons = toShannons(f.budget);
+    if (fl.cover?.editable && cover !== manage.cover) out.cover = cover;
     return out;
   }
   async function review() {
@@ -97,13 +101,16 @@ export default function CampaignManage() {
         <View style={styles.rowBetween}><Text style={styles.title} numberOfLines={2}>{detail.title}</Text><StatusPill label={life.label.toUpperCase()} tone={life.state === 'open' ? 'success' : 'neutral'} /></View>
         <Text style={styles.body}>{goalLine(detail.reward_summary, detail.target_steps)} · {earnLine(detail.reward_summary, detail.reward_per_user)}</Text>
         <Text style={styles.body}>{niceDay(detail.starts_on)} to {niceDay(detail.ends_on)} · claim by {niceDay(detail.claim_deadline ?? detail.ends_on)}</Text>
+        <Text style={styles.body}>Reward pool for participants: <Text style={styles.strong}>{manage.pool.known && manage.pool.poolShannons ? ckbText(manage.pool.poolShannons) : 'not limited'}</Text> ({manage.pool.places ?? '?'} places × {ckbText(manage.pool.maxPerPerson)} most each)</Text>
+        <Text style={styles.body}>Your funding: {ckbText(detail.budget_shannons)}{manage.pool.known && manage.pool.unallocatedShannons && manage.pool.unallocatedShannons !== '0' ? ` · unallocated ${ckbText(manage.pool.unallocatedShannons)} (stays yours)` : ''}</Text>
         <Text style={styles.body}>{manage.counts.joined} joined · {detail.allocation?.places ? `${detail.allocation.places.available} of ${detail.allocation.places.total} places open` : 'places not limited'} · held for rewards {ckbText(manage.escrowShannons)}</Text>
         {life.state === 'upcoming' ? <Text style={styles.hint}>{life.joinNote}</Text> : null}
       </View>
 
       <View style={styles.card}>
         <Text style={styles.section}>Actions</Text>
-        <ActionButton label="Share campaign" tone="light" onPress={() => { void Share.share({ message: `Join "${detail.title}" on Walk, a sponsored walking challenge (test network, no real money): ${API_URL}/c/${detail.id}`, title: 'Walk challenge' }); }} />
+        <ActionButton label="Share image" tone="light" onPress={() => setShareOpen(true)} />
+        <ActionButton label="Share link" tone="light" onPress={() => { void Share.share({ message: `Join "${detail.title}" on Walk, a sponsored walking challenge (test network, no real money): ${API_URL}/c/${detail.id}`, title: 'Walk challenge' }); }} />
         <ActionButton label="Participants and activity review" tone="light" onPress={() => router.push({ pathname: '/challenges/[id]', params: { id: detail.id } })} />
         <ActionButton label="Funding and rewards (sponsor dashboard)" tone="light" onPress={() => router.push('/sponsor-dashboard')} />
         {manage.canClose ? <ActionButton label="Close campaign and recover unused funds" tone="light" onPress={() => router.push('/sponsor-dashboard')} /> : <Text style={styles.hint}>{manage.closeNote}</Text>}
@@ -124,7 +131,8 @@ export default function CampaignManage() {
             : <>{input('Step goal', f.target, v => setF(p => ({ ...p, target: v })), fl?.targetSteps, { keyboardType: 'number-pad' })}{input('Reward per finisher (CKB)', f.reward, v => setF(p => ({ ...p, reward: v })), fl?.rewards, { keyboardType: 'decimal-pad' })}</>}
           {input('Reward places', f.places, v => setF(p => ({ ...p, places: v })), fl?.places, { keyboardType: 'number-pad' })}
           {input('Total budget (CKB)', f.budget, v => setF(p => ({ ...p, budget: v })), fl?.budget, { keyboardType: 'decimal-pad' })}
-          <Text style={styles.hint}>Cover image, visibility and invitation settings are not available yet.</Text>
+          <View style={styles.field}><Text style={styles.fieldLabel}>Cover artwork</Text><CoverPicker value={cover} onChange={v => { setCover(v); setPreview(null); }} /><Text style={styles.why}>Artwork only. It never changes rewards, places or funding, so you can change it at any time. Uploading your own image is planned.</Text></View>
+          <Text style={styles.hint}>Visibility and invitation settings are not available yet.</Text>
           {!preview ? <ActionButton label="Review changes" busy={busy} onPress={review} /> : <View style={styles.review}>
             <Text style={styles.section}>Review</Text>
             {preview.problems.map(p => <Text key={p} accessibilityRole="alert" style={styles.error}>{p}</Text>)}
@@ -143,9 +151,10 @@ export default function CampaignManage() {
 
       {manage.revisions.length ? <View style={styles.card}><Text style={styles.section}>Change history</Text>{manage.revisions.map(r => <View key={r.id}><Text style={styles.body}>{niceDateTime(r.at)}: {r.summary}{r.fundingDeltaShannons !== '0' ? ` (${BigInt(r.fundingDeltaShannons) > 0n ? '+' : '−'}${ckbText(r.fundingDeltaShannons.replace('-', ''))})` : ''}</Text></View>)}</View> : null}
     </> : error ? null : <Text style={styles.body}>Loading…</Text>}
-  </KeyboardAwareScrollView></SafeAreaView>;
+  </KeyboardAwareScrollView>{detail && manage ? <ShareSheet visible={shareOpen} onClose={() => setShareOpen(false)} data={campaignShareData({ ...detail, cover: manage.cover, reward_pool: manage.pool, lifecycle: manage.lifecycle }, `${API_URL}/c/${detail.id}`)} /> : null}</SafeAreaView>;
 }
 const styles = StyleSheet.create({
+  strong: { fontWeight: '900', color: colors.forest },
   safe: { backgroundColor: colors.background, flex: 1 }, content: { gap: 14, padding: 20, paddingBottom: 60 },
   header: { alignItems: 'center', flexDirection: 'row', justifyContent: 'space-between' }, back: { paddingVertical: 8, width: 40 }, heading: { color: colors.ink, fontSize: 18, fontWeight: '800' },
   card: { backgroundColor: '#FFFFFF', borderColor: colors.border, borderRadius: 20, borderWidth: 1, gap: 10, padding: 16 }, rowBetween: { alignItems: 'center', flexDirection: 'row', gap: 10, justifyContent: 'space-between' },

@@ -15,20 +15,22 @@ import { loadLocalChallengeViews, type LocalChallengeView } from '../../src/data
 import { colors } from '../../src/theme';
 
 type Phase = 'active' | 'upcoming' | 'completed' | 'funding' | 'cancelled';
-import { earnLine, goalLine, type Lifecycle, type RewardSummary } from '../../src/components/campaign';
+import { ckbText, earnLine, goalLine, type Lifecycle, type RewardPool, type RewardSummary } from '../../src/components/campaign';
+import { CoverArt } from '../../src/components/cover';
 type SponsoredChallenge = {
   id: string; title: string; description: string; target_steps: number; reward_per_user: string; max_reward_per_person?: string; reward_model?: string;
   budget_shannons: string; paid_shannons: string; funding_status: 'pending' | 'confirmed' | 'failed';
   status: 'draft' | 'active' | 'completed' | 'cancelled'; phase: Phase; sponsor_name: string;
   participant_count: number; joined: number; claimed: number; can_manage_funding?: boolean;
   starts_on: string; ends_on: string; verified_steps: number;
-  lifecycle?: Lifecycle; reward_summary?: RewardSummary;
+  lifecycle?: Lifecycle; reward_summary?: RewardSummary; reward_pool?: RewardPool; cover?: string;
 };
 type Others = { id: string; title: string; template: string; kind: 'total' | 'days'; target: number; state: string; participantCount: number; joined: boolean; progress: number; participation: string; endsOn: string };
 type Tab = 'discover' | 'mine';
 type Filter = 'active' | 'upcoming' | 'completed';
 type Category = 'personal' | 'social' | 'sponsored';
-type Item = { key: string; category: Category; title: string; art: string; meta: string; joined: boolean; state: Filter; pill: string; tone: 'success' | 'warning' | 'neutral'; progress?: number; progressText?: string; reward?: string; people?: number; onPress: () => void };
+type Rich = { cover?: string; organizer: string; pool: string | null; earn: string; places: string | null; goal: string; dates: string };
+type Item = { rich?: Rich; key: string; category: Category; title: string; art: string; meta: string; joined: boolean; state: Filter; pill: string; tone: 'success' | 'warning' | 'neutral'; progress?: number; progressText?: string; reward?: string; people?: number; onPress: () => void };
 
 const CATEGORY_LABEL: Record<Category, string> = { personal: 'Personal challenges', social: 'Friends and communities', sponsored: 'Sponsored' };
 
@@ -96,7 +98,9 @@ export default function ChallengesRoute() {
     const pill = Number(c.claimed) > 0 ? 'REWARD CLAIMED' : reached ? 'TARGET REACHED' : joined ? (state === 'completed' ? 'ENDED' : 'IN PROGRESS') : life ? life.label.toUpperCase() : state === 'upcoming' ? 'COMING UP' : state === 'completed' ? 'ENDED' : full ? 'FULL' : 'OPEN';
     const mine = life?.role === 'organizer';
     const placesText = places?.available !== undefined && life && ['open', 'upcoming'].includes(life.state) ? ` · ${places.available} place${places.available === 1 ? '' : 's'} left` : '';
+    const pl = c.reward_pool;
     items.push({ key: `r-${c.id}`, category: 'sponsored', title: c.title, art: 'summit', joined, state,
+      rich: { cover: c.cover, organizer: mine ? 'you' : (c.sponsor_name ?? 'an organizer'), pool: pl?.known && pl.poolShannons ? ckbText(pl.poolShannons) : null, earn: c.reward_summary ? `up to ${ckbText(c.reward_summary.maxPerPerson)} each` : earnLine(c.reward_summary, c.reward_per_user), places: pl?.known && pl.places ? (life && ['open', 'upcoming', 'full'].includes(life.state) ? `${pl.placesLeft ?? 0} of ${pl.places} places left` : `${pl.places} places`) : null, goal: `${goalLine(c.reward_summary, Number(c.target_steps))}${c.reward_summary?.kind === 'milestones' ? (c.reward_summary.cumulative ? ' · each pays' : ' · highest pays') : ''}`, dates: `${shortDate(c.starts_on)} – ${shortDate(c.ends_on)}` },
       meta: `${goalLine(c.reward_summary, Number(c.target_steps))} · ${shortDate(c.starts_on)} to ${shortDate(c.ends_on)} · by ${mine ? 'you' : c.sponsor_name}`,
       pill, tone: Number(c.claimed) > 0 || reached ? 'success' : joined ? 'success' : life?.state === 'open' ? 'success' : life && ['upcoming', 'full'].includes(life.state) ? 'warning' : 'neutral',
       progress: joined ? Math.min(1, c.verified_steps / Math.max(1, c.target_steps)) : undefined, progressText: joined ? `${Number(c.verified_steps).toLocaleString()} of ${Number(c.target_steps).toLocaleString()} verified steps` : undefined,
@@ -145,13 +149,18 @@ export default function ChallengesRoute() {
         return <View key={category}>
           <Text style={styles.sectionLabel}>{CATEGORY_LABEL[category]}</Text>
           {group.map(item => <Pressable key={item.key} accessibilityRole="button" accessibilityLabel={`${item.title}. ${item.pill}. ${item.meta}`} onPress={item.onPress} style={styles.card}>
-            <View style={styles.cardRow}>
+            {item.rich ? <View>
+              <View style={styles.cardRow}><CoverArt cover={item.rich.cover} size={46} /><View style={styles.cardCopy}><Text style={styles.cardTitle} numberOfLines={2}>{item.title}</Text><Text style={styles.cardMeta} numberOfLines={1}>by {item.rich.organizer} · test network</Text></View><StatusPill label={item.pill} tone={item.tone} /></View>
+              {item.rich.pool ? <View style={styles.poolRow}><Text style={styles.poolBig}>{item.rich.pool}</Text><Text style={styles.poolCap}>total rewards</Text></View> : null}
+              <View style={styles.chipsRow}><View style={styles.infoChip}><Heart color={colors.forest} size={13} /><Text style={styles.infoChipText}>{item.rich.earn}</Text></View>{item.rich.places ? <View style={styles.infoChip}><Users color={colors.forest} size={13} /><Text style={styles.infoChipText}>{item.rich.places}</Text></View> : null}</View>
+              <Text style={styles.cardMeta}>{item.rich.goal}</Text><Text style={styles.cardMeta}>{item.rich.dates}{item.people !== undefined ? ` · ${item.people} joined` : ''}</Text>
+            </View> : <View style={styles.cardRow}>
               {item.category === 'personal' ? <View style={styles.personalIcon}><Footprints color={colors.forest} size={22} /></View> : <ChallengeArt template={item.art} size={46} />}
               <View style={styles.cardCopy}><Text style={styles.cardTitle} numberOfLines={2}>{item.title}</Text><Text style={styles.cardMeta}>{item.meta}</Text></View>
               <StatusPill label={item.pill} tone={item.tone} />
-            </View>
+            </View>}
             {item.progress !== undefined ? <View><View style={styles.track}><View style={[styles.fill, { width: `${Math.round(item.progress * 100)}%` as `${number}%` }]} /></View><Text style={styles.cardMeta}>{item.progressText}</Text></View> : null}
-            {item.reward || item.people !== undefined ? <View style={styles.chipsRow}>{item.reward ? <View style={styles.infoChip}><Heart color={colors.forest} size={13} /><Text style={styles.infoChipText}>{item.reward}</Text></View> : null}{item.people !== undefined ? <View style={styles.infoChip}><Users color={colors.forest} size={13} /><Text style={styles.infoChipText}>{item.people} taking part</Text></View> : null}</View> : null}
+            {!item.rich && (item.reward || item.people !== undefined) ? <View style={styles.chipsRow}>{item.reward ? <View style={styles.infoChip}><Heart color={colors.forest} size={13} /><Text style={styles.infoChipText}>{item.reward}</Text></View> : null}{item.people !== undefined ? <View style={styles.infoChip}><Users color={colors.forest} size={13} /><Text style={styles.infoChipText}>{item.people} taking part</Text></View> : null}</View> : null}
           </Pressable>)}
         </View>;
       })}
@@ -166,6 +175,7 @@ function formatCkb(shannons: string) { return (Number(shannons) / 100_000_000).t
 function shortDate(date: string) { return new Date(`${date}T12:00:00`).toLocaleDateString(undefined, { month: 'short', day: 'numeric' }); }
 
 const styles = StyleSheet.create({
+  poolRow: { alignItems: 'baseline', flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 12 }, poolBig: { color: colors.forest, fontSize: 26, fontWeight: '900', letterSpacing: -0.8 }, poolCap: { color: colors.muted, fontSize: 12, fontWeight: '700' },
   screen: { flex: 1, backgroundColor: colors.background }, content: { paddingHorizontal: 22, paddingTop: 14, paddingBottom: 34 },
   actions: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginBottom: 10 },
   action: { alignItems: 'center', backgroundColor: '#FFFFFF', borderColor: colors.border, borderRadius: 13, borderWidth: 1, flexDirection: 'row', gap: 7, minHeight: 46, paddingHorizontal: 14 },

@@ -5,7 +5,7 @@
 import { id } from './security.mjs';
 import { transaction } from './database.mjs';
 import { planMilestones } from './campaign-rules.mjs';
-import { campaignLifecycle } from './campaign-lifecycle.mjs';
+import { campaignLifecycle, coverKey, defaultCover } from './campaign-lifecycle.mjs';
 
 const httpError = (status, message) => { const e = new Error(message); e.status = status; return e; };
 const bad = m => httpError(400, m); const forbidden = m => httpError(403, m); const notFound = m => httpError(404, m); const conflict = m => httpError(409, m);
@@ -63,17 +63,18 @@ export class CampaignManager {
       targetSteps: challenge.milestone_mode ? lock('Use the milestone targets.') : !open ? lock('This campaign is closed.') : ok(f.protectedTerms ? 'You can lower the target, not raise it.' : null),
       rewards: !open ? lock('This campaign is closed.') : fin ?? (f.protectedTerms ? lock(prot) : ok()),
       places: !open ? lock('This campaign is closed.') : fin ?? ok(f.places > 0 ? `You can add places, but not go below the ${f.places} already taken.` : null),
+      cover: open ? ok('Artwork only. It does not change rewards, places or funding.') : lock('This campaign is closed.'),
       budget: !open ? lock('This campaign is closed.') : fin ?? ok('Adding funds comes from your wallet. Reducing returns only money no one is owed.'),
     };
     const canCancel = open && life.state === 'upcoming' && f.joined === 0 && f.places === 0 && f.escrow >= 0n && f.reserved;
     const canClose = ['ended_claims', 'completed'].includes(life.state);
     return {
-      challengeId, lifecycle: life, fields, canCancel,
+      challengeId, lifecycle: life, fields, canCancel, cover: coverKey(challenge.cover, defaultCover(challenge)), pool: this.service.poolFor(challenge, f.places),
       cancelNote: canCancel ? 'Cancelling returns the full funding to your wallet.' : life.state === 'upcoming' ? 'People have joined, so it cannot be cancelled. You can close it after the claim deadline.' : f.started ? 'A campaign that has started cannot be cancelled. Close it after the claim deadline to recover unused funds.' : 'Not available.',
       canClose, closeNote: canClose ? 'Close the campaign and return unused funds.' : 'You can close the campaign after the claim deadline.',
       counts: { joined: f.joined, placesTaken: f.places, claims: f.claims },
       escrowShannons: f.escrow.toString(),
-      revisions: this.history(challengeId), unsupported: ['Cover image', 'Visibility changes', 'Invitation settings'],
+      revisions: this.history(challengeId), unsupported: ['Uploading your own cover image (planned)', 'Visibility changes', 'Invitation settings'],
     };
   }
 
@@ -103,6 +104,7 @@ export class CampaignManager {
 
     if (ch.title !== undefined) { const t = String(ch.title).trim(); if (t.length < 3 || t.length > 80) problems.push('The name needs 3 to 80 characters.'); else if (t !== challenge.title) { next.title = t; note('title', challenge.title, t, null); } }
     if (ch.description !== undefined) { const d = String(ch.description).trim().slice(0, 500); if (d !== (challenge.description ?? '')) { next.description = d; note('description', challenge.description, d, null); } }
+    if (ch.cover !== undefined) { const k = coverKey(ch.cover, null); if (!k) problems.push('Choose one of the built-in covers.'); else if (k !== coverKey(challenge.cover, defaultCover(challenge))) { next.cover = k; note('cover', challenge.cover ?? null, k, 'Cover artwork changed'); } }
     if (ch.startsOn !== undefined && ch.startsOn !== challenge.starts_on) {
       if (!validDay(ch.startsOn)) problems.push('The start date is not valid.');
       else if (f.protectedTerms) problems.push(`${prot}, so the start date cannot change.`);
@@ -185,6 +187,7 @@ export class CampaignManager {
       const p = this.plan(user, challengeId, input); // re-read inside the transaction: a join that landed in between is respected
       if (!p.ok) throw conflict(p.problems[0]);
       const { next, fundingDelta } = p; const c = p.challenge;
+      if (next.cover) this.db.prepare('UPDATE sponsored_challenges SET cover=? WHERE id=?').run(next.cover, challengeId);
       this.db.prepare('UPDATE sponsored_challenges SET title=?,description=?,starts_on=?,ends_on=?,claim_deadline=?,target_steps=?,max_rewarded=?,budget_shannons=?,reward_per_user=?,max_per_participant=? WHERE id=?')
         .run(next.title, next.description, next.startsOn, next.endsOn, next.claimDeadline, next.targetSteps, next.places, next.budget.toString(), c.milestone_mode ? next.maxPer.toString() : next.reward.toString(), next.maxPer.toString(), challengeId);
       if (c.milestone_mode && p.changes.some(x => x.field === 'milestones')) {

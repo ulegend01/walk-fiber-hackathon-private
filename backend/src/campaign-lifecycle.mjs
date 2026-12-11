@@ -62,3 +62,28 @@ export function rewardSummary({ milestones = [], mode = null, targetSteps, rewar
   }
   return { kind: 'fixed', targetSteps: Number(targetSteps), maxPerPerson: String(rewardPerUser), cumulative: false, headline: `${Number(targetSteps).toLocaleString('en-US')} steps` };
 }
+
+/** Built-in cover artwork. A cover is presentation only: it never touches money, places or rewards, so it stays editable while a campaign is running. */
+export const COVER_TEMPLATES = [
+  { key: 'walking', label: 'Walking and outdoors', hue: 'green' },
+  { key: 'community', label: 'Community event', hue: 'blue' },
+  { key: 'milestones', label: 'Milestone challenge', hue: 'amber' },
+  { key: 'workplace', label: 'Workplace wellness', hue: 'teal' },
+  { key: 'personal', label: 'Personal fitness', hue: 'violet' },
+  { key: 'sponsored', label: 'Sponsored rewards', hue: 'coral' },
+];
+export const coverKey = (value, fallback) => (COVER_TEMPLATES.some(t => t.key === value) ? value : fallback);
+export const defaultCover = challenge => (challenge.milestone_mode ? 'milestones' : 'sponsored');
+
+/**
+ * What participants can actually win in total, from authoritative integer amounts: places x the most one person can earn.
+ * This is not the funding. Funding may be larger (unallocated money stays with the organizer) and is only shown on financial screens.
+ */
+export function rewardPool({ places, placesTaken = 0, maxPerPerson, budget, reserved = 0n, paid = 0n }) {
+  const per = BigInt(maxPerPerson ?? 0); const n = places == null ? null : BigInt(places);
+  if (n === null) return { known: false, maxPerPerson: per.toString(), places: null };
+  const pool = n * per; const bud = BigInt(budget ?? 0); const res = BigInt(reserved); const pd = BigInt(paid);
+  const left = pool - res - pd;
+  return { known: true, places: Number(n), placesTaken: Number(placesTaken), placesLeft: Math.max(0, Number(n) - Number(placesTaken)), maxPerPerson: per.toString(), poolShannons: pool.toString(),
+    reservedShannons: res.toString(), distributedShannons: pd.toString(), remainingShannons: (left > 0n ? left : 0n).toString(), fundingShannons: bud.toString(), unallocatedShannons: (bud > pool ? bud - pool : 0n).toString() };
+}

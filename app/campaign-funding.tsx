@@ -10,11 +10,12 @@ import { KeyboardAwareScrollView } from '../src/components/keyboard';
 import { ActionButton } from '../src/components/ui';
 import { emitDataChanged, useRefreshOn } from '../src/data/refresh';
 import { colors } from '../src/theme';
-import { ckbText, earnLine, goalLine, niceDay, type Lifecycle, type RewardSummary } from '../src/components/campaign';
+import { campaignShareData, ckbText, earnLine, goalLine, niceDay, type Lifecycle, type RewardPool, type RewardSummary } from '../src/components/campaign';
+import { ShareSheet } from '../src/components/share-card';
 import { Share } from 'react-native';
 
 type Funding = { title: string; amountShannons: string; network: string; status: string; invoice?: string; expiresAt?: string; receivingLiquidity?: string; note?: string; receipt?: { mechanism: string; fiberPaymentHash: string | null } };
-type Detail = { id: string; title: string; starts_on: string; ends_on: string; target_steps: number; reward_per_user?: string; max_reward_per_person?: string; lifecycle?: Lifecycle; reward_summary?: RewardSummary; allocation?: { places?: { total: number; taken: number; available: number } } };
+type Detail = { cover?: string; sponsor_name?: string; reward_pool?: RewardPool; id: string; title: string; starts_on: string; ends_on: string; target_steps: number; reward_per_user?: string; max_reward_per_person?: string; lifecycle?: Lifecycle; reward_summary?: RewardSummary; allocation?: { places?: { total: number; taken: number; available: number } } };
 type Wallet = { enabled: boolean; availableShannons?: string };
 
 export default function CampaignFunding() {
@@ -85,7 +86,7 @@ const styles = StyleSheet.create({
 
 /** What the organizer sees once funding is confirmed: a short confirmation, the key facts, and the next step (bring people in). */
 function FundedNext({ id, funding, detail }: { id: string; funding: Funding; detail: Detail | null }) {
-  const [receipt, setReceipt] = useState(false);
+  const [receipt, setReceipt] = useState(false); const [shareOpen, setShareOpen] = useState(false);
   const life = detail?.lifecycle;
   const places = detail?.allocation?.places;
   const when = detail ? `${niceDay(detail.starts_on)} to ${niceDay(detail.ends_on)}` : '';
@@ -95,14 +96,17 @@ function FundedNext({ id, funding, detail }: { id: string; funding: Funding; det
     <View style={styles.row}><CheckCircle2 color={colors.forest} size={22} /><Text style={styles.label}>{funding.title} is funded</Text></View>
     <Text style={styles.body}>{ckbText(funding.amountShannons)} confirmed. {statusLine}</Text>
     {detail ? <View style={{ gap: 4 }}>
+      {detail.reward_pool?.known && detail.reward_pool.poolShannons ? <Text style={styles.body}>Reward pool for participants: {ckbText(detail.reward_pool.poolShannons)} ({detail.reward_pool.places} places × up to {ckbText(detail.reward_pool.maxPerPerson)}).{detail.reward_pool.unallocatedShannons && detail.reward_pool.unallocatedShannons !== '0' ? ` ${ckbText(detail.reward_pool.unallocatedShannons)} of your funding is unallocated and stays yours.` : ''}</Text> : null}
       <Text style={styles.body}>Reward: {goalLine(detail.reward_summary, detail.target_steps)}. {earnLine(detail.reward_summary, detail.reward_per_user)}.</Text>
       {places ? <Text style={styles.body}>{places.available} of {places.total} reward places available.</Text> : null}
       <Text style={styles.body}>Dates: {when}.</Text>
     </View> : null}
     <ActionButton label="View campaign" onPress={() => router.replace({ pathname: '/challenges/[id]', params: { id } })} />
-    <ActionButton label="Share campaign" tone="light" onPress={() => { void Share.share({ message: `Join "${funding.title}" on Walk, a sponsored walking challenge (test network, no real money): ${link}`, title: 'Walk challenge' }); }} />
+    {detail ? <ActionButton label="Share image" tone="light" onPress={() => setShareOpen(true)} /> : null}
+    <ActionButton label="Share link" tone="light" onPress={() => { void Share.share({ message: `Join "${funding.title}" on Walk, a sponsored walking challenge (test network, no real money): ${link}`, title: 'Walk challenge' }); }} />
     <ActionButton label="Open sponsor dashboard" tone="light" onPress={() => router.replace('/sponsor-dashboard')} />
     <Pressable accessibilityRole="button" onPress={() => setReceipt(v => !v)} style={{ minHeight: 44, justifyContent: 'center' }}><Text style={styles.link}>{receipt ? 'Hide payment receipt' : 'View payment receipt'}</Text></Pressable>
+    {detail ? <ShareSheet visible={shareOpen} onClose={() => setShareOpen(false)} data={campaignShareData(detail as never, link)} /> : null}
     {receipt ? <View style={{ gap: 6 }}><Text style={styles.body}>{funding.receipt?.mechanism}</Text>{funding.receipt?.fiberPaymentHash ? <Text selectable style={styles.mono}>Fiber payment hash{'\n'}{funding.receipt.fiberPaymentHash}</Text> : null}</View> : null}
   </View>;
 }
