@@ -19,7 +19,7 @@ type Assessment = {
   daily: { localDate: string; dataOrigin: string; recordingMethod: string; recordCount: number; steps: number; windowStart: string; windowEnd: string }[];
   intervals: { recordRef: string; startMs: number; endMs: number; minutes: number; steps: number; stepsPerMinute: number }[] | null;
   excluded: string; hardChecks: HardCheck[]; flags: Flag[];
-  impact?: { mode: string; targetSteps: number; milestones: { title: string; targetSteps: number; rewardShannons: string; reachedNow: boolean; reachedAfter: boolean }[]; countedNow: number; countedAfter: number; newlyReached: string[]; rewardUnlockedShannons: string; summary: string };
+  impact?: { mode: string; targetSteps: number; rewardPerUserShannons: string; milestones: { title: string; targetSteps: number; rewardShannons: string; reachedNow: boolean; reachedAfter: boolean }[]; countedNow: number; countedAfter: number; newlyReached: string[]; rewardUnlockedShannons: string; summary: string };
   distribution: { hoursUtc: number[]; activeMinutes: number; firstMs: number; lastMs: number; longestGapHours: number; topHourShare: number } | null;
   prior: { approved: number; rejected: number; pending: number };
   peerComparison: { others: number; median: number | null; max: number | null };
