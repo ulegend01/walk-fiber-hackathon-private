@@ -58,7 +58,7 @@ export function migratePlatform(database) {
       id TEXT PRIMARY KEY, ts TEXT NOT NULL, client_class TEXT NOT NULL, visitor_hash TEXT, source TEXT
     );
     CREATE TABLE IF NOT EXISTS user_cohorts (
-      user_id TEXT PRIMARY KEY, cohort TEXT NOT NULL CHECK (cohort IN ('development','owner_test','synthetic','independent','unclassified')),
+      user_id TEXT PRIMARY KEY, cohort TEXT NOT NULL CHECK (cohort IN ('founder_owner','team_member','internal_tester','independent_tester','ordinary_user','synthetic','unclassified')),
       set_by TEXT NOT NULL, set_at TEXT NOT NULL,
       FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE RESTRICT
     );
@@ -83,6 +83,20 @@ export function migratePlatform(database) {
   addColumn('faucet_config', 'cooldown_seconds', 'INTEGER NOT NULL DEFAULT 0');
   addColumn('faucet_requests', 'via', "TEXT NOT NULL DEFAULT 'pasted'");
   addColumn('admin_sessions', 'step_up_until', 'TEXT');
+  const cohortSql = database.prepare("SELECT sql FROM sqlite_master WHERE name='user_cohorts'").get()?.sql ?? '';
+  if (cohortSql.includes("'owner_test'")) {
+    database.exec('BEGIN');
+    try {
+      database.exec(`
+        CREATE TABLE user_cohorts_new (
+          user_id TEXT PRIMARY KEY, cohort TEXT NOT NULL CHECK (cohort IN ('founder_owner','team_member','internal_tester','independent_tester','ordinary_user','synthetic','unclassified')),
+          set_by TEXT NOT NULL, set_at TEXT NOT NULL, FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE RESTRICT);
+        INSERT INTO user_cohorts_new (user_id,cohort,set_by,set_at) SELECT user_id,
+          CASE cohort WHEN 'owner_test' THEN 'founder_owner' WHEN 'development' THEN 'internal_tester' WHEN 'independent' THEN 'independent_tester' ELSE cohort END, set_by, set_at FROM user_cohorts;
+        DROP TABLE user_cohorts; ALTER TABLE user_cohorts_new RENAME TO user_cohorts;`);
+      database.exec('COMMIT');
+    } catch (error) { database.exec('ROLLBACK'); throw error; }
+  }
   const columns = database.prepare('PRAGMA table_info(sponsor_grants)').all().map(column => column.name);
   const grantSql = database.prepare("SELECT sql FROM sqlite_master WHERE name='sponsor_grants'").get()?.sql ?? '';
   if (grantSql.includes("IN ('100000000','200000000')") || !columns.includes('cap_mode')) {

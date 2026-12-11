@@ -30,8 +30,11 @@
 
   // ---------------------------------------------------------------- charts (inline SVG/CSS, no libraries)
   const bars = (series, label) => {
-    const max = Math.max(1, ...series.map(s => s.value));
-    return el('div', { role: 'img', 'aria-label': `${label}: ${series.map(s => `${s.date} ${s.value}`).join(', ')}` }, el('div', { class: 'bars' }, series.map(s => el('i', { class: s.value ? '' : 'z', style: `height:${Math.max(2, Math.round((s.value / max) * 100))}%`, title: `${s.date}: ${s.value}` }))), el('div', { class: 'axis' }, el('span', {}, series[0]?.date.slice(5)), el('span', {}, `peak ${max === 1 && series.every(s => s.value === 0) ? 0 : max}`), el('span', {}, series.at(-1)?.date.slice(5))));
+    const max = Math.max(1, ...series.map(s => s.value)); const total = series.reduce((a, s) => a + s.value, 0); const showValues = series.length <= 14;
+    const detail = el('div', { class: 'small mut', style: 'min-height:20px;margin-top:6px' }, `Total ${total.toLocaleString('en-US')} · highest ${Math.max(0, ...series.map(s => s.value))}. Tap or hover a bar for its exact value.`);
+    const step = Math.max(1, Math.ceil(series.length / 6));
+    return el('div', { role: 'group', 'aria-label': label }, el('div', { class: 'bars' }, series.map(s => el('button', { class: 'b1', type: 'button', title: `${s.label}: ${s.value}`, 'aria-label': `${s.label}: ${s.value}`, onclick: () => { detail.textContent = `${s.label}: ${s.value}`; } }, el('em', {}, showValues && s.value ? s.value : ''), el('i', { class: s.value ? '' : 'z', style: `height:${Math.max(2, Math.round((s.value / max) * 100))}%` })))),
+      el('div', { class: 'axis' }, series.map((s, i) => el('span', { style: i % step === 0 || i === series.length - 1 ? '' : 'visibility:hidden' }, s.label))), detail);
   };
   const funnel = f => el('div', { class: 'funnel' }, f.steps.map((s, i) => el('div', { class: 'step' }, el('div', { class: 'row' }, el('span', {}, `${i + 1}. ${s.label} `, chip(s.source === 'events' ? 'events' : 'database', s.source === 'events' ? 'info' : 'mute')), el('b', {}, s.value === null ? 'Insufficient data' : `${num(s.value)}${i > 0 && s.ofPrevious !== null ? `  ·  ${s.ofPrevious}% of previous` : ''}`)), el('div', { class: 'meter' }, el('i', { style: `width:${s.value && f.steps[0].value ? Math.min(100, Math.round((s.value / f.steps[0].value) * 100)) : 0}%` })), s.note ? el('div', { class: 'small faint' }, s.note) : null)));
 
@@ -98,27 +101,45 @@
   // ---------------------------------------------------------------- pages
   const pages = {};
 
+  const COHORTS = [['founder_owner', 'Founder / owner'], ['team_member', 'Team member'], ['internal_tester', 'Internal tester'], ['independent_tester', 'Independent external tester'], ['ordinary_user', 'Ordinary user'], ['synthetic', 'Synthetic / automated test account'], ['unclassified', 'Unclassified']];
+  const cohortName = k => (COHORTS.find(c => c[0] === k) || [k, String(k).replaceAll('_', ' ')])[1];
+  const cohortFilter = (current, set) => el('select', { 'aria-label': 'Account group', onchange: e => set(e.target.value) }, [['', 'All accounts'], ['independent', 'Independent users only (testers + ordinary users)'], ...COHORTS].map(([v, t]) => el('option', { value: v, selected: v === current }, t)));
+  const filterBar = (range, cohort, route) => el('div', { style: 'display:flex;gap:10px;flex-wrap:wrap;align-items:center' }, cohortFilter(cohort, c => go(`#/${route}?${new URLSearchParams({ range, cohort: c })}`)), rangeChips(range, r => go(`#/${route}?${new URLSearchParams({ range: r, cohort })}`)));
+  const coverageNote = cov => el('div', { class: `banner ${cov.trackingBegan ? 'info' : 'warn'}` }, el('b', {}, 'Coverage:'), cov.text, cov.trackingBegan && !cov.wauComplete ? ' Weekly and monthly figures are partial until tracking has run that long.' : '');
+  const sec = text => el('h2', { class: 'small mut', style: 'margin:20px 0 6px;letter-spacing:.7px' }, text);
+
   pages.overview = async ({ query }) => {
-    const range = query.range || '7d'; const o = await call('GET', `/admin/api/v2/overview?range=${range}`);
+    const range = query.range || '7d'; const cohort = query.cohort || '';
+    const o = await call('GET', `/admin/api/v2/overview?${new URLSearchParams({ range, cohort })}`);
     const failing = o.availability.checks.filter(c => !c.ok);
     badges = { reviews: o.campaigns.pendingReviews || '', feedback: o.feedback.open || '' };
-    const p = o.people; const a = o.active; const m = o.money; const c = o.campaigns;
+    const p = o.people; const a = o.active; const m = o.money; const c = o.campaigns; const ch = o.challenges; const hc = o.health; const cov = o.coverage;
+    const hcNote = hc.eventsConnected === null ? 'Seen when steps are shared or evidence is submitted' : `${hc.eventsConnected} reported by the app itself`;
     const banner = failing.length ? el('div', { class: 'banner bad', role: 'alert' }, el('b', {}, 'Needs attention:'), `${failing.map(f => f.name.replaceAll('_', ' ')).join(', ')} not responding.`, el('a', { href: '#/advanced' }, 'Open diagnostics'))
       : o.availability.checks.length ? el('div', { class: 'banner ok' }, el('b', {}, 'All systems normal.'), `Checked ${ago(o.availability.checks[0].last)}.`) : el('div', { class: 'banner info' }, 'System checks will appear after the first minute of operation.');
-    mount(shell('Overview', `Figures for ${{ today: 'today', '7d': 'the last 7 days', '30d': 'the last 30 days', all: 'all time' }[range]}. Totals are all time.`, rangeChips(range, r => go(`#/overview?range=${r}`)), banner,
-      el('h2', { class: 'small mut', style: 'margin:6px 0' }, 'PEOPLE'),
-      el('div', { class: 'grid g4' }, stat(num(p.total), 'Accounts', `${p.independent} independent · ${p.ownerTest} owner/test · ${p.development + p.synthetic} development/synthetic · ${p.unclassified} unclassified`), stat(num(p.newInRange), 'New registrations', 'in the selected range'), stat(num(p.independent), 'Independent users', 'excludes owner, development and synthetic accounts'),
-        stat(num(a.dau), 'Active today (DAU)', 'opened the app'), stat(num(a.wau), 'Active in 7 days (WAU)'), stat(num(a.mau), 'Active in 30 days (MAU)'), stat(num(a.returning), 'Returning users', 'active on 2+ different days'), stat(num(o.health.connected), 'Health Connect connected', 'accounts with synced activity')),
-      el('h2', { class: 'small mut', style: 'margin:18px 0 6px' }, 'COMMUNITY AND CHALLENGES'),
-      el('div', { class: 'grid g4' }, stat(num(o.communities.total), 'Communities'), stat(num(o.communities.memberships), 'Community memberships'), stat(num(o.challenges.active), 'Active challenges'), stat(num(o.challenges.completed), 'Completed challenges'), stat(num(c.total), 'Sponsored campaigns', `${c.funded} funded`), stat(c.pendingReviews ? num(c.pendingReviews) : '0', 'Evidence waiting for review')),
-      el('h2', { class: 'small mut', style: 'margin:18px 0 6px' }, 'TESTNET MONEY'),
-      el('div', { class: 'grid g4' }, stat(ckb(c.fundedShannons), 'Total campaign funding', 'confirmed, all time'), stat(ckb(c.rewardsPaidShannons), 'Rewards distributed', `${c.rewardsPaidCount} paid, all time`), stat(ckb(m.depositsShannons), 'Deposits', `${m.deposits} in range`), stat(ckb(m.withdrawalsShannons), 'Withdrawals', `${m.withdrawals} in range`), stat(ckb(m.faucetShannons), 'Faucet distributions', `${m.faucetDistributions} in range`), stat(num(o.feedback.open), 'Open feedback', `${o.feedback.total} in total`)),
-      el('div', { class: 'grid g3', style: 'margin-top:16px' },
-        card('Registrations', bars(o.trends.registrations, 'Registrations per day')),
-        card('Active people per day', o.trends.activeUsers ? bars(o.trends.activeUsers, 'Active people per day') : empty('Insufficient data: usage tracking has not collected any events yet.')),
-        card('Faucet payments per day', bars(o.trends.faucet, 'Faucet payments per day'))),
+    const inR = label => `${label} · ${o.label}`;
+    mount(shell('Overview', `${o.cohort ? `${cohortName(o.cohort === 'independent' ? 'ordinary_user' : o.cohort).replace('Ordinary user', 'Independent users')} · ` : ''}Showing ${o.label}. Cards say whether a figure is for the period or all time.`, filterBar(range, cohort, 'overview'), banner, coverageNote(cov),
+      sec('PEOPLE'),
+      el('div', { class: 'grid g4' }, stat(num(p.total), 'Registered accounts', 'all time'), stat(num(p.newInRange), 'New registrations', o.label), stat(num(p.independent), 'Independent users', 'external testers + ordinary users'), stat(num(p.unclassified), 'Unclassified accounts', 'set their group on the user page'),
+        stat(num(a.dau), 'Active in the last 24 hours (DAU)', 'opened the app'), stat(num(a.wau), 'Active in the last 7 days (WAU)', cov.wauComplete ? null : `partial: ${cov.daysTracked} day(s) of tracking`), stat(num(a.mau), 'Active in the last 30 days (MAU)', cov.mauComplete ? null : `partial: ${cov.daysTracked} day(s) of tracking`), stat(num(a.inPeriod), 'Active in period', o.label), stat(num(a.returning), 'Returning users', 'active on 2+ different days')),
+      sec('FITNESS AND SOCIAL'),
+      el('div', { class: 'grid g4' }, stat(num(hc.synced), 'Health Connect data received', hcNote), stat(num(hc.deviceLinked), 'Phones linked to accounts', 'a link, not proof of sync'), stat(num(o.communities.total), 'Communities', `${o.communities.newInRange} new in period`), stat(num(o.communities.memberships), 'Community memberships', `${o.communities.newMemberships} new in period`),
+        stat(num(ch.communityActive), 'Community challenges running now'), stat(num(ch.communityEnded), 'Community challenges ended', 'all time')),
+      sec('SPONSORED CAMPAIGNS'),
+      el('div', { class: 'grid g4' }, stat(num(c.total), 'Campaigns', `${c.funded} funded`), stat(num(ch.sponsoredActive), 'Running now'), stat(num(ch.campaignsClosed), 'Campaigns closed or ended', 'organiser side'), stat(num(ch.participantsJoined), 'Participants joined', o.label),
+        stat(num(ch.completedAttempts), 'Completed participant attempts', `${ch.completedAttemptsAll} all time · paid reward, milestone or approved evidence`), stat(num(c.pendingReviews), 'Evidence waiting for review'), stat(ckb(c.fundedInRangeShannons), 'Campaign funding', `${o.label}; ${ckb(c.fundedShannons)} all time`), stat(ckb(c.rewardsInRangeShannons), 'Rewards distributed', `${o.label} (${c.rewardsInRangeCount}); ${ckb(c.rewardsPaidShannons)} all time`)),
+      sec('TESTNET MONEY'),
+      el('div', { class: 'grid g4' }, stat(ckb(m.depositsShannons), 'Deposits', `${m.deposits} in period · Fiber`), stat(ckb(m.withdrawalsShannons), 'Withdrawals', `${m.withdrawals} in period · Fiber`), stat(ckb(m.faucetShannons), 'Faucet distributions', `${m.faucetDistributions} in period · Fiber`)),
+      el('p', { class: 'small faint' }, m.rails.fiber, ' ', m.rails.internal),
+      sec('FEEDBACK AND DOWNLOADS'),
+      el('div', { class: 'grid g4' }, stat(num(o.feedback.open), 'Open feedback', `${o.feedback.total} in total · ${o.feedback.newInRange} new in period`), stat(num(o.downloads.requests), 'Download requests', `${o.downloads.total} all time · ${o.downloads.note}`)),
+      sec('TRENDS'),
+      el('div', { class: 'grid g3' },
+        card(`Registrations ${o.label}`, bars(o.trends.registrations, 'Registrations')),
+        card(`People active ${o.label}`, o.trends.activeUsers ? bars(o.trends.activeUsers, 'People active') : empty('Not measured: usage tracking has not collected any events yet.')),
+        card(`Faucet payments ${o.label}`, bars(o.trends.faucet, 'Faucet payments'))),
       el('div', { class: 'grid g2' },
-        card('Quick actions', el('div', { class: 'grid', style: 'gap:8px' }, el('a', { class: 'btn alt', href: '#/faucet' }, 'Manage the faucet'), el('a', { class: 'btn alt', href: '#/reviews' }, `Review evidence${c.pendingReviews ? ` (${c.pendingReviews})` : ''}`), el('a', { class: 'btn alt', href: '#/feedback' }, 'Read feedback'), el('a', { class: 'btn alt', href: '#/users' }, 'Find a user'), el('a', { class: 'btn alt', href: '#/analytics' }, 'Open analytics')), el('p', { class: 'small faint' }, `Downloads: ${o.downloads.requests} download requests. This counts requests, not installs.`)),
+        card('Quick actions', el('div', { class: 'grid', style: 'gap:8px' }, el('a', { class: 'btn alt', href: '#/faucet' }, 'Manage the faucet'), el('a', { class: 'btn alt', href: '#/reviews' }, `Review evidence${c.pendingReviews ? ` (${c.pendingReviews})` : ''}`), el('a', { class: 'btn alt', href: '#/feedback' }, 'Read feedback'), el('a', { class: 'btn alt', href: '#/users' }, 'Find or classify a user'), el('a', { class: 'btn alt', href: '#/analytics' }, 'Open analytics'))),
         card('Recent activity', o.recent.length ? el('div', {}, o.recent.map(r => el('div', { style: 'display:flex;gap:10px;padding:6px 0;border-bottom:1px solid #eef1ec' }, el('span', { class: 'faint small', style: 'width:92px;flex:none' }, ago(r.ts)), el('span', {}, r.text, r.who ? el('span', { class: 'mut' }, ` · ${r.who}`) : null), r.kind === 'admin' ? chip('admin', 'info') : null))) : empty('No activity yet.')))));
   };
 
@@ -130,8 +151,8 @@
     const d = await call('GET', `/admin/api/v2/users?${new URLSearchParams({ q, cohort, permission })}`);
     const search = el('input', { type: 'search', placeholder: 'Search by name, username or email', value: q, 'aria-label': 'Search users', onkeydown: e => { if (e.key === 'Enter') go(`#/users?${new URLSearchParams({ q: e.target.value, cohort, permission })}`); } });
     const sel = (name, value, options) => el('select', { 'aria-label': name, onchange: e => go(`#/users?${new URLSearchParams({ q, cohort: name === 'cohort' ? e.target.value : cohort, permission: name === 'permission' ? e.target.value : permission })}`) }, options.map(([v, t]) => el('option', { value: v, selected: v === value }, t)));
-    mount(shell('Users', `${d.users.length} shown`, null, card(null, el('div', { class: 'bar' }, search, sel('cohort', cohort, [['', 'All account types'], ['independent', 'Independent'], ['owner_test', 'Owner / test'], ['development', 'Development'], ['synthetic', 'Synthetic'], ['unclassified', 'Unclassified']]), sel('permission', permission, [['', 'Any permission'], ['wallet', 'Can use wallet'], ['sponsor', 'Can sponsor'], ['review', 'Can review'], ['admin', 'Administrators']])),
-      table([{ h: 'Person', f: u => el('div', {}, el('b', {}, u.displayName), el('div', { class: 'small mut' }, `@${u.handle} · ${u.emailMasked}`)) }, { h: 'Status', f: u => chip(u.status, statusTone(u.status)) }, { h: 'Type', f: u => u.cohort.replace('_', ' ') }, { h: 'Can', f: u => el('span', { class: 'small' }, [['wallet', 'Wallet'], ['faucet', 'Faucet'], ['sponsor', 'Sponsor'], ['review', 'Review'], ['admin', 'Admin']].filter(([k]) => u.can[k]).map(([, t]) => t).join(' · ') || '—') }, { h: 'Joined', f: u => when(u.createdAt) }, { h: 'Last active', f: u => ago(u.lastActivity) }], d.users, { onRow: u => go(`#/users/${u.id}`), none: 'No one matches that search.' }))));
+    mount(shell('Users', `${d.users.length} shown`, null, card(null, el('div', { class: 'bar' }, search, sel('cohort', cohort, [['', 'All account groups'], ['independent', 'Independent users (testers + ordinary)'], ...COHORTS]), sel('permission', permission, [['', 'Any permission'], ['wallet', 'Can use wallet'], ['sponsor', 'Can sponsor'], ['review', 'Can review'], ['admin', 'Administrators']])),
+      table([{ h: 'Person', f: u => el('div', {}, el('b', {}, u.displayName), el('div', { class: 'small mut' }, `@${u.handle} · ${u.emailMasked}`)) }, { h: 'Status', f: u => chip(u.status, statusTone(u.status)) }, { h: 'Group', f: u => (u.cohort === 'unclassified' ? chip('Unclassified', 'warn') : cohortName(u.cohort)) }, { h: 'Can', f: u => el('span', { class: 'small' }, [['wallet', 'Wallet'], ['faucet', 'Faucet'], ['sponsor', 'Sponsor'], ['review', 'Review'], ['admin', 'Admin']].filter(([k]) => u.can[k]).map(([, t]) => t).join(' · ') || '—') }, { h: 'Joined', f: u => when(u.createdAt) }, { h: 'Last active', f: u => ago(u.lastActivity) }], d.users, { onRow: u => go(`#/users/${u.id}`), none: 'No one matches that search.' }))));
   };
   const userDetail = async id => {
     const u = await call('GET', `/admin/api/v2/users/${id}`); const isOwner = me.roles.includes('super_admin');
@@ -147,8 +168,8 @@
       fa.history.length ? table([{ h: 'When', f: r => when(r.createdAt) }, { h: 'Amount', f: r => ckb(r.amountShannons) }, { h: 'Status', f: r => chip(r.status, statusTone(r.status)) }, { h: 'Opened from', f: r => (r.via === 'app' ? 'Walk app' : 'Pasted invoice') }], fa.history) : null] : empty('The faucet is not available.'));
     const w = u.wallet;
     mount(shell(u.displayName, `@${u.handle} · ${u.emailMasked}`, el('a', { class: 'btn alt', href: '#/users' }, 'All users'),
-      el('div', { class: 'grid g4' }, stat(chip(u.status, statusTone(u.status)), 'Status'), stat(when(u.createdAt), 'Joined'), stat(ago(u.lastActivity), 'Last activity'), stat(u.cohort.replace('_', ' '), 'Account type', null)),
-      el('div', { class: 'bar', style: 'margin-top:12px' }, el('button', { class: 'btn alt sm', onclick: () => change({ title: 'Account type', hint: 'Used to keep your own, development and synthetic accounts out of user counts.', fields: [{ name: 'cohort', label: 'Type', value: u.cohort, options: [['independent', 'Independent user'], ['owner_test', 'Owner / test'], ['development', 'Development'], ['synthetic', 'Synthetic'], ['unclassified', 'Unclassified']] }], send: b => call('POST', `/admin/api/users/${id}/cohort`, { cohort: b.cohort, ...b }) }) }, 'Change account type'),
+      el('div', { class: 'grid g4' }, stat(chip(u.status, statusTone(u.status)), 'Status'), stat(when(u.createdAt), 'Joined'), stat(ago(u.lastActivity), 'Last activity'), stat(u.cohort === 'unclassified' ? chip('Unclassified', 'warn') : cohortName(u.cohort), 'Account group')),
+      el('div', { class: 'bar', style: 'margin-top:12px' }, el('button', { class: 'btn alt sm', onclick: () => change({ title: 'Account group', hint: 'Keeps your own, team and test accounts out of independent-user figures. Only independent testers and ordinary users count as independent.', fields: [{ name: 'cohort', label: 'This person is a…', value: u.cohort, options: COHORTS }], reason: 'Classifying this account', send: b => call('POST', `/admin/api/users/${id}/cohort`, { cohort: b.cohort, ...b }) }) }, 'Change account group'),
         isOwner && u.roles.includes('admin') && !u.roles.includes('super_admin') ? el('button', { class: 'btn alt sm', onclick: () => change({ title: 'Remove administrator access', danger: true, confirm: 'Remove', send: b => call('DELETE', `/admin/api/users/${id}/roles/admin`, b) }) }, 'Remove administrator') : null,
         isOwner && !u.roles.includes('admin') ? el('button', { class: 'btn alt sm', onclick: () => change({ title: 'Make administrator', hint: 'They sign in with password and an authenticator app. You will be shown the setup secret once.', confirm: 'Make administrator', send: b => call('POST', `/admin/api/users/${id}/roles/admin`, b), done: r => ask({ title: 'Authenticator secret', hint: 'Give this to them privately. It is shown only once.', fields: [{ name: 's', label: 'Secret', value: r.authenticator?.secret || '' }], confirm: 'Done' }).then(render) }) }, 'Make administrator') : null),
       el('div', { class: 'grid g2' }, perms, el('div', {}, sponsor, faucet)),
@@ -234,7 +255,7 @@
     const rows = fields.map(([key, label, help, value, unit]) => {
       const input = el('input', { type: 'text', inputmode: 'decimal', value, 'aria-label': label, style: 'max-width:150px' }); const effect = el('div', { class: 'small mut', style: 'margin-top:4px' });
       let timer; const patch = () => ({ [key]: unit === 'ckb' ? toShannons(input.value) : String(Math.max(0, Math.floor(Number(input.value) || 0))) });
-      const preview = async () => { try { const r = await call('POST', '/admin/api/faucet/preview', patch()); effect.replaceChildren(`With this setting the faucet could send up to ${ckb(r.effectiveSpendableShannons)} more${r.requestsAtMax ? ` (about ${r.requestsAtMax} requests of the maximum size)` : ''}.${r.warnings.length ? ' ' : ''}`, ...r.warnings.map(w => el('b', { style: 'color:var(--warn)' }, `${w} `))); } catch (e) { effect.textContent = e.message; } };
+      const preview = async () => { try { const r = await call('POST', '/admin/api/faucet/preview', patch()); effect.replaceChildren(`With this setting the faucet could send ${r.effectiveSpendableShannons === null ? 'an unknown amount (the sending node cannot be read)' : `up to ${ckb(r.effectiveSpendableShannons)}`} more${r.requestsAtMax ? ` (about ${r.requestsAtMax} requests of the maximum size)` : ''}.${r.warnings.length ? ' ' : ''}`, ...r.warnings.map(w => el('b', { style: 'color:var(--warn)' }, `${w} `))); } catch (e) { effect.textContent = e.message; } };
       input.addEventListener('input', () => { clearTimeout(timer); timer = setTimeout(preview, 350); });
       const save = el('button', { class: 'btn sm', disabled: !isSuper, title: isSuper ? '' : 'Only the owner can change limits', onclick: () => { let body; try { body = patch(); } catch (e) { toast(e.message, true); return; } change({ title: `Save “${label}”`, hint: `New value: ${input.value}${unit === 'ckb' ? ' CKB' : ' seconds'}. Only this setting changes.`, reason: `Updating ${label.toLowerCase()}`, send: b => call('POST', '/admin/api/faucet/config', { ...body, ...b }) }); } }, 'Save');
       return el('div', { class: 'perm' }, el('div', { class: 't' }, label), el('div', { style: 'display:flex;gap:8px;align-items:center' }, input, el('span', { class: 'small mut' }, unit === 'ckb' ? 'CKB' : 'sec'), save), el('div', { class: 'd' }, help, effect));
@@ -250,13 +271,14 @@
   };
 
   pages.analytics = async ({ query }) => {
-    const range = query.range || '30d'; const a = await call('GET', `/admin/api/v2/analytics?range=${range}`);
-    mount(shell('Analytics', a.trackingBegan ? `Usage tracking began ${a.trackingBegan.slice(0, 10)}.` : 'Usage tracking has not recorded anything yet.', rangeChips(range, r => go(`#/analytics?range=${r}`)),
-      el('div', { class: 'grid g4' }, stat(num(a.acquisition.downloadRequests), 'Download requests', 'not installs'), stat(num(a.acquisition.registrations), 'Registrations', 'in range'), stat(num(a.engagement.dau), 'Active today'), stat(num(a.engagement.wau), 'Active in 7 days'), stat(num(a.engagement.mau), 'Active in 30 days'), stat(num(a.engagement.returning), 'Returning people')),
+    const range = query.range || '30d'; const cohort = query.cohort || ''; const a = await call('GET', `/admin/api/v2/analytics?${new URLSearchParams({ range, cohort })}`);
+    mount(shell('Analytics', `Showing ${a.label}.`, filterBar(range, cohort, 'analytics'), coverageNote(a.coverage),
+      el('div', { class: 'grid g4' }, stat(num(a.acquisition.downloadRequests), 'Download requests', 'link visits, not installs'), stat(num(a.acquisition.registrations), 'Registrations', a.label), stat(num(a.engagement.dau), 'Active, last 24 hours'), stat(num(a.engagement.wau), 'Active, last 7 days', a.coverage.wauComplete ? null : 'partial coverage'), stat(num(a.engagement.mau), 'Active, last 30 days', a.coverage.mauComplete ? null : 'partial coverage'), stat(num(a.engagement.returning), 'Returning people')),
+      a.activeSeries ? card(`People active ${a.label}`, bars(a.activeSeries, 'People active')) : null,
       el('div', { class: 'grid g2', style: 'margin-top:12px' }, a.funnels.map(f => card(f.name, funnel(f)))),
-      el('div', { class: 'grid g2' }, card('Most used screens', a.features.length ? table([{ h: 'Screen', f: r => r.screen || '—' }, { h: 'Views', f: r => num(r.views), num: true }, { h: 'People', f: r => num(r.people), num: true }], a.features) : empty('Insufficient data.')),
-        card('Community, money and reliability', kv([['Communities created', a.community.communitiesCreated], ['Memberships', a.community.memberships], ['Friendships', a.community.friendships], ['People who received testnet CKB', a.money.receivedTestnet], ['Campaigns funded', a.money.fundedCampaigns], ['Reward claims', a.money.rewardClaims], ['App errors reported', a.reliability.apiErrors ?? 'Insufficient data'], ['Bug reports', a.reliability.bugReports]]))),
-      card('How to read these numbers', el('ul', { class: 'small' }, Object.entries(a.definitions).map(([k, v]) => el('li', {}, el('b', {}, `${k[0].toUpperCase()}${k.slice(1)}: `), v))))));
+      el('div', { class: 'grid g2' }, card('Most used screens', a.features.length ? table([{ h: 'Screen', f: r => r.screen || '—' }, { h: 'Views', f: r => num(r.views), num: true }, { h: 'People', f: r => num(r.people), num: true }], a.features) : empty('Not measured yet.')),
+        card('Community, money and reliability', kv([['Communities created', a.community.communitiesCreated], ['Memberships', a.community.memberships], ['Friendships', a.community.friendships], ['People who received testnet CKB', a.money.receivedTestnet], ['Campaigns funded', a.money.fundedCampaigns], ['Reward claims', a.money.rewardClaims], ['App errors reported', a.reliability.apiErrors ?? 'Not measured'], ['Bug reports', a.reliability.bugReports]]))),
+      card('How to read these numbers', el('ul', { class: 'small' }, Object.entries(a.definitions).map(([k, v]) => el('li', {}, el('b', {}, k + ': '), v))))));
   };
 
   pages.feedback = async () => {
@@ -298,9 +320,9 @@
   async function render() {
     if (!token) return loginView();
     if (!me) { try { me = (await call('GET', '/admin/api/me')).user; } catch (e) { if (token) toast(e.message, true); return; } }
-    const r = parseHash(); const page = pages[r.page] || pages.overview; const mine = ++seq;
+    const r = parseHash(); const page = pages[r.page] || pages.overview; const mine = ++seq; document.body.dataset.ready = '0';
     try { await page(r); } catch (e) { if (mine !== seq) return; mount(shell('Something went wrong', null, null, el('div', { class: 'banner bad', role: 'alert' }, e.message), el('button', { class: 'btn alt', onclick: render }, 'Try again'))); }
-    const nav = document.querySelector('.nav'); if (nav) nav.querySelectorAll('a').forEach(x => x.toggleAttribute('data-x', false));
+    if (mine === seq) document.body.dataset.ready = '1';
   }
   async function boot() { me = null; await render(); }
   window.addEventListener('hashchange', render);

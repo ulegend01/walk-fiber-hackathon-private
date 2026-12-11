@@ -578,7 +578,7 @@ export class WalkService {
 
   assertDemoParticipant(user, challengeId) {
     const challenge = this.assertDemoChallenge(challengeId);
-    if (!this.isDemoParticipantId(user, challengeId) || user.role !== 'user') {
+    if (!this.isDemoParticipantId(user, challengeId)) { // a sponsor of OTHER campaigns may take part; sponsoring their own is refused below
       throw forbidden('This account is not an authorized participant in the testnet demonstration.');
     }
     if (challenge.sponsor_id === user.id) throw forbidden('The sponsor cannot submit or claim activity for its own challenge.');

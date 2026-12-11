@@ -25,7 +25,7 @@ page.on('pageerror', e => problems.push(`pageerror: ${e.message}`));
 page.on('response', r => { if (r.url().includes('/admin/api/') && (r.status() >= 500 || (r.status() === 401 && !r.url().endsWith('/login')))) problems.push(`HTTP ${r.status()} ${r.url()}`); });
 
 const text = () => page.evaluate(() => document.body.innerText);
-const goto = async hash => { await page.goto(`${URL_BASE}/admin#/${hash}`, { waitUntil: 'networkidle0' }); await page.evaluate(h => { location.hash = `#/${h}`; }, hash); await sleep(500); await page.waitForSelector('.content, .login', { timeout: 8000 }); };
+const goto = async hash => { await page.goto(`${URL_BASE}/admin#/${hash}`, { waitUntil: 'networkidle0' }); await page.evaluate(h => { location.hash = `#/${h}`; }, hash); await sleep(150); await page.waitForSelector('body[data-ready="1"], .login', { timeout: 20000 }); };
 const shot = async name => page.screenshot({ path: resolve(SHOTS, `${name}.png`), fullPage: false });
 const fullShot = async name => page.screenshot({ path: resolve(SHOTS, `${name}.png`), fullPage: true });
 const clickText = async (selector, label) => { const ok = await page.evaluate((sel, l) => { const e = [...document.querySelectorAll(sel)].find(x => x.textContent.trim().startsWith(l)); if (!e) return false; e.click(); return true; }, selector, label); if (!ok) throw new Error(`No ${selector} starting with “${label}”`); await sleep(400); };
@@ -65,6 +65,14 @@ await step('user detail: plain-language permissions and an open campaign', async
 await step('campaign detail opens from the list', async () => { await goto('campaigns'); await page.click('tbody tr.click'); await sleep(900); if (!(await text()).includes('Participants / capacity')) throw new Error('detail missing'); await fullShot('04b-campaign-detail'); });
 await step('transaction detail shows the lifecycle', async () => { await goto('money'); const rows = await page.$$('tbody tr.click'); if (!rows.length) throw new Error('no transactions'); await rows[0].click(); await sleep(900); if (!(await text()).includes('Fiber payment evidence')) throw new Error('evidence panel missing'); await fullShot('06b-transaction-detail'); });
 
+await step('every detail page opens: all users, campaigns and transactions (no "Something went wrong")', async () => {
+  const t = await token(); const bad = [];
+  const check = async (hash, label) => { await goto(hash); await sleep(700); const body = await text(); if (/Something went wrong/.test(body)) bad.push(label + ': ' + body.split('Something went wrong')[1].slice(0, 90).replace(/\s+/g, ' ')); };
+  for (const u of (await api('GET', '/admin/api/v2/users', null, t)).json.users) await check('users/' + u.id, 'user ' + u.handle);
+  for (const c of (await api('GET', '/admin/api/v2/campaigns', null, t)).json.campaigns) await check('campaigns/' + c.id, 'campaign ' + c.title);
+  for (const p of (await api('GET', '/admin/api/v2/payments', null, t)).json.payments) await check('money/payment/' + encodeURIComponent(p.type) + '/' + p.id, 'payment ' + p.type);
+  if (bad.length) throw new Error(bad.slice(0, 4).join(' | '));
+});
 await step('workflow: change the default wallet policy (owner password asked once), then restore it', async () => {
   await api('POST', '/admin/api/v2/settings', { patch: { walletAccess: 'approved' }, reason: 'journey test reset' }, await token()); // narrowing never needs a password
   await goto('settings'); const before = 'approved';

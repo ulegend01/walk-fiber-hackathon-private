@@ -574,3 +574,25 @@ test('private admin listener forwards only admin paths, strips forwarded headers
     assert.equal(seen.length, 2, 'nothing else reached the API');
   } finally { door.close(); upstream.close(); }
 });
+
+test('metrics: charts cover exactly the selected period, cohorts filter figures, coverage is stated, completed attempts differ from closed campaigns', async () => {
+  const c = await faucetCtx(); const { AdminViews } = await import('../src/admin-views.mjs'); const views = new AdminViews(c.admin);
+  assert.equal(views.overview('today').trends.registrations.length, 24, 'today is hourly');
+  assert.equal(views.overview('7d').trends.registrations.length, 7);
+  assert.equal(views.overview('30d').trends.registrations.length, 30);
+  const week = views.overview('7d').trends.registrations; assert.equal(week.reduce((s, x) => s + x.value, 0), views.overview('7d').people.newInRange, 'chart total equals the card');
+  assert.equal(views.overview('7d').trends.activeUsers, null, 'no events: not measured, not zero');
+  assert.match(views.overview('7d').coverage.text, /not recorded|has not recorded/);
+  assert.equal(views.overview('7d').people.independent, 0, 'nobody is assumed independent');
+  c.admin.setCohort(c.owner, c.tester.id, 'independent_tester', { reason: 'real outside tester' });
+  assert.equal(views.overview('7d').people.independent, 1);
+  assert.equal(views.overview('7d', 'independent').people.total, 1, 'cohort filter narrows the account count');
+  assert.equal(views.overview('7d', 'founder_owner').people.total, 0);
+  assert.throws(() => c.admin.setCohort(c.owner, c.tester.id, 'whatever', { reason: 'bad value here' }), /Unknown cohort/);
+  for (const g of ['founder_owner', 'team_member', 'internal_tester', 'independent_tester', 'ordinary_user', 'synthetic', 'unclassified']) c.admin.setCohort(c.owner, c.tester.id, g, { reason: 'checking every group' });
+  // events appear -> numbers appear with a tracking start date
+  c.database.prepare("INSERT INTO analytics_events (id,ts,user_id,install_id,session_id,name,props_json) VALUES ('e1',?,?,?,?,?,?)").run(new Date().toISOString(), c.tester.id, null, 'sess123456', 'app_open', '{}');
+  const o = views.overview('7d'); assert.equal(o.active.dau, 1); assert.ok(o.coverage.trackingBegan); assert.equal(o.coverage.wauComplete, false, 'one day of tracking is flagged as partial');
+  assert.equal(views.overview('7d', 'founder_owner').active.dau, 0);
+  assert.equal(o.challenges.completedAttempts, 0); assert.equal(views.analytics('7d').funnels.length, 3);
+});

@@ -74,7 +74,7 @@ export async function handlePlatform({ request, response, url, readBody, service
     }
     // ---- v2: product views
     const views = admin.views ?? (admin.views = new AdminViews(admin));
-    if (method === 'GET' && path === '/admin/api/v2/overview') return json(response, 200, views.overview(q.range));
+    if (method === 'GET' && path === '/admin/api/v2/overview') return json(response, 200, views.overview(q.range, q.cohort));
     if (method === 'GET' && path === '/admin/api/v2/users') return json(response, 200, views.users(q));
     if (method === 'GET' && (m = path.match(/^\/admin\/api\/v2\/users\/([^/]+)$/))) return json(response, 200, views.user(m[1]));
     if (method === 'POST' && (m = path.match(/^\/admin\/api\/v2\/users\/([^/]+)\/permissions\/([a-z]+)$/))) { const b = await readBody(); return json(response, 200, admin.setCapability(actor, m[1], m[2], Boolean(b.on), b)); }
@@ -84,7 +84,7 @@ export async function handlePlatform({ request, response, url, readBody, service
     if (method === 'GET' && path === '/admin/api/v2/payments') return json(response, 200, views.payments(q));
     if (method === 'GET' && (m = path.match(/^\/admin\/api\/v2\/payments\/([^/]+)\/([^/]+)$/))) return json(response, 200, views.payment(decodeURIComponent(m[1]), m[2]));
     if (method === 'GET' && path === '/admin/api/v2/reviews') return json(response, 200, views.reviews(q));
-    if (method === 'GET' && path === '/admin/api/v2/analytics') return json(response, 200, views.analytics(q.range));
+    if (method === 'GET' && path === '/admin/api/v2/analytics') return json(response, 200, views.analytics(q.range, q.cohort));
     if (method === 'GET' && path === '/admin/api/v2/advanced') { admin.requireRole(actor, 'admin'); return json(response, 200, await views.advanced()); }
     if (method === 'GET' && path === '/admin/api/v2/settings') { admin.requireRole(actor, 'admin'); return json(response, 200, { settings: admin.access.settings(), admins: db.prepare("SELECT r.user_id id,u.handle,r.role FROM user_roles r JOIN users u ON u.id=r.user_id WHERE r.role IN ('admin','super_admin') AND r.revoked_at IS NULL").all(), session: { stepUpUntil: actor.stepUpUntil ?? null } }); }
     if (method === 'POST' && path === '/admin/api/v2/settings') { const b = await readBody(); return json(response, 200, admin.updatePolicy(actor, b.patch ?? {}, b)); }

@@ -59,7 +59,7 @@ export function metrics(db, now = new Date()) {
       dau: 'Distinct accounts/installs with an app_open or screen_view event in the last 1/7/30 days. Counts only from the day tracking began.',
       funnel: 'Distinct accounts/installs that have ever sent each event since tracking began; earlier activity is not reconstructed.',
       retention: 'Day-N retention is shown only once more than N days of tracking exist, and is never estimated.',
-      cohorts: 'Accounts are unclassified until an administrator labels them development, owner_test, synthetic or independent. Only independent counts as genuine external users.',
+      cohorts: 'Accounts are unclassified until an administrator sets their group (founder/owner, team member, internal tester, independent external tester, ordinary user, synthetic). Only independent testers and ordinary users count as independent users.',
     },
     acquisition: { downloadRequests: one('SELECT COUNT(*) c FROM download_requests').c, downloadRequests7d: one('SELECT COUNT(*) c FROM download_requests WHERE ts>=?', day(7)).c, uniqueVisitors: one('SELECT COUNT(DISTINCT visitor_hash) c FROM download_requests').c },
     activation: { registrations: total, firstLaunch: distinct('app_open', '0'), onboardingCompleted: distinct('onboarding_completed', '0'), accountCreated: distinct('account_created', '0'), healthConnectConnected: distinct('health_connect_connected', '0'), firstSync: distinct('first_sync', '0'), goalSet: distinct('goal_set', '0'), firstChallenge: distinct('first_challenge_joined', '0') },

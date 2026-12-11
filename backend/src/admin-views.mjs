@@ -31,35 +31,82 @@ export class AdminViews {
     return this.count("SELECT COUNT(*) c FROM (SELECT COALESCE(user_id,install_id) k FROM analytics_events WHERE name IN ('app_open','screen_view') GROUP BY k HAVING COUNT(DISTINCT substr(ts,1,10))>=2)");
   }
 
+  // ---------------------------------------------------------------- period, cohort and chart helpers
+  /** { since, hourly, buckets } for a range. "all" starts at the first account or event. */
+  period(range) {
+    const now = this.now(); const today = new Date(now); today.setUTCHours(0, 0, 0, 0);
+    if (range === 'today') return { range, since: today.toISOString(), hourly: true, buckets: 24, label: 'today (UTC)' };
+    if (range === '30d') return { range, since: new Date(today.getTime() - 29 * DAY).toISOString(), hourly: false, buckets: 30, label: 'the last 30 days' };
+    if (range === 'all') {
+      const first = this.one('SELECT MIN(t) t FROM (SELECT MIN(created_at) t FROM users UNION ALL SELECT MIN(ts) FROM analytics_events)').t ?? today.toISOString();
+      const days = Math.min(90, Math.max(7, Math.ceil((today.getTime() - new Date(first).setUTCHours(0, 0, 0, 0)) / DAY) + 1));
+      return { range: 'all', since: '0000', hourly: false, buckets: days, label: 'all time', chartSince: new Date(today.getTime() - (days - 1) * DAY).toISOString() };
+    }
+    return { range: '7d', since: new Date(today.getTime() - 6 * DAY).toISOString(), hourly: false, buckets: 7, label: 'the last 7 days' };
+  }
+  /** SQL that limits a user-id column to one cohort (or to independent users). */
+  cohortClause(cohort, column) {
+    if (!cohort) return { sql: '', params: [] };
+    const set = cohort === 'independent' ? ['independent_tester', 'ordinary_user'] : [cohort];
+    return { sql: ` AND ${column} IN (SELECT u.id FROM users u WHERE ${this.cohortSql('u')} IN (${set.map(() => '?').join(',')}))`, params: set };
+  }
+  trend(table, column, p, { where = '', params = [], distinctOf = null, cohort = '', userColumn = 'user_id' } = {}) {
+    const len = p.hourly ? 13 : 10; const cc = this.cohortClause(cohort, userColumn); const since = p.chartSince ?? p.since;
+    const value = distinctOf ? `COUNT(DISTINCT ${distinctOf})` : 'COUNT(*)';
+    const rows = this.db.prepare(`SELECT substr(${column},1,${len}) b, ${value} v FROM ${table} WHERE ${column}>=? ${where}${cc.sql} GROUP BY b`).all(since, ...params, ...cc.params);
+    const map = new Map(rows.map(r => [r.b, r.v])); const start = new Date(since); const first = p.hourly ? start.getTime() : new Date(start).setUTCHours(0, 0, 0, 0); const out = [];
+    for (let i = 0; i < p.buckets; i += 1) { const d = new Date(first + i * (p.hourly ? 3_600_000 : DAY)); const iso = d.toISOString(); const key = iso.slice(0, len); out.push({ key, label: p.hourly ? `${iso.slice(11, 13)}:00` : d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC' }), value: map.get(key) ?? 0 }); }
+    return out;
+  }
+  /** Honest description of what product-event tracking covers. */
+  coverage(m) {
+    const began = m.trackingBegan ?? null; const days = m.daysTracked ?? 0;
+    return { trackingBegan: began, daysTracked: days, text: began ? `Usage tracking began ${began.slice(0, 10)} (${days} day${days === 1 ? '' : 's'} ago) and only app versions that send events are counted. Earlier activity is not reconstructed, so zero can mean "not measured".` : 'Usage tracking has not recorded any event yet, so activity is not measured.', dauOk: Boolean(began), wauComplete: days >= 7, mauComplete: days >= 30 };
+  }
+
   // ---------------------------------------------------------------- overview
-  overview(range = '7d') {
-    const since = this.rangeStart(range)?.toISOString() ?? '0000';
-    const m = metrics(this.db, this.now()); const tracked = Boolean(m.trackingBegan); const ev = v => (tracked ? v : null);
-    const cohorts = Object.fromEntries(this.db.prepare(`SELECT ${this.cohortSql('u')} k, COUNT(*) c FROM users u GROUP BY k`).all().map(r => [r.k, r.c]));
+  overview(range = '7d', cohort = '') {
+    const p = this.period(range); const since = p.since; const m = metrics(this.db, this.now()); const cov = this.coverage(m); const tracked = cov.dauOk;
     const today = this.now().toISOString().slice(0, 10);
-    const days = range === '30d' || range === 'all' ? 30 : 14;
-    const sum = (sql, ...p) => { const r = this.one(sql, ...p); return { s: String(r.s ?? 0), c: r.c }; };
-    const rewards = sum("SELECT COALESCE(SUM(CAST(amount_shannons AS INTEGER)),0) s, COUNT(*) c FROM reward_claims WHERE status='paid'");
-    const funded = sum("SELECT COALESCE(SUM(CAST(budget_shannons AS INTEGER)),0) s, COUNT(*) c FROM sponsored_challenges WHERE funding_status='confirmed'");
-    const dep = sum("SELECT COALESCE(SUM(CAST(amount_shannons AS INTEGER)),0) s, COUNT(*) c FROM wallet_deposits WHERE status='credited' AND credited_at>=?", since);
-    const wd = sum("SELECT COALESCE(SUM(CAST(amount_shannons AS INTEGER)),0) s, COUNT(*) c FROM wallet_withdrawals WHERE status='paid' AND created_at>=?", since);
-    const fq = sum("SELECT COALESCE(SUM(CAST(amount_shannons AS INTEGER)),0) s, COUNT(*) c FROM faucet_requests WHERE status='settled' AND created_at>=?", since);
+    const uc = (col, c = cohort) => this.cohortClause(c, col); const n = (sql, params = [], col = null) => { const cc = col ? uc(col) : { sql: '', params: [] }; return this.count(sql + cc.sql, ...params, ...cc.params); };
+    const cohortCounts = Object.fromEntries(this.db.prepare(`SELECT ${this.cohortSql('u')} k, COUNT(*) c FROM users u GROUP BY k`).all().map(r => [r.k, r.c]));
+    const sum = (sql, params = [], col = null) => { const cc = col ? uc(col) : { sql: '', params: [] }; const r = this.one(sql + cc.sql, ...params, ...cc.params); return { s: String(r.s ?? 0), c: r.c }; };
+    const activeIn = (from, col = 'user_id') => { const cc = uc(col); return this.count(`SELECT COUNT(DISTINCT COALESCE(user_id,install_id)) c FROM analytics_events WHERE name IN ('app_open','screen_view') AND ts>=?${cc.sql}`, from, ...cc.params); };
+    const iso = ms => new Date(this.now().getTime() - ms).toISOString();
+    // Health Connect: Walk can only see it when steps were shared, evidence was submitted or a device was linked.
+    const hcUsers = `SELECT user_id FROM social_daily_steps UNION SELECT user_id FROM testnet_demo_activity_evidence UNION SELECT user_id FROM verified_activity`;
+    const completedAttempts = `SELECT challenge_id, user_id, MIN(at) at FROM (SELECT challenge_id,user_id,created_at at FROM reward_claims WHERE status='paid' UNION ALL SELECT challenge_id,user_id,created_at FROM milestone_claims UNION ALL SELECT challenge_id,user_id,COALESCE(reviewed_at,created_at) FROM testnet_demo_activity_evidence WHERE status='approved') GROUP BY challenge_id, user_id`;
+    const rewards = sum("SELECT COALESCE(SUM(CAST(amount_shannons AS INTEGER)),0) s, COUNT(*) c FROM reward_claims WHERE status='paid' AND created_at>=?", [since], 'user_id');
+    const rewardsAll = sum("SELECT COALESCE(SUM(CAST(amount_shannons AS INTEGER)),0) s, COUNT(*) c FROM reward_claims WHERE status='paid'", [], 'user_id');
+    const fundedAll = sum("SELECT COALESCE(SUM(CAST(budget_shannons AS INTEGER)),0) s, COUNT(*) c FROM sponsored_challenges WHERE funding_status='confirmed'", [], 'sponsor_id');
+    const fundedIn = sum("SELECT COALESCE(SUM(CAST(budget_shannons AS INTEGER)),0) s, COUNT(*) c FROM sponsored_challenges WHERE funding_status='confirmed' AND created_at>=?", [since], 'sponsor_id');
+    const dep = sum("SELECT COALESCE(SUM(CAST(amount_shannons AS INTEGER)),0) s, COUNT(*) c FROM wallet_deposits WHERE status='credited' AND credited_at>=?", [since], 'user_id');
+    const wd = sum("SELECT COALESCE(SUM(CAST(amount_shannons AS INTEGER)),0) s, COUNT(*) c FROM wallet_withdrawals WHERE status='paid' AND created_at>=?", [since], 'user_id');
+    const fq = sum("SELECT COALESCE(SUM(CAST(amount_shannons AS INTEGER)),0) s, COUNT(*) c FROM faucet_requests WHERE status='settled' AND created_at>=?", [since], 'user_id');
+    const internalRewards = this.count("SELECT COUNT(*) c FROM wallet_txns WHERE kind='reward_credit' AND created_at>=?", since);
+    const act = tracked ? activeIn(since) : null;
     return {
-      range, generatedAt: this.now().toISOString(), trackingBegan: m.trackingBegan ?? null,
-      people: { total: this.count('SELECT COUNT(*) c FROM users'), newInRange: this.count('SELECT COUNT(*) c FROM users WHERE created_at>=?', since), independent: cohorts.independent ?? 0, ownerTest: cohorts.owner_test ?? 0, development: cohorts.development ?? 0, synthetic: cohorts.synthetic ?? 0, unclassified: cohorts.unclassified ?? 0 },
-      active: { dau: ev(m.engagement?.dau ?? null), wau: ev(m.engagement?.wau ?? null), mau: ev(m.engagement?.mau ?? null), returning: ev(this.returningUsers()) },
-      health: { connected: this.count('SELECT COUNT(DISTINCT user_id) c FROM verified_activity') },
-      communities: { total: this.count('SELECT COUNT(*) c FROM communities'), memberships: this.count('SELECT COUNT(*) c FROM community_memberships') },
-      challenges: { active: this.count("SELECT COUNT(*) c FROM free_challenges WHERE status='active' AND ends_on>=?", today), completed: this.count('SELECT COUNT(*) c FROM free_challenges WHERE ends_on<?', today) },
-      campaigns: { total: this.count('SELECT COUNT(*) c FROM sponsored_challenges'), funded: funded.c, fundedShannons: funded.s, rewardsPaidShannons: rewards.s, rewardsPaidCount: rewards.c, pendingReviews: this.count("SELECT COUNT(*) c FROM testnet_demo_activity_evidence WHERE status='pending'") },
-      money: { depositsShannons: dep.s, deposits: dep.c, withdrawalsShannons: wd.s, withdrawals: wd.c, faucetShannons: fq.s, faucetDistributions: fq.c },
-      feedback: { open: this.count("SELECT COUNT(*) c FROM feedback f LEFT JOIN feedback_triage t ON t.feedback_id=f.id WHERE COALESCE(t.state,'open')='open'"), total: this.count('SELECT COUNT(*) c FROM feedback') },
+      range: p.range, label: p.label, cohort, generatedAt: this.now().toISOString(), since: p.since === '0000' ? null : p.since, coverage: cov,
+      people: { total: n('SELECT COUNT(*) c FROM users WHERE 1=1', [], 'id'), newInRange: n('SELECT COUNT(*) c FROM users WHERE created_at>=?', [since], 'id'), byCohort: cohortCounts, independent: (cohortCounts.independent_tester ?? 0) + (cohortCounts.ordinary_user ?? 0), unclassified: cohortCounts.unclassified ?? 0 },
+      active: { dau: tracked ? activeIn(iso(DAY)) : null, wau: tracked ? activeIn(iso(7 * DAY)) : null, mau: tracked ? activeIn(iso(30 * DAY)) : null, inPeriod: act, returning: tracked ? this.returningUsers() : null },
+      health: { synced: this.count(`SELECT COUNT(*) c FROM (${hcUsers})${this.cohortClause(cohort, 'user_id').sql.replace(' AND user_id IN', ' WHERE user_id IN')}`, ...this.cohortClause(cohort, 'user_id').params), deviceLinked: n('SELECT COUNT(DISTINCT user_id) c FROM social_device_links WHERE 1=1', [], 'user_id'), eventsConnected: tracked ? this.count('SELECT COUNT(DISTINCT COALESCE(user_id,install_id)) c FROM analytics_events WHERE name=?', 'health_connect_connected') : null },
+      communities: { total: n('SELECT COUNT(*) c FROM communities WHERE 1=1', [], 'owner_id'), newInRange: n('SELECT COUNT(*) c FROM communities WHERE created_at>=?', [since], 'owner_id'), memberships: n('SELECT COUNT(*) c FROM community_memberships WHERE 1=1', [], 'user_id'), newMemberships: n('SELECT COUNT(*) c FROM community_memberships WHERE joined_at>=?', [since], 'user_id') },
+      challenges: {
+        communityActive: n("SELECT COUNT(*) c FROM free_challenges WHERE status='active' AND starts_on<=? AND ends_on>=?", [today, today], 'creator_id'), communityEnded: n('SELECT COUNT(*) c FROM free_challenges WHERE ends_on<?', [today], 'creator_id'),
+        sponsoredActive: n("SELECT COUNT(*) c FROM sponsored_challenges WHERE status='active' AND funding_status='confirmed' AND closed_at IS NULL AND starts_on<=? AND ends_on>=?", [today, today], 'sponsor_id'),
+        campaignsClosed: n('SELECT COUNT(*) c FROM sponsored_challenges WHERE closed_at IS NOT NULL OR ends_on<?', [today], 'sponsor_id'),
+        participantsJoined: n('SELECT COUNT(*) c FROM challenge_participations WHERE joined_at>=?', [since], 'user_id'),
+        completedAttempts: this.count(`SELECT COUNT(*) c FROM (${completedAttempts}) WHERE at>=?${uc('user_id').sql}`, since, ...uc('user_id').params), completedAttemptsAll: this.count(`SELECT COUNT(*) c FROM (${completedAttempts}) WHERE 1=1${uc('user_id').sql}`, ...uc('user_id').params),
+      },
+      campaigns: { total: n('SELECT COUNT(*) c FROM sponsored_challenges WHERE 1=1', [], 'sponsor_id'), funded: fundedAll.c, fundedShannons: fundedAll.s, fundedInRange: fundedIn.c, fundedInRangeShannons: fundedIn.s, rewardsPaidShannons: rewardsAll.s, rewardsPaidCount: rewardsAll.c, rewardsInRangeShannons: rewards.s, rewardsInRangeCount: rewards.c, pendingReviews: n("SELECT COUNT(*) c FROM testnet_demo_activity_evidence WHERE status='pending'", [], 'user_id') },
+      money: { depositsShannons: dep.s, deposits: dep.c, withdrawalsShannons: wd.s, withdrawals: wd.c, faucetShannons: fq.s, faucetDistributions: fq.c, rails: { fiber: 'Deposits, withdrawals, faucet payments and direct reward payments are Fiber payments.', internal: `${internalRewards} reward credit(s) in this period went to a Walk wallet balance: internal ledger accounting, not a Fiber payment.` } },
+      feedback: { open: this.count("SELECT COUNT(*) c FROM feedback f LEFT JOIN feedback_triage t ON t.feedback_id=f.id WHERE COALESCE(t.state,'open')='open'"), total: this.count('SELECT COUNT(*) c FROM feedback'), newInRange: this.count('SELECT COUNT(*) c FROM feedback WHERE created_at>=?', since) },
       availability: this.availability(),
-      downloads: { requests: m.acquisition?.downloadRequests ?? 0, note: 'Download requests, not installs.' },
+      downloads: { requests: this.count('SELECT COUNT(*) c FROM download_requests WHERE ts>=?', since), total: m.acquisition?.downloadRequests ?? 0, note: 'Download requests are link visits, not installs. Walk cannot see installs.' },
       trends: {
-        registrations: this.series('SELECT substr(created_at,1,10) d, COUNT(*) v FROM users WHERE created_at>=? GROUP BY d', days),
-        activeUsers: tracked ? this.series("SELECT substr(ts,1,10) d, COUNT(DISTINCT COALESCE(user_id,install_id)) v FROM analytics_events WHERE name IN ('app_open','screen_view') AND ts>=? GROUP BY d", days) : null,
-        faucet: this.series("SELECT substr(created_at,1,10) d, COUNT(*) v FROM faucet_requests WHERE status='settled' AND created_at>=? GROUP BY d", days),
+        registrations: this.trend('users', 'created_at', p, { cohort, userColumn: 'id' }),
+        activeUsers: tracked ? this.trend('analytics_events', 'ts', p, { where: "AND name IN ('app_open','screen_view')", distinctOf: 'COALESCE(user_id,install_id)', cohort }) : null,
+        faucet: this.trend('faucet_requests', 'created_at', p, { where: "AND status='settled'", cohort }),
       },
       recent: this.recentActivity(10),
     };
@@ -76,7 +123,7 @@ export class AdminViews {
   }
   users({ q = '', cohort = '', permission = '' } = {}) {
     const rows = this.db.prepare(`SELECT u.*, ${this.cohortSql('u')} cohort FROM users u WHERE lower(u.handle) LIKE ? OR lower(u.display_name) LIKE ? OR lower(u.email) LIKE ? ORDER BY u.created_at DESC LIMIT 300`).all(like(q), like(q), like(q));
-    const users = rows.filter(r => !cohort || r.cohort === cohort).map(r => {
+    const users = rows.filter(r => !cohort || r.cohort === cohort || (cohort === 'independent' && ['independent_tester', 'ordinary_user'].includes(r.cohort))).map(r => {
       const perms = this.admin.access.all(r.id);
       return { id: r.id, handle: r.handle, displayName: r.display_name, emailMasked: this.admin.mask(r.email), createdAt: r.created_at, lastActivity: this.lastActivity(r.id), cohort: r.cohort, status: Object.values(perms).some(p => p.source === 'restricted') ? 'restricted' : 'active', can: Object.fromEntries(Object.entries(perms).map(([k, v]) => [k, v.allowed])) };
     }).filter(u => !permission || u.can[permission]);
@@ -205,35 +252,45 @@ export class AdminViews {
   }
 
   // ---------------------------------------------------------------- analytics
-  analytics(range = '30d') {
-    const m = metrics(this.db, this.now()); const tracked = Boolean(m.trackingBegan); const since = this.rangeStart(range)?.toISOString() ?? '0000';
-    const distinct = name => (tracked ? this.count('SELECT COUNT(DISTINCT COALESCE(user_id,install_id)) c FROM analytics_events WHERE name=? AND ts>=?', name, since) : null);
-    const step = (label, value, source, note) => ({ label, value, source, note: value === null ? 'Insufficient data: no events collected yet.' : note ?? null });
-    const funnel = steps => steps.map((s, i) => ({ ...s, ofPrevious: i > 0 && s.value !== null && steps[i - 1].value ? Math.round((s.value / steps[i - 1].value) * 100) : null, ofFirst: i > 0 && s.value !== null && steps[0].value ? Math.round((s.value / steps[0].value) * 100) : null }));
-    const joined = this.count('SELECT COUNT(*) c FROM (SELECT user_id FROM free_challenge_participants UNION SELECT user_id FROM challenge_participations)');
-    const screens = tracked ? this.db.prepare("SELECT json_extract(props_json,'$.screen') s, COUNT(*) c, COUNT(DISTINCT COALESCE(user_id,install_id)) p FROM analytics_events WHERE name='screen_view' AND ts>=? GROUP BY s ORDER BY c DESC LIMIT 12").all(since) : [];
-    const eventCount = name => (tracked ? this.count('SELECT COUNT(*) c FROM analytics_events WHERE name=? AND ts>=?', name, since) : null);
+  analytics(range = '30d', cohort = '') {
+    const p = this.period(range); const since = p.since; const m = metrics(this.db, this.now()); const cov = this.coverage(m); const tracked = cov.dauOk;
+    const cc = col => this.cohortClause(cohort, col); const cnt = (sql, params = [], col = null) => { const c = col ? cc(col) : { sql: '', params: [] }; return this.count(sql + c.sql, ...params, ...c.params); };
+    const evDistinct = name => { if (!tracked) return null; const c = cc('user_id'); return this.count(`SELECT COUNT(DISTINCT COALESCE(user_id,install_id)) c FROM analytics_events WHERE name=? AND ts>=?${c.sql}`, name, since, ...c.params); };
+    const evCount = name => { if (!tracked) return null; const c = cc('user_id'); return this.count(`SELECT COUNT(*) c FROM analytics_events WHERE name=? AND ts>=?${c.sql}`, name, since, ...c.params); };
+    const step = (label, value, source, note) => ({ label, value, source, note: value === null ? 'Not measured: no events have been collected yet.' : note ?? null });
+    const funnel = steps => steps.map((s, i) => ({ ...s, ofPrevious: i > 0 && s.value !== null && steps[i - 1].value ? Math.round((s.value / steps[i - 1].value) * 100) : null }));
+    const hcUsers = 'SELECT user_id FROM social_daily_steps UNION SELECT user_id FROM testnet_demo_activity_evidence UNION SELECT user_id FROM verified_activity';
+    const hcc = cc('user_id');
+    const joined = this.count(`SELECT COUNT(*) c FROM (SELECT user_id FROM free_challenge_participants UNION SELECT user_id FROM challenge_participations) WHERE 1=1${hcc.sql}`, ...hcc.params);
+    const completed = this.count(`SELECT COUNT(DISTINCT user_id) c FROM (SELECT user_id FROM reward_claims WHERE status='paid' UNION SELECT user_id FROM milestone_claims UNION SELECT user_id FROM testnet_demo_activity_evidence WHERE status='approved') WHERE 1=1${hcc.sql}`, ...hcc.params);
+    const screens = tracked ? this.db.prepare(`SELECT json_extract(props_json,'$.screen') s, COUNT(*) c, COUNT(DISTINCT COALESCE(user_id,install_id)) p FROM analytics_events WHERE name='screen_view' AND ts>=?${cc('user_id').sql} GROUP BY s ORDER BY c DESC LIMIT 12`).all(since, ...cc('user_id').params) : [];
+    const activeSeries = tracked ? this.trend('analytics_events', 'ts', p, { where: "AND name IN ('app_open','screen_view')", distinctOf: 'COALESCE(user_id,install_id)', cohort }) : null;
     return {
-      range, trackingBegan: m.trackingBegan ?? null,
+      range: p.range, label: p.label, cohort, coverage: cov, trackingBegan: cov.trackingBegan,
       definitions: {
-        active: 'A person (account or install) who opened the app or a screen. Background polling and server requests are never counted.',
-        returning: 'Active on two or more different days since tracking began.',
-        downloads: 'Download link requests. Not installs; repeated downloads are not new users.',
-        funnels: 'Each step counts distinct people. Steps marked "database" use records that pre-date tracking; steps marked "events" exist only since tracking began, so early event funnels look smaller than reality.',
+        'Active': 'A person (account or install) who opened the app or a screen. Background polling and server requests are never counted.',
+        'Returning': 'Active on two or more different days since tracking began.',
+        'Download requests': 'Visits to the download link. Walk cannot see installs, so this is not an install count.',
+        'Funnels': 'Each step counts distinct people. "database" steps use records that pre-date tracking; "events" steps exist only since tracking began, so early event funnels look smaller than reality.',
+        'Health Connect connected': 'Walk sees Health Connect only when a person shares steps, submits activity evidence or links a device. People using it only on their own phone are invisible until the app reports "health_connect_connected" (instrumented from this release).',
+        'Completed attempts': 'A person who earned something in a sponsored challenge: a paid reward, a claimed milestone or approved evidence. Different from a closed campaign.',
+        'Cohort filter': 'Filters account-linked figures. Anonymous installs (no account yet) are excluded while a cohort is selected.',
       },
-      acquisition: { downloadRequests: m.acquisition?.downloadRequests ?? 0, registrations: this.count('SELECT COUNT(*) c FROM users WHERE created_at>=?', since) },
+      acquisition: { downloadRequests: this.count('SELECT COUNT(*) c FROM download_requests WHERE ts>=?', since), registrations: cnt('SELECT COUNT(*) c FROM users WHERE created_at>=?', [since], 'id') },
       funnels: [
-        { name: 'Getting started', steps: funnel([step('Registered', this.count('SELECT COUNT(*) c FROM users'), 'database'), step('Fitness data synced', this.count('SELECT COUNT(DISTINCT user_id) c FROM verified_activity'), 'database', 'People with verified activity on record (Health Connect).'), step('Joined a challenge', joined, 'database')]) },
-        { name: 'Wallet and funding', steps: funnel([step('Created a deposit invoice', this.count('SELECT COUNT(DISTINCT user_id) c FROM wallet_deposits'), 'database'), step('Deposit received', this.count("SELECT COUNT(DISTINCT user_id) c FROM wallet_deposits WHERE status='credited'"), 'database'), step('Funded a campaign', this.count("SELECT COUNT(DISTINCT sponsor_id) c FROM sponsored_challenges WHERE funding_status='confirmed'"), 'database'), step('Reward claimed', this.count('SELECT COUNT(DISTINCT user_id) c FROM reward_claims'), 'database')]) },
-        { name: 'App usage (events)', steps: funnel([step('Opened the app', distinct('app_open'), 'events'), step('Viewed a screen', distinct('screen_view'), 'events')]) },
+        { name: 'Getting started', steps: funnel([step('Registered', cnt('SELECT COUNT(*) c FROM users WHERE 1=1', [], 'id'), 'database'), step('Health Connect data reached Walk', this.count(`SELECT COUNT(*) c FROM (${hcUsers}) WHERE 1=1${hcc.sql}`, ...hcc.params), 'database', 'Steps shared, evidence submitted or activity verified.'), step('Joined a challenge', joined, 'database'), step('Earned something in a challenge', completed, 'database')]) },
+        { name: 'Wallet and funding', steps: funnel([step('Opened the wallet', evDistinct('wallet_opened'), 'events'), step('Created a deposit invoice', cnt('SELECT COUNT(DISTINCT user_id) c FROM wallet_deposits WHERE 1=1', [], 'user_id'), 'database'), step('Deposit received', cnt("SELECT COUNT(DISTINCT user_id) c FROM wallet_deposits WHERE status='credited'", [], 'user_id'), 'database'), step('Funded a campaign', cnt("SELECT COUNT(DISTINCT sponsor_id) c FROM sponsored_challenges WHERE funding_status='confirmed'", [], 'sponsor_id'), 'database'), step('Reward claimed', cnt('SELECT COUNT(DISTINCT user_id) c FROM reward_claims WHERE 1=1', [], 'user_id'), 'database')]) },
+        { name: 'Onboarding (events)', steps: funnel([step('Opened the app', evDistinct('app_open'), 'events'), step('Created an account', evDistinct('account_created'), 'events'), step('Connected Health Connect', evDistinct('health_connect_connected'), 'events'), step('First sync', evDistinct('first_sync'), 'events'), step('Joined a challenge', evDistinct('challenge_joined'), 'events')]) },
       ],
-      engagement: { dau: tracked ? m.engagement?.dau ?? null : null, wau: tracked ? m.engagement?.wau ?? null : null, mau: tracked ? m.engagement?.mau ?? null : null, returning: tracked ? this.returningUsers() : null, retention: m.engagement?.retention ?? null },
+      engagement: { dau: tracked ? this.activeSince(1, cohort) : null, wau: tracked ? this.activeSince(7, cohort) : null, mau: tracked ? this.activeSince(30, cohort) : null, returning: tracked ? this.returningUsers() : null, retention: m.engagement?.retentionD1 ? { d1: m.engagement.retentionD1, d7: m.engagement.retentionD7, d30: m.engagement.retentionD30 } : null },
+      activeSeries,
       features: screens.map(r => ({ screen: r.s, views: r.c, people: r.p })),
-      reliability: { apiErrors: eventCount('api_error'), syncFailures: eventCount('sync_failed'), bugReports: this.count("SELECT COUNT(*) c FROM feedback WHERE category='bug' AND created_at>=?", since) },
-      community: { communitiesCreated: this.count('SELECT COUNT(*) c FROM communities WHERE created_at>=?', since), memberships: this.count('SELECT COUNT(*) c FROM community_memberships WHERE joined_at>=?', since), friendships: this.count("SELECT COUNT(*) c FROM friendships WHERE status='accepted' AND created_at>=?", since) },
-      money: { receivedTestnet: this.count("SELECT COUNT(DISTINCT user_id) c FROM faucet_requests WHERE status='settled' AND created_at>=?", since), fundedCampaigns: this.count("SELECT COUNT(*) c FROM sponsored_challenges WHERE funding_status='confirmed' AND created_at>=?", since), rewardClaims: this.count('SELECT COUNT(*) c FROM reward_claims WHERE created_at>=?', since) },
+      reliability: { apiErrors: evCount('api_error'), syncFailures: evCount('sync_failed'), bugReports: this.count("SELECT COUNT(*) c FROM feedback WHERE category='bug' AND created_at>=?", since) },
+      community: { communitiesCreated: cnt('SELECT COUNT(*) c FROM communities WHERE created_at>=?', [since], 'owner_id'), memberships: cnt('SELECT COUNT(*) c FROM community_memberships WHERE joined_at>=?', [since], 'user_id'), friendships: cnt("SELECT COUNT(*) c FROM friendships WHERE status='accepted' AND created_at>=?", [since], 'requester_id') },
+      money: { receivedTestnet: cnt("SELECT COUNT(DISTINCT user_id) c FROM faucet_requests WHERE status='settled' AND created_at>=?", [since], 'user_id'), fundedCampaigns: cnt("SELECT COUNT(*) c FROM sponsored_challenges WHERE funding_status='confirmed' AND created_at>=?", [since], 'sponsor_id'), rewardClaims: cnt('SELECT COUNT(*) c FROM reward_claims WHERE created_at>=?', [since], 'user_id') },
     };
   }
+  activeSince(days, cohort) { const c = this.cohortClause(cohort, 'user_id'); return this.count(`SELECT COUNT(DISTINCT COALESCE(user_id,install_id)) c FROM analytics_events WHERE name IN ('app_open','screen_view') AND ts>=?${c.sql}`, new Date(this.now().getTime() - days * DAY).toISOString(), ...c.params); }
 
   // ---------------------------------------------------------------- availability and advanced
   availability() {

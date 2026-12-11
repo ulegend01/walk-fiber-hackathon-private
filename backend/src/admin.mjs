@@ -5,6 +5,8 @@ import { transaction } from './database.mjs';
 import { id, opaqueToken, sha256, verifyPassword } from './security.mjs';
 import { newSecret, otpauthUri, seal, unseal, verifyTotp } from './totp.mjs';
 
+/** Who an account belongs to. Only independent_tester and ordinary_user count as independent users. */
+export const COHORTS = ['founder_owner', 'team_member', 'internal_tester', 'independent_tester', 'ordinary_user', 'synthetic', 'unclassified'];
 export const ROLES = ['wallet_user', 'sponsor', 'reviewer', 'reward_participant', 'admin', 'super_admin'];
 export const ROLE_INFO = {
   wallet_user: 'Testnet wallet user: may open the Walk Wallet, deposit, claim and withdraw testnet CKB.',
@@ -287,7 +289,7 @@ export class AdminService {
   }
   setCohort(actor, userId, cohort, input = {}) {
     this.requireRole(actor, 'admin'); const reason = this.reasonOf(input);
-    if (!['development', 'owner_test', 'synthetic', 'independent', 'unclassified'].includes(cohort)) throw badRequest('Unknown cohort.');
+    if (!COHORTS.includes(cohort)) throw badRequest('Unknown cohort.');
     const before = this.db.prepare('SELECT cohort FROM user_cohorts WHERE user_id=?').get(userId)?.cohort ?? 'unclassified';
     this.db.prepare('INSERT INTO user_cohorts (user_id,cohort,set_by,set_at) VALUES (?,?,?,?) ON CONFLICT(user_id) DO UPDATE SET cohort=excluded.cohort,set_by=excluded.set_by,set_at=excluded.set_at').run(userId, cohort, actor.id, this.iso());
     this.audit(actor, 'cohort_set', 'user', userId, 'success', reason, { cohort: before }, { cohort });
