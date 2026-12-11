@@ -12,7 +12,7 @@ Two live testnet campaigns are open now. They use **free testnet CKB** (no real 
 | Share link | https://[HOSTNAME REDACTED]/c/chl_1eed5489-da04-41fb-a706-8549f94a5054 | https://[HOSTNAME REDACTED]/c/chl_5b5e7fc8-cfa9-440f-8302-19b5ecdd1355 |
 
 ## Do this
-1. Install or update Walk 1.4.3 from https://[HOSTNAME REDACTED] (Android, tap **Get Walk for Android**). Open Walk, create an account, and allow read-only step access in Health Connect.
+1. Install or update Walk 1.4.4 from https://[HOSTNAME REDACTED] (Android, tap **Get Walk for Android**). Open Walk, create an account, and allow read-only step access in Health Connect.
 2. Tap **Challenges**. Under **Sponsored** open a campaign. You can see the goal, dates, reward, and how many places are still open before you join.
 3. Tap **Join challenge**. Joining reserves your reward. Only steps after you join count.
 4. Walk. Your steps come from Health Connect on your phone.

@@ -114,3 +114,17 @@ test('milestone changes before anyone joins recalculate the maximum per person a
   ledgerBalanced(w);
 });
 const ledgerBalanced = w => assert.equal(BigInt(w.database.prepare('SELECT COALESCE(SUM(CAST(delta_shannons AS INTEGER)),0) s FROM wallet_ledger').get().s), 0n);
+
+test('FEEDBACK journey: a tester sends feedback, it is stored with user and time, an administrator reads it, reclassifies it and resolves it; nothing is deleted', () => {
+  const w = openWorld(); const tester = w.reg('tester'); const adminUser = w.reg('boss');
+  w.database.prepare("INSERT INTO user_roles (user_id,role,granted_by,reason,granted_at) VALUES (?,?,?,?,?)").run(adminUser.id, 'admin', 'test', 'test', new Date().toISOString());
+  const sent = w.service.submitFeedback(tester, { category: 'bug', message: 'Please add shareable images of milestones and wins.', screen: 'feedback', appVersion: '1.4.3' });
+  assert.ok(sent);
+  const list = w.admin.feedbackList(adminUser).items; assert.equal(list.length, 1);
+  assert.equal(list[0].state, 'open'); assert.match(list[0].handle, /tester/); assert.match(list[0].message, /shareable images/); assert.ok(Date.parse(list[0].created_at));
+  assert.throws(() => w.admin.feedbackList(tester), /permission/i, 'ordinary users cannot read feedback');
+  w.admin.triageFeedback(adminUser, list[0].id, { kind: 'suggestion', state: 'resolved', note: 'Planned: share cards' });
+  const after = w.admin.feedbackList(adminUser).items[0]; assert.equal(after.state, 'resolved'); assert.equal(after.kind, 'suggestion');
+  assert.equal(w.database.prepare('SELECT COUNT(*) c FROM feedback').get().c, 1, 'the original message is kept');
+  assert.equal(w.database.prepare("SELECT COUNT(*) c FROM admin_audit WHERE action='feedback_triaged'").get().c, 1);
+});

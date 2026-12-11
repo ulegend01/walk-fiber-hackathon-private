@@ -1,6 +1,6 @@
-# Message to forward to independent testers (Walk 1.4.3, alpha 3)
+# Message to forward to independent testers (Walk 1.4.4, alpha 3)
 
-Send this **only after** the public download is confirmed as 1.4.3 (see `RELEASE_1.4.3.md` for the checksum and the check). Download: https://[HOSTNAME REDACTED]/download/android . Page: https://[HOSTNAME REDACTED]
+Send this **only after** the public download is confirmed as 1.4.4 (see `RELEASE_1.4.4.md` for the checksum and the check). Download: https://[HOSTNAME REDACTED]/download/android . Page: https://[HOSTNAME REDACTED]
 
 ---
 
