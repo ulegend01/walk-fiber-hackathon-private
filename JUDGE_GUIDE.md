@@ -13,7 +13,7 @@ Every claim here can be checked against `FIBER_TESTNET_PAYMENT_PROOF.md`, the Wa
 | Step history, goals, streaks, records, achievements | **Real**, from Health Connect on a real phone | device tests |
 | Friends, communities, community challenges | **Real**, server-backed | automated tests; owner's two phones; no independent use measured yet |
 | Sponsored campaign funded by an **external Fiber invoice** | **Genuine Fiber payment**: Node A pays an invoice created by Walk's Node B | two live campaigns' funding invoices show `Paid` on Node B |
-| Reward paid to a participant's Fiber invoice | **Genuine Fiber payment** (2 paid claims recorded) | Admin, Money, Transactions |
+| Reward paid to a participant's Fiber invoice | **Genuine Fiber payment: 1 claim** has a stored Fiber payment hash. A second claim is recorded as paid **without** a stored hash, so it is not counted as proof | Admin, Money, Transactions |
 | Testnet faucet deposit | **Genuine Fiber payment** Node A to Node B (1 CKB on 2026-12-11, credited exactly once) | Admin, Money, Faucet |
 | Wallet balances, funding a campaign **from the wallet**, claiming a reward **to the wallet** | **Internal ledger** (double-entry, custodial, testnet). Not a Fiber payment until someone withdraws | Wallet reconciliation on the Money page; backend tests |
 | Withdrawal to an external Fiber invoice | Implemented and tested with a mock node; genuine live use is limited by testers not having a Fiber wallet | `CAMPAIGN_TEST_PLAN.md` limitation |
