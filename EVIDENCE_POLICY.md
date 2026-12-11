@@ -29,4 +29,4 @@ Nothing is stored and the nonce is not consumed beyond what the check requires.
 - No qualifying entries remain after exclusions
 
 ## Review
-The sponsor reviewer compares the evidence with the Health Connect history on the reviewer's own device. Hard checks cannot be overridden; every action is audited.
+The reviewer must confirm (a checkbox, enforced as a required true value by the server) that they compared the records with the participant’s Health Connect history on the participant’s device. The server cannot verify that comparison. Hard checks cannot be overridden; every action is audited. See EVIDENCE_AUDIT.md.

@@ -27,7 +27,7 @@ export function ShareSheet({ data, visible, onClose }: { data: ShareCard | null;
   const pick = (v: ShareStyle) => { setShareStyle(v); setStyle(v); };
   async function render() {
     if (!ref.current) throw new Error('The picture is not ready yet.');
-    return captureRef(ref, { format: 'png', quality: 1, result: 'tmpfile', width: CARD_W * 3, height: cardHeight(format) * 3 });
+    return captureRef(ref, { format: 'png', quality: 1, result: 'tmpfile', fileName: `walk-${data?.kind ?? 'card'}-${style}-${format}`, width: CARD_W * 3, height: cardHeight(format) * 3 });
   }
   async function send() {
     setBusy('share'); setError(''); setNote('');
