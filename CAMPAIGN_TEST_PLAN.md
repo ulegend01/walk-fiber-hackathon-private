@@ -23,14 +23,14 @@ Your wallet holds 1 CKB. Both campaigns together cost 0.8 CKB. Get more testnet 
 
 1. **Independent people** install the current release, register themselves, allow Health Connect, and join your community (create one: Social → Communities → Create; share the invite).
 2. They create a deposit and get testnet CKB from the faucet themselves (this also tests the faucet under real use).
-3. You: Wallet → Sponsor a campaign → create A, **pay from wallet**; create B the same way. Both turn "Active" at once.
-4. They open Challenges → the campaign → **Join**. (Check "places left" falls.)
+3. You: Wallet → **Sponsor** → **Create a campaign** → create A, **Fund this campaign** from your wallet; create B the same way. Both turn "Active" at once.
+4. They open Challenges → the campaign → **Join challenge**. (Check "places left" falls.)
 5. They **walk**. [ACTIVITY TOTAL REDACTED] is about 3-4 minutes. Only steps after joining count.
-6. They open the campaign → **Send activity for review**.
-7. You: Review → open each submission → look at times and step counts → **Approve** (or reject with a note).
-8. They tap **Claim reward** (A) or **Claim milestones** (B). Wallet shows the credit and a receipt (Wallet → transaction).
+6. They open the campaign → **Share Health Connect activity for test review**.
+7. You: campaign → **Open evidence review** → open each submission → look at times and step counts → **Approve** (or **Reject** / **Request more evidence**).
+8. They tap **Claim your reward** (A) or **Claim reached milestones to Walk Wallet** (B). Wallet shows the credit and a receipt (Wallet → transaction).
 9. Someone withdraws to an external Fiber wallet (see limitation below).
-10. After the end date you close the campaign (Wallet → campaign → Close and recover unused funds).
+10. After the end date you close the campaign (from your Wallet, the campaign shows a close/recover option once it has ended: check the wording on your build).
 
 ## Mark the people in Walk Admin
 

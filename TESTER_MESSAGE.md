@@ -16,15 +16,15 @@ Hi! I'm building **Walk**, an Android app that turns your everyday steps into go
 - When asked for step access, tap **Allow**. Walk only reads step totals.
 
 **2. Get free test money (3 minutes, no crypto knowledge needed)**
-- Tap the wallet icon (top right of Home) → **Deposit** → choose an amount (try 5) → **Create deposit request**.
+- Tap the wallet icon (top right of Home) → **Deposit** → choose an amount (try 5) → **Generate payment request**.
 - Tap **Get testnet CKB (Walk faucet)**. A page opens: tap **Request testnet CKB**. Come back to Walk: your balance updates by itself within a few seconds. You can leave the screen and return later; your request stays under "Pending deposits".
 
 **3. Join a challenge**
-- Challenges tab → open any challenge → **Join**. Walk after you join; only steps taken after joining count.
+- Challenges tab → open any challenge → **Join challenge**. Walk after you join; only steps taken after joining count.
 
 **4. Sponsor your own tiny campaign (optional, 5 minutes)**
-- Wallet → **Sponsor a campaign**. Try: [ACTIVITY TOTAL REDACTED], reward 0.1 test CKB, 3 places, a one-day window. Fund it from your wallet balance. Share the campaign with a friend (Walk's Share button) and ask them to join.
-- When they send their activity, you **review and approve** it in Walk. They then tap **Claim reward** and the money lands in their wallet. Nobody can approve their own activity.
+- Wallet → **Sponsor** → **Create a campaign**. Try: [ACTIVITY TOTAL REDACTED], reward 0.1 test CKB, 3 places, a one-day window. Fund it with **Fund this campaign** (from your wallet balance). Tell a friend to open Challenges and join it.
+- When they tap **Share Health Connect activity for test review**, you open the campaign, tap **Open evidence review** and **Approve** it. They then tap **Claim your reward** and the money lands in their wallet. Nobody can approve their own activity.
 
 **5. Social:** add a friend by username in Social, or create/join a community. Both are optional.
 
