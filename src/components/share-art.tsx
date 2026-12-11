@@ -86,8 +86,8 @@ function BoldCard({ h, H, story }: { h: Hero; H: number; story: boolean }) {
     <View style={s.row}><Text style={[s.wordmark, { color: t.b }]}>walk.</Text>{h.testnet ? <Text style={[s.chip, { backgroundColor: t.b, color: t.a }]}>TEST NETWORK</Text> : null}</View>
     <View style={{ flex: 1, justifyContent: 'center' }}>
       <Text style={[s.tag, { backgroundColor: t.b, color: t.a }]}>{h.eyebrow.toUpperCase()}</Text>
-      <Text adjustsFontSizeToFit numberOfLines={1} style={[s.boldNum, { color: t.b, fontSize: story ? 120 : 104 }]}>{h.big}</Text>
-      <Text style={s.boldUnit}>{h.unit.toUpperCase()}</Text>
+      <Text adjustsFontSizeToFit numberOfLines={1} style={[s.boldNum, { color: t.b, fontSize: (story ? 120 : 104) * (h.big.length <= 2 ? 1.5 : h.big.length === 3 ? 1.25 : 1) }]}>{h.big}</Text>
+      <Text adjustsFontSizeToFit numberOfLines={2} style={[s.boldUnit, { width: h.bars ? '100%' : '60%' }]}>{h.unit.toUpperCase()}</Text>
       <View style={[s.rule, { backgroundColor: t.b }]} />
       {h.caption ? <Text adjustsFontSizeToFit numberOfLines={2} style={[s.boldCaption, { width: h.bars ? '100%' : '64%' }]}>{h.caption}</Text> : null}
       {h.dots ? <View style={{ marginTop: 12 }}><Dots on={h.dots} onColor={t.b} offColor="rgba(255,255,255,0.25)" /><Text style={s.dotsLabel}>{h.dotsLabel}</Text></View> : null}
@@ -121,7 +121,6 @@ function PlayfulCard({ h, H, story }: { h: Hero; H: number; story: boolean }) {
     <Svg pointerEvents="none" width={CARD_W} height={H} style={StyleSheet.absoluteFill}>
       <Circle cx={CARD_W - 20} cy={30} r={96} fill={t.b} /><Circle cx={30} cy={H - 40} r={80} fill="#FFFFFF" opacity={0.35} />
       <Star x={40} y={H * 0.22} r={11} color="#FFFFFF" /><Star x={CARD_W - 44} y={H * 0.52} r={9} color={t.a} /><Star x={CARD_W * 0.5} y={H - 24} r={7} color="#FFFFFF" />
-      <Path d={`M20 ${H * 0.4} q10 -12 20 0 t20 0 t20 0`} stroke={t.a} strokeWidth={3} fill="none" strokeLinecap="round" />
     </Svg>
     <View style={s.row}><Text style={[s.wordmark, { color: t.a }]}>walk.</Text>{h.testnet ? <Text style={[s.chip, { backgroundColor: t.a, color: '#FFFFFF' }]}>TEST NETWORK</Text> : null}</View>
     <View style={{ flex: 1, justifyContent: 'center', alignItems: 'center' }}>
@@ -161,7 +160,7 @@ function CampaignCard({ card, story }: { card: Extract<ShareCard, { kind: 'campa
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12, marginTop: 14 }}>
         <CoverArt cover={card.cover} size={50} />
         <View style={{ flex: 1 }}>
-          <Text adjustsFontSizeToFit minimumFontScale={0.7} numberOfLines={1} style={s.invite}>{`YOU'RE INVITED${card.organizer ? ` BY ${card.organizer.toUpperCase()}` : ''}`}</Text>
+          <Text style={s.invite}>YOU&apos;RE INVITED</Text>{card.organizer ? <Text numberOfLines={2} style={s.by}>by {card.organizer}</Text> : null}
           <Text adjustsFontSizeToFit minimumFontScale={0.6} numberOfLines={story ? 4 : 3} style={[s.campTitle, { fontSize: story ? 24 : 21 }]}>{card.title}</Text>
         </View>
       </View>
@@ -204,7 +203,7 @@ const s = StyleSheet.create({
   playNum: { fontWeight: '900', letterSpacing: -2, width: '100%', textAlign: 'center' }, playUnit: { fontSize: 15, fontWeight: '900' }, playCaption: { fontSize: 20, fontWeight: '900', marginTop: 14, textAlign: 'center' }, playFoot: { fontSize: 11, fontWeight: '800', textAlign: 'center' },
   shadow: { textShadowColor: 'rgba(0,0,0,0.55)', textShadowOffset: { width: 0, height: 2 }, textShadowRadius: 8 },
   ovEyebrow: { color: '#FFFFFF', fontSize: 12, fontWeight: '800', letterSpacing: 2.5 }, ovNum: { color: '#FFFFFF', fontWeight: '900', letterSpacing: -4, width: '100%' }, ovUnit: { color: '#FFFFFF', fontSize: 14, fontWeight: '800', letterSpacing: 3 }, ovCaption: { color: '#FFFFFF', fontSize: 16, fontWeight: '600', marginTop: 6 }, ovMark: { color: LIME, fontSize: 22, fontWeight: '900' }, ovFine: { color: '#FFFFFF', fontSize: 10, fontWeight: '700' },
-  invite: { color: '#CFE3D8', fontSize: 11, fontWeight: '800', letterSpacing: 1.2 }, campTitle: { color: '#FFFFFF', fontWeight: '900', letterSpacing: -0.4, lineHeight: 26, marginTop: 3 },
+  by: { color: '#CFE3D8', fontSize: 11, fontWeight: '600', marginTop: 1 }, invite: { color: '#CFE3D8', fontSize: 11, fontWeight: '800', letterSpacing: 1.2 }, campTitle: { color: '#FFFFFF', fontWeight: '900', letterSpacing: -0.4, lineHeight: 26, marginTop: 3 },
   poolLabel: { color: '#33423A', fontSize: 11, fontWeight: '900', letterSpacing: 1.8 }, poolBig: { color: FOREST, fontWeight: '900', letterSpacing: -1.5, marginTop: 2 },
   facts: { flexDirection: 'row', gap: 10, marginTop: 8 }, fact: { backgroundColor: '#FFFFFF', borderColor: colors.border, borderRadius: 14, borderWidth: 1, flex: 1, padding: 10 }, factV: { color: FOREST, fontSize: 16, fontWeight: '900' }, factL: { color: '#4C5B53', fontSize: 10, marginTop: 2 },
   campLine: { color: colors.ink, fontSize: 13, fontWeight: '600', marginTop: 6 },
