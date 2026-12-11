@@ -93,3 +93,9 @@ Documents exist (`SUBMISSION_PACKAGE_FINAL.md` and others, some written earlier 
 - Backend deployed 11 Dec 19:37; Round test campaigns set to development visibility; organizer view, plain transaction labels and payment states for deposits, funding and faucet added.
 - Not yet verified: live claim of milestone 2 (needs 2 more real steps), the 1.4.7 app run against the new backend (no second device/emulator; covered by a field-contract test only).
 - Budget unchanged: 6.3 of 10 CKB used.
+
+## Update: live claim verified (11 Dec 2026, evening)
+- Bug found by the owner on device: resubmitting activity was refused because the phone resends all records, including ones already reviewed (also in another campaign). Fixed server-side (own already-reviewed records are set aside; target counts earlier approved steps) and deployed twice with safe restarts; test count 151.
+- Verified live: new evidence of [ACTIVITY TOTAL REDACTED] approved by the synthetic sponsor; Wallet showed 0.25 CKB ready; Claim credited milestones 2 and 3 to the Walk Wallet; balance +0.25 CKB; lifetime earned now 0.30 CKB wallet + 0.10 CKB Fiber.
+- Still open: UX of the resubmit button (hard to find, label says review is complete); 1.4.7 app not run against new backend (contract test only); Wallet claim for fixed and highest-only models verified by tests, not live.
+- Candidate: build 62 on the phone (versionCode 18, SHA-256 51dd3250...56d2), not published.

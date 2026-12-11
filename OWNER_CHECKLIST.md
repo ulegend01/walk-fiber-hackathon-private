@@ -4,7 +4,7 @@ One short list. None of it blocks development; I keep working while you do these
 
 ## Decisions and approvals
 1. **Done, no action:** backend deployed 11 Dec 19:37 (safe restart, snapshot kept); the three Round test campaigns are now development visibility.
-2. **Wallet claim, last step (about 2 minutes):** walk about 10 more steps with the phone, open the [ACTIVITY GOAL VALUE REDACTED] ladder campaign, tap "Submit my activity". Tell me when done; I approve it as the synthetic sponsor, then you open Wallet and tap Claim (0.10 CKB, milestone 2). I verify the result.
+2. **Done, no action:** the live Wallet claim journey was verified on your phone (11 Dec): 395 new steps approved, Wallet showed 0.25 CKB ready, Claim credited milestones 2 and 3, the balance rose by 0.25 CKB and the row became "In wallet".
 2b. **Publish 1.4.8?** Not before the checks and your explicit approval. The current candidate is not published.
 3. **Repository access for judges** (code may stay private but must be available to them): choose how. Nothing has been uploaded.
 4. **Register on CKBoost** and watch for the "final quest" that opens in the last week.
