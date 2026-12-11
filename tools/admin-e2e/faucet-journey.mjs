@@ -69,6 +69,16 @@ await step('ownership protection: with proof required, a stranger holding someon
   await page.waitForFunction(() => !document.getElementById('go').disabled, { timeout: 8000 }); await page.click('#go'); await page.waitForFunction(() => /settled|sent|received|added/i.test(document.getElementById('result').innerText), { timeout: 15000 });
   host('policy', '--ticket', 'false', '--reason', 'isolated journey: restore optional ownership proof');
 });
+await step('with ownership proof required, the public page says "Start in Walk" up front and does not ask for an invoice paste; with it optional the paste box returns', async () => {
+  host('policy', '--ticket', 'true', '--reason', 'isolated journey: page wording check');
+  await open(`${BASE}/faucet`); await page.waitForFunction(() => !document.getElementById('needwalk').hidden, { timeout: 8000 });
+  const state = await page.evaluate(() => ({ needHidden: document.getElementById('needwalk').hidden, invoiceHidden: document.getElementById('invoicecard').hidden, link: document.getElementById('openwalk').getAttribute('href') }));
+  must(!state.needHidden && state.invoiceHidden, 'Start in Walk card must replace the paste box'); must(/^walklab:\/\//.test(state.link), 'Open Walk deep link');
+  await page.screenshot({ path: resolve(SHOTS, 'faucet-start-in-walk.png') });
+  host('policy', '--ticket', 'false', '--reason', 'isolated journey: restore optional ownership proof');
+  await open(`${BASE}/faucet`); await new Promise(r => setTimeout(r, 1200));
+  must(await page.evaluate(() => document.getElementById('needwalk').hidden && !document.getElementById('invoicecard').hidden), 'paste box shown when proof is optional');
+});
 await step('a restricted account is refused by the faucet and the wallet', async () => {
   const carol = await register('carol'); const d = (await api('POST', '/v1/wallet/deposits', carol, { amountShannons: '100000000' })).json; must(d.invoice, 'carol deposit');
   const db = (await import('node:sqlite')).DatabaseSync; const handle = new db(resolve(root, 'backend/runtime/iso/mock.sqlite')); const uid = handle.prepare("SELECT id FROM users WHERE email LIKE ?").get(`carol${stamp}%`).id;

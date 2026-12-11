@@ -19,10 +19,12 @@ type Challenge = {
   id: string; title: string; description: string; target_steps: number; reward_per_user?: string; reward_slots?: { total: number; remaining: number; explicit?: boolean }; claim_deadline?: string | null; allocation?: { policy: 'guaranteed-places' | 'first-valid-claim'; note: string; places?: { total: number; taken: number; available: number }; maxPerParticipantShannons?: string; yours?: { reservedShannons: string; claimedShannons: string; releasedShannons: string; remainingShannons: string } | null; closed?: boolean }; reward_model?: string; max_reward_per_person?: string; my_review?: { state: string; submittedAt: string; dueAt: string; decidedAt: string | null; resolvedByEscalation: boolean; claimUntil: string | null; reviewerRequest: string | null } | null; milestones?: { totals?: { maxPerPersonShannons: string; earnedShannons?: string; claimedShannons?: string; claimableShannons?: string; stillPossibleShannons?: string; next?: { title: string; targetSteps: number; remainingSteps: number } | null }; mode: 'cumulative' | 'highest'; maxRewarded: number | null; rewardedSoFar: number; items: { index: number; title: string; targetSteps: number; rewardShannons: string; reached: boolean | null; claimed: boolean }[] } | null;
   budget_shannons?: string; reserved_shannons?: string; paid_shannons?: string;
   funding_status?: string; status?: string; phase?: string; sponsor_name?: string;
+  lifecycle?: Lifecycle; updates?: { summary: string; at: string }[];
   participant_count?: number; joined?: number; claimed?: number; can_manage_funding?: boolean;
   starts_on?: string; ends_on?: string; verified_steps?: number; joined_at?: string | null; funding_invoice?: string;
   activity_policy?: 'testnet-demo-human-review'; activity_review_status?: 'not-submitted' | 'pending' | 'approved' | 'rejected' | null;
 };
+import type { Lifecycle } from '../../src/components/campaign';
 function poolIsExhausted(challenge: Challenge) {
   try {
     if (challenge.budget_shannons == null || !challenge.reward_per_user) return false;
@@ -152,14 +154,16 @@ export default function ChallengeDetailRoute() {
   const canSubmitDemoActivity = demoParticipant && !['pending', 'approved'].includes(demoStatus);
   const hostedId = detail?.id ?? String(id);
   const hostedTitle = detail?.title ?? challenge.title;
-  const phaseLabel = isLocal ? (localStatus?.state === 'completed' ? 'COMPLETED' : localStatus?.state === 'expired' ? 'NOT COMPLETED' : joined ? 'IN PROGRESS' : 'READY TO JOIN') : phase === 'active' ? 'IN PROGRESS' : phase === 'upcoming' ? (funded === false && detail ? 'FUNDING IN PROGRESS' : 'COMING UP') : phase.toUpperCase();
+  const life = detail?.lifecycle;
+  const phaseLabel = isLocal ? (localStatus?.state === 'completed' ? 'COMPLETED' : localStatus?.state === 'expired' ? 'NOT COMPLETED' : joined ? 'IN PROGRESS' : 'READY TO JOIN') : life ? life.label.toUpperCase() : phase === 'active' ? 'IN PROGRESS' : phase === 'upcoming' ? (funded === false && detail ? 'FUNDING IN PROGRESS' : 'COMING UP') : phase.toUpperCase();
+  const organizer = life?.role === 'organizer';
 
   return <SafeAreaView edges={['top']} style={styles.screen}>
     <ScrollView contentContainerStyle={styles.content}>
       <Back onPress={() => router.back()} />
       <ActivityAccessNotice />
       <View style={styles.hero}>
-        <View style={styles.heroTop}><StatusPill label={phaseLabel} tone={phase === 'active' || (isLocal && joined) ? 'success' : phase === 'upcoming' || phase === 'funding' ? 'warning' : 'neutral'} />{detail?.sponsor_name ? <Text style={styles.byline}>with {detail.sponsor_name}</Text> : <Text style={styles.byline}>a free Walk challenge</Text>}</View>
+        <View style={styles.heroTop}><StatusPill label={phaseLabel} tone={life ? (life.state === 'open' ? 'success' : ['upcoming', 'awaiting_funding', 'full'].includes(life.state) ? 'warning' : 'neutral') : phase === 'active' || (isLocal && joined) ? 'success' : phase === 'upcoming' || phase === 'funding' ? 'warning' : 'neutral'} />{detail?.sponsor_name ? <Text style={styles.byline}>with {detail.sponsor_name}</Text> : <Text style={styles.byline}>a free Walk challenge</Text>}</View>
         <Text style={styles.title}>{challenge.title}</Text><Text style={styles.description}>{challenge.description}</Text>
         {detail ? <View style={styles.heroMeta}><View style={styles.heroMetaItem}><Users color={colors.lime} size={16}/><Text style={styles.heroMetaText}>{detail.participant_count ?? 0} participants</Text></View><View style={styles.heroMetaItem}><CalendarDays color={colors.lime} size={16}/><Text style={styles.heroMetaText}>{detail.starts_on ? formatDate(detail.starts_on) : 'Dates pending'} — {detail.ends_on ? formatDate(detail.ends_on) : ''}</Text></View></View> : <View style={styles.heroMeta}><View style={styles.heroMetaItem}><CalendarDays color={colors.lime} size={16}/><Text style={styles.heroMetaText}>{local?.durationDays} days · on this phone</Text></View></View>}
       </View>
@@ -183,7 +187,11 @@ export default function ChallengeDetailRoute() {
       {!isLocal && detail && detail.funding_status !== 'confirmed' ? <View style={styles.waitPanel}><Text style={styles.waitTitle}>Waiting for sponsor funding</Text><Text style={styles.waitCopy}>This challenge stays closed until the full reward pool has been received.</Text>{detail.funding_invoice ? <><Text style={styles.invoiceLabel}>Funding invoice</Text><Text selectable style={styles.invoice}>{detail.funding_invoice}</Text><ActionButton label="Share funding invoice" onPress={shareInvoice} tone="light" /></> : null}{canVerifyFunding ? <ActionButton busy={busy} label="Check payment status" onPress={verifyFunding} tone="dark" /> : null}</View> : null}
       {error && !demoParticipant ? <Text style={styles.error}>{error}</Text> : null}
       {isLocal && !joined ? <ActionButton busy={busy} label="Join free challenge" onPress={join} /> : null}
-      {!isLocal && detail?.phase === 'active' && !joined ? <ActionButton busy={busy} label="Join challenge" onPress={join} /> : null}
+      {!isLocal && detail && !joined && !organizer && life?.canJoin ? <ActionButton busy={busy} label="Join challenge" onPress={join} /> : null}
+      {!isLocal && detail && !joined && !organizer && life && !life.canJoin && funded ? <View style={styles.pool}><Text style={styles.poolTitle}>{life.label}</Text><Text style={styles.poolNote}>{life.joinNote}</Text></View> : null}
+      {!isLocal && detail && !joined && !organizer && !life && detail.phase === 'active' ? <ActionButton busy={busy} label="Join challenge" onPress={join} /> : null}
+      {!isLocal && organizer ? <ActionButton label="Manage campaign" onPress={() => router.push({ pathname: '/campaign-manage', params: { id: hostedId } })} /> : null}
+      {!isLocal && detail?.updates?.length ? <View style={styles.pool}><Text style={styles.poolTitle}>Updates from the organizer</Text>{detail.updates.map(u => <Text key={u.at} style={styles.poolNote}>{formatDate(u.at.slice(0, 10))}: {u.summary}</Text>)}</View> : null}
       {!isLocal && detail && detail.funding_status === 'confirmed' ? <ActionButton label="Share this campaign" tone="light" onPress={() => void shareCampaign()} /> : null}
       {!isLocal && detail?.milestones ? <View style={styles.pool}><Text style={styles.poolTitle}>Milestone rewards</Text>
         <Text style={styles.poolNote}>{detail.milestones.mode === 'cumulative' ? 'Each milestone you reach pays its own reward, once.' : 'Only the highest milestone you reach is paid, once the campaign ends or you reach the top one.'} {detail.milestones.maxRewarded ? `${detail.milestones.rewardedSoFar} of ${detail.milestones.maxRewarded} reward places taken.` : ''}</Text>

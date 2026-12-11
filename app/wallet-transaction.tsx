@@ -29,7 +29,7 @@ export default function WalletTransaction() {
         <View style={styles.hero}><TxIcon kind={detail.kind} size={56} /><Text style={styles.kind}>{KIND_LABEL[detail.kind] ?? detail.kind}</Text>
           <Text style={[styles.amount, { color: delta < 0n ? '#9B2C2C' : colors.moss }]}>{delta > 0n ? '+' : ''}{ckb(delta)}</Text><Pill text="COMPLETED" tone="good" /></View>
         <View style={styles.card}>
-          <Row k="Date"><Text style={styles.v}>{new Date(detail.at).toLocaleString()}</Text></Row>
+          <Row k="Date"><Text style={styles.v}>{new Date(detail.at).toLocaleString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit' })}</Text></Row>
           <Row k="Type of movement"><Text style={[styles.v, { textAlign: 'right' }]}>{detail.fiberPaymentHash ? 'Fiber network payment' : 'Internal wallet entry'}</Text></Row>
           {detail.feeShannons ? <Row k="Fee"><Text style={styles.v}>{ckb(detail.feeShannons)}</Text></Row> : null}
         </View>

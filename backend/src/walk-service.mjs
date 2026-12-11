@@ -1,4 +1,6 @@
 import { Buffer } from 'node:buffer';
+import { CampaignManager } from './campaign-management.mjs';
+import { campaignLifecycle, legacyPhase, rewardSummary } from './campaign-lifecycle.mjs';
 import { canonicalJson, hashPassword, id, opaqueToken, sha256, verifyPassword } from './security.mjs';
 import { fromHex } from './fiber-client.mjs';
 import { transaction } from './database.mjs';
@@ -27,6 +29,7 @@ export class WalkService {
     this.payoutWorkerRunning = false;
     this.loginFailures = new Map();
     this.wallet = new WalkWallet(this, { enabled: walletEnabled });
+    this.campaigns = new CampaignManager(this);
   }
 
   register(input) {
@@ -1483,7 +1486,9 @@ export class WalkService {
       const viaWallet = challenge.funding_invoice === 'walk-wallet';
       return { ...base, status: 'funded', receipt: viaWallet
         ? { mechanism: 'Paid from your Walk Wallet balance. This is an internal ledger entry, not a Fiber payment.', fiberPaymentHash: null }
-        : { mechanism: 'Paid by a genuine Fiber payment from an external wallet.', fiberPaymentHash: challenge.funding_payment_hash } };
+        : { mechanism: this.db.prepare("SELECT 1 FROM faucet_requests WHERE ref_kind='campaign_funding' AND ref_id=? AND status='settled'").get(challengeId)
+            ? 'Paid by a genuine Fiber payment from the Walk testnet faucet (a Walk-operated node, not an independent wallet).'
+            : 'Paid by a genuine Fiber payment from an outside wallet.', fiberPaymentHash: challenge.funding_payment_hash } };
     }
     const expiresAt = new Date(new Date(challenge.created_at).getTime() + 86_400_000).toISOString();
     let status = 'awaiting-payment';
@@ -1533,12 +1538,24 @@ export class WalkService {
   }
 
   /** What anyone holding a shared link may see: only campaigns that are funded, open to everyone and not scoped to a community. No people, no money movements. */
+  /** Shared lifecycle for a campaign as seen by one person (or nobody). See campaign-lifecycle.mjs. */
+  lifecycleFor(challenge, { userId = null, joined = false, claimed = false } = {}) {
+    const reserved = challenge.allocation_mode === 'reserved-at-join';
+    const placesTaken = Number(reserved ? this.db.prepare('SELECT COUNT(*) c FROM reward_places WHERE challenge_id=?').get(challenge.id).c
+      : this.db.prepare("SELECT COUNT(*) c FROM reward_claims WHERE challenge_id=? AND status IN ('queued','paying','paid')").get(challenge.id).c);
+    let rewardRoom;
+    if (reserved) rewardRoom = BigInt(challenge.budget_shannons) - BigInt(challenge.reserved_shannons) - BigInt(challenge.paid_shannons) >= BigInt(challenge.max_per_participant ?? 0);
+    else { const r = fixedRewardSlots({ budget: challenge.budget_shannons, rewardPerUser: challenge.reward_per_user, reserved: challenge.reserved_shannons, paid: challenge.paid_shannons }); rewardRoom = Number(r.remainingSlots) > 0 && (challenge.max_rewarded == null || placesTaken < challenge.max_rewarded); }
+    return campaignLifecycle({ challenge, today: this.iso().slice(0, 10), placesTaken, rewardRoom, isSponsor: Boolean(userId) && challenge.sponsor_id === userId, joined, claimed });
+  }
+
   publicCampaignCard(challengeId) {
     const c = this.db.prepare("SELECT * FROM sponsored_challenges WHERE id=? AND funding_status='confirmed' AND community_id IS NULL").get(String(challengeId ?? ''));
     if (!c) return null;
     const taken = Number(this.db.prepare('SELECT COUNT(*) n FROM reward_places WHERE challenge_id=?').get(c.id).n);
     const milestones = this.db.prepare('SELECT title,target_steps,reward_shannons FROM campaign_milestones WHERE challenge_id=? ORDER BY idx').all(c.id);
-    return { id: c.id, title: c.title, description: String(c.description ?? '').slice(0, 280), targetSteps: c.target_steps, startsOn: c.starts_on, endsOn: c.ends_on, rewardPerUser: c.reward_per_user, milestoneMode: c.milestone_mode ?? null, milestones, placesTotal: c.max_rewarded ?? null, placesLeft: c.max_rewarded == null ? null : Math.max(0, c.max_rewarded - taken), status: c.status, closed: Boolean(c.closed_at), windowMinutes: c.window_minutes ?? null };
+    return { id: c.id, title: c.title, description: String(c.description ?? '').slice(0, 280), targetSteps: c.target_steps, startsOn: c.starts_on, endsOn: c.ends_on, rewardPerUser: c.reward_per_user, milestoneMode: c.milestone_mode ?? null, milestones, placesTotal: c.max_rewarded ?? null, placesLeft: c.max_rewarded == null ? null : Math.max(0, c.max_rewarded - taken), status: c.status, closed: Boolean(c.closed_at), windowMinutes: c.window_minutes ?? null,
+      lifecycle: this.lifecycleFor(c), rewardSummary: rewardSummary({ milestones, mode: c.milestone_mode, targetSteps: c.target_steps, rewardPerUser: c.reward_per_user, maxPerPerson: c.allocation_mode === 'reserved-at-join' && c.max_per_participant ? c.max_per_participant : c.reward_per_user }), organizer: this.db.prepare('SELECT display_name FROM users WHERE id=?').get(c.sponsor_id)?.display_name ?? null };
   }
 
   /** Background: confirms campaigns whose external funding invoice has been paid, without the sponsor having to reopen the app. */
@@ -1565,10 +1582,8 @@ export class WalkService {
     const participantCount = Number(this.db.prepare('SELECT COUNT(*) count FROM challenge_participations WHERE challenge_id=?').get(challengeId).count);
     const claimed = Boolean(this.db.prepare('SELECT 1 FROM reward_claims WHERE challenge_id=? AND user_id=?').get(challengeId, user.id));
     const today = this.iso().slice(0, 10);
-    const phase = challenge.funding_status !== 'confirmed' ? 'funding'
-      : challenge.status === 'cancelled' ? 'cancelled'
-      : challenge.status === 'completed' || challenge.ends_on < today ? 'completed'
-      : challenge.starts_on > today ? 'upcoming' : 'active';
+    const lifecycle = this.lifecycleFor(challenge, { userId: user.id, joined, claimed });
+    const phase = legacyPhase(lifecycle);
     const verifiedSteps = joined ? this.activityStepsForChallenge(user.id, challenge) : 0;
     const demoReview = joined ? this.demoReviewStatus(user, challenge) : null;
     const demoPolicyVisible = this.isDemoParticipantId(user, challenge.id) || this.isDemoReviewer(user, challenge);
@@ -1592,13 +1607,15 @@ export class WalkService {
       budget_shannons: challenge.budget_shannons,
       reserved_shannons: challenge.reserved_shannons,
       paid_shannons: challenge.paid_shannons,
-      funding_status: challenge.funding_status, status: challenge.status, phase,
+      funding_status: challenge.funding_status, status: challenge.status, phase, lifecycle,
+      reward_summary: rewardSummary({ milestones: challenge.milestone_mode ? this.db.prepare('SELECT target_steps FROM campaign_milestones WHERE challenge_id=?').all(challenge.id) : [], mode: challenge.milestone_mode, targetSteps: challenge.target_steps, rewardPerUser: challenge.reward_per_user, maxPerPerson: challenge.allocation_mode === 'reserved-at-join' && challenge.max_per_participant ? challenge.max_per_participant : challenge.reward_per_user }),
       sponsor_name: this.db.prepare('SELECT display_name FROM users WHERE id=?').get(challenge.sponsor_id).display_name,
       participant_count: participantCount, joined: Number(joined), claimed: Number(claimed),
       verified_steps: verifiedSteps,
       joined_at: joined ? (this.db.prepare('SELECT joined_at FROM challenge_participations WHERE challenge_id=? AND user_id=?').get(challenge.id, user.id)?.joined_at ?? null) : null,
       window_minutes: challenge.window_minutes ?? null,
       ...(demoPolicyVisible ? { activity_review_status: demoReview?.status ?? null, activity_policy: 'testnet-demo-human-review' } : {}),
+      updates: this.campaigns.publicUpdates(challenge.id),
       funded: challenge.funding_status === 'confirmed',
       can_manage_funding: challenge.sponsor_id === user.id,
       ...(challenge.sponsor_id === user.id ? { funding_invoice: challenge.funding_invoice, funding_payment_hash: challenge.funding_payment_hash } : {}),
@@ -1638,8 +1655,11 @@ export class WalkService {
     this.assertChallengeAccess(user, challenge);
     if (challenge.sponsor_id === user.id) throw forbidden('Sponsors cannot claim rewards from their own challenge.');
     if (challenge.status !== 'active' || challenge.funding_status !== 'confirmed') throw bad('Challenge is not funded and active.');
-    const today = this.iso().slice(0, 10);
-    if (challenge.starts_on > today || challenge.ends_on < today) throw bad('Challenge is outside its participation dates.');
+    const alreadyIn = Boolean(this.db.prepare('SELECT 1 FROM challenge_participations WHERE challenge_id=? AND user_id=?').get(challengeId, user.id));
+    if (!alreadyIn) {
+      const life = this.lifecycleFor(challenge, { userId: user.id });
+      if (!life.canJoin) { if (life.state === 'full') throw conflict(life.joinNote); throw bad(life.joinNote); }
+    }
     if (challenge.allocation_mode === 'reserved-at-join') {
       // Joining takes a guaranteed reward place and reserves the participant's maximum entitlement. Order of joining (not of claiming) decides who has a place.
       transaction(this.db, () => {

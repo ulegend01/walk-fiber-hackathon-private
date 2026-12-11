@@ -1,0 +1,116 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+
+import { AdminService } from '../src/admin.mjs';
+import { openDatabase } from '../src/database.mjs';
+import { MockFiber } from '../test-env/mock-fiber.mjs';
+import { WalkService } from '../src/walk-service.mjs';
+
+const CKB = 100_000_000n; const DAY = 86_400_000;
+const iso = d => d.toISOString().slice(0, 10);
+
+/** Ordinary registered people only: no allow-list, no policy file, no roles granted by hand. Only the default access policies are opened. */
+function openWorld({ open = true } = {}) {
+  const database = openDatabase(':memory:'); const fiber = new MockFiber(); const clock = { now: null };
+  const service = new WalkService({ walletEnabled: true, database, fiber, attestation: { async verify() { throw new Error('unavailable'); } }, rewardNetwork: 'testnet', networkVerifier: async () => true, now: () => clock.now ?? new Date() });
+  const admin = new AdminService({ service, adminKey: 'c'.repeat(64), faucet: null, fiber }); service.admin = admin;
+  if (open) admin.access.updateSettings('policy-test', { walletAccess: 'everyone', campaignAccess: 'wallet_users', rewardParticipation: 'wallet_users', newSponsorCap: { mode: 'none', shannons: '0' } });
+  let n = 0; const reg = name => { n += 1; const s = service.register({ email: `${name}@walk.test`, password: 'a-secure-password', displayName: name, handle: `${name}_${n}` }); return service.authenticate(s.token); };
+  let rec = 0;
+  const evidence = (walker, challengeId, steps, minutesAgo = 30) => {
+    rec += 1; const now = clock.now ?? new Date(); let end = new Date(now.getTime() - minutesAgo * 60000); let start = new Date(end.getTime() - 18 * 60000);
+    if (iso(start) !== iso(end)) { end = new Date(Date.parse(`${iso(end)}T00:00:00Z`) - 60000); start = new Date(end.getTime() - 18 * 60000); }
+    const nonce = service.issueTestnetDemoActivityNonce(walker, challengeId).nonce;
+    return service.submitTestnetDemoActivity(walker, challengeId, { nonce, timezone: 'UTC', deviceId: `install-${walker.id.slice(-6)}`, records: [{ recordId: `rec-${rec}`, dataOrigin: 'com.android.healthconnect.phone.test', recordingMethod: 2, startTime: start.toISOString(), endTime: end.toISOString(), count: steps }] });
+  };
+  const join = (walker, id) => { const real = clock.now; clock.now = new Date(Date.now() - 3 * 3600000); try { service.joinChallenge(walker, id); } finally { clock.now = real; } };
+  const campaign = async (sponsor, extra) => { const c = await service.createSponsoredChallenge(sponsor, { description: 'Open-access test campaign', startsOn: iso(new Date(Date.now() - DAY)), endsOn: iso(new Date(Date.now() + 5 * DAY)), targetSteps: 300, claimDeadline: iso(new Date(Date.now() + 12 * DAY)), ...extra }); await service.verifyChallengeFunding(sponsor, c.id); return c; };
+  return { database, service, admin, fiber, clock, reg, evidence, join, campaign };
+}
+
+const upcoming = (w, sponsor, extra = {}) => w.campaign(sponsor, { title: 'Gentle walk', startsOn: iso(new Date(Date.now() + DAY)), endsOn: iso(new Date(Date.now() + 7 * DAY)), claimDeadline: iso(new Date(Date.now() + 14 * DAY)),
+  cumulative: true, milestones: [{ targetSteps: 500, rewardShannons: '10000000' }, { targetSteps: 1000, rewardShannons: '20000000' }], maxRewardedParticipants: 3, budgetShannons: String(CKB), ...extra });
+
+test('a funded, upcoming campaign is "upcoming" (not active), and joining is refused with a note saying when it opens', async () => {
+  const w = openWorld(); const s = w.reg('org'); const a = w.reg('alice'); const c = await upcoming(w, s);
+  const d = w.service.challengeDetail(a, c.id);
+  assert.equal(d.funding_status, 'confirmed'); assert.equal(d.lifecycle.funding, 'funded'); assert.equal(d.lifecycle.state, 'upcoming'); assert.equal(d.phase, 'upcoming');
+  assert.match(d.lifecycle.joinNote, /cannot be reserved early/); assert.throws(() => w.service.joinChallenge(a, c.id), /cannot be reserved early/);
+  assert.equal(d.reward_summary.headline, '2 milestones · 500–1,000 steps'); assert.equal(d.reward_summary.maxPerPerson, '30000000');
+  assert.equal(w.service.challengeDetail(s, c.id).lifecycle.role, 'organizer');
+});
+
+test('manage page explains what can change; before anyone joins nearly everything is editable', async () => {
+  const w = openWorld(); const s = w.reg('org'); const c = await upcoming(w, s);
+  const m = w.service.campaigns.describe(s, c.id);
+  assert.equal(m.fields.title.editable, true); assert.equal(m.fields.startsOn.editable, true); assert.equal(m.fields.rewards.editable, true); assert.equal(m.canCancel, true);
+  assert.throws(() => w.service.campaigns.describe(w.reg('stranger'), c.id), /organizer/i, 'only the organizer, enforced on the server');
+});
+
+test('preview then apply: raising places and budget takes the extra from the wallet in one step, and history records it', async () => {
+  const w = openWorld(); const s = w.reg('org'); const c = await upcoming(w, s);
+  // wallet is empty: the increase is refused with a clear shortfall and nothing moves
+  const need = { changes: { maxPlaces: 5 } };
+  const p0 = w.service.campaigns.preview(s, c.id, need);
+  assert.equal(p0.ok, false); assert.match(p0.problems[0], /deposit more/i); assert.equal(p0.additionalFundingShannons, '50000000');
+  await assert.rejects(w.service.campaigns.amend(s, c.id, { ...need, confirm: true }), /deposit more|wallet/i);
+  assert.equal(w.database.prepare('SELECT max_rewarded m FROM sponsored_challenges WHERE id=?').get(c.id).m, 3);
+  // give the organizer money (a ledger deposit, as a settled deposit would)
+  w.service.wallet.post('test:deposit', 'wallet_deposit', 'x', [{ account: 'external:fiber', delta: -CKB }, { account: `user:${s.id}:available`, delta: CKB }]);
+  const done = await w.service.campaigns.amend(s, c.id, { ...need, confirm: true });
+  assert.equal(done.applied, true); const row = w.database.prepare('SELECT max_rewarded m,budget_shannons b FROM sponsored_challenges WHERE id=?').get(c.id);
+  assert.equal(row.m, 5); assert.equal(BigInt(row.b), CKB + 50_000_000n);
+  assert.equal(w.service.wallet.balance(`campaign:${c.id}:escrow`), CKB + 50_000_000n); assert.equal(w.service.wallet.available(s.id), CKB - 50_000_000n);
+  const hist = w.service.campaigns.history(c.id); assert.equal(hist.length, 1); assert.equal(hist[0].fundingDeltaShannons, '50000000'); assert.ok(hist[0].changes.some(x => x.field === 'places' && x.from === 3 && x.to === 5));
+  ledgerBalanced(w);
+  // reducing returns only money nobody is owed: liability is 5 x 0.3 = 1.5 CKB, so the budget cannot drop below that
+  const low = w.service.campaigns.preview(s, c.id, { changes: { budgetShannons: String(CKB) } }); assert.equal(low.ok, false); assert.match(low.problems[0], /cannot be lower/);
+  const cut = await w.service.campaigns.amend(s, c.id, { changes: { maxPlaces: 3, budgetShannons: String(CKB) }, confirm: true });
+  assert.equal(cut.applied, true); assert.equal(w.service.wallet.available(s.id), CKB); ledgerBalanced(w);
+  assert.equal(w.service.wallet.balance(`campaign:${c.id}:escrow`), CKB);
+});
+
+test('participants are protected: once someone has joined, rewards, requirements, start date and places cannot be reduced; extensions and added places can', async () => {
+  const w = openWorld(); const s = w.reg('org'); const a = w.reg('alice');
+  const c = await w.campaign(s, { title: 'Running', startsOn: iso(new Date(Date.now() - DAY)), cumulative: false, milestones: undefined, rewardPerUser: String(CKB / 2n), maxRewardedParticipants: 2, budgetShannons: String(CKB), targetSteps: 300 });
+  w.join(a, c.id);
+  const bad = changes => w.service.campaigns.preview(s, c.id, { changes });
+  for (const [changes, re] of [[{ rewardShannons: String(CKB / 4n) }, /rewards cannot change/], [{ targetSteps: 900 }, /only be lowered/], [{ startsOn: iso(new Date(Date.now() + 3 * DAY)) }, /start date cannot change/], [{ endsOn: iso(new Date(Date.now() + DAY)) }, /only be extended/], [{ maxPlaces: 0 }, /whole number|already taken/]]) {
+    const p = bad(changes); assert.equal(p.ok, false, JSON.stringify(changes)); assert.match(p.problems.join(' '), re);
+  }
+  assert.equal(bad({ title: 'A clearer name', description: 'Updated text' }).ok, true);
+  assert.equal(bad({ targetSteps: 200 }).ok, true, 'a lower step goal helps participants');
+  const ext = await w.service.campaigns.amend(s, c.id, { changes: { endsOn: iso(new Date(Date.now() + 9 * DAY)), claimDeadline: iso(new Date(Date.now() + 16 * DAY)) }, confirm: true });
+  assert.equal(ext.applied, true); assert.match(w.service.challengeDetail(a, c.id).updates[0].summary, /extended/i, 'participants see the update');
+  assert.equal(w.service.challengeDetail(a, c.id).max_reward_per_person, String(CKB / 2n));
+  await assert.rejects(w.service.campaigns.cancel(s, c.id, { confirm: true }), /./, 'a started campaign with participants cannot be cancelled');
+  ledgerBalanced(w);
+});
+
+test('cancel before start with nobody joined returns the whole funding once; a second cancel and strangers are refused', async () => {
+  const w = openWorld(); const s = w.reg('org'); const c = await upcoming(w, s);
+  await assert.rejects(w.service.campaigns.cancel(w.reg('stranger'), c.id, { confirm: true }), /organizer/i);
+  const out = await w.service.campaigns.cancel(s, c.id, { confirm: true });
+  assert.equal(out.cancelled, true); assert.equal(w.service.wallet.available(s.id), CKB); assert.equal(w.service.wallet.balance(`campaign:${c.id}:escrow`), 0n);
+  assert.equal(w.service.challengeDetail(s, c.id).lifecycle.state, 'cancelled'); ledgerBalanced(w);
+  await assert.rejects(w.service.campaigns.cancel(s, c.id, { confirm: true }), /./);
+  assert.equal(w.service.campaigns.history(c.id)[0].kind, 'cancel', 'financial history stays');
+});
+
+test('a join that lands between preview and apply is respected: protection is re-checked inside the transaction', async () => {
+  const w = openWorld(); const s = w.reg('org'); const a = w.reg('alice'); const c = await upcoming(w, s, { startsOn: iso(new Date(Date.now() - DAY)) });
+  const input = { changes: { rewardShannons: undefined, milestones: [{ targetSteps: 500, rewardShannons: '20000000' }, { targetSteps: 1000, rewardShannons: '20000000' }] }, confirm: true };
+  assert.equal(w.service.campaigns.preview(s, c.id, { changes: input.changes }).problems.length > 0, true, 'started campaign: reward changes refused');
+  w.join(a, c.id);
+  await assert.rejects(w.service.campaigns.amend(s, c.id, input), /rewards cannot change/);
+});
+
+test('milestone changes before anyone joins recalculate the maximum per person and replace the ladder', async () => {
+  const w = openWorld(); const s = w.reg('org'); const c = await upcoming(w, s);
+  const changes = { maxPlaces: 1, milestones: [{ targetSteps: 400, rewardShannons: '10000000' }, { targetSteps: 800, rewardShannons: '20000000' }, { targetSteps: 1600, rewardShannons: '30000000' }] };
+  const p = w.service.campaigns.preview(s, c.id, { changes }); assert.equal(p.ok, true); assert.equal(p.after.maxPerPersonShannons, '60000000'); assert.equal(p.additionalFundingShannons, '0');
+  await w.service.campaigns.amend(s, c.id, { changes, confirm: true });
+  const d = w.service.challengeDetail(s, c.id); assert.equal(d.reward_summary.count, 3); assert.equal(d.max_reward_per_person, '60000000');
+  ledgerBalanced(w);
+});
+const ledgerBalanced = w => assert.equal(BigInt(w.database.prepare('SELECT COALESCE(SUM(CAST(delta_shannons AS INTEGER)),0) s FROM wallet_ledger').get().s), 0n);

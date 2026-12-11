@@ -41,7 +41,7 @@ admin.faucet = faucet;
 const allowedOrigins = String(process.env.WALK_ALLOWED_ORIGINS ?? '').split(',').map(value => value.trim()).filter(Boolean);
 const publicHtml = readFileSync(resolve('backend', 'public', 'index.html'), 'utf8');
 const publicScript = readFileSync(resolve('backend', 'public', 'app.js'), 'utf8');
-const androidApkPath = resolve('artifacts', 'Walk-1.4.3-arm64.apk');
+const androidApkPath = resolve('artifacts', 'Walk-1.4.4-arm64.apk');
 const server = createHttpServer({ service, allowedOrigins, publicHtml, publicScript, androidApkPath, requireHttps: process.env.WALK_REQUIRE_HTTPS === 'true', admin, faucet, platformSecret, adminLoopbackOnly: process.env.WALK_ADMIN_LOOPBACK_ONLY === 'true' });
 // Process diagnostics: a heartbeat file lets the next start say whether the previous run ended cleanly, and why this one began.
 {

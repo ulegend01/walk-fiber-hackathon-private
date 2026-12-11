@@ -40,7 +40,7 @@ export async function handlePlatform({ request, response, url, readBody, service
     if (!faucet) return json(response, 404, { error: 'The faucet is not available.' });
     if (method === 'GET' && path === '/faucet/api/info') {
       const s = await faucet.snapshot();
-      return json(response, 200, { open: s.enabled && !s.paused, paused: s.paused, network: 'CKB testnet (Fiber)', asset: 'CKB (testnet, no real-world value)', remainingBudgetShannons: s.remainingBudgetShannons, perRequestMaxShannons: s.perRequestMaxShannons });
+      return json(response, 200, { open: s.enabled && !s.paused, paused: s.paused, network: 'CKB testnet (Fiber)', asset: 'CKB (testnet, no real-world value)', remainingBudgetShannons: s.remainingBudgetShannons, perRequestMaxShannons: s.perRequestMaxShannons, requiresWalk: Boolean(faucet.service.admin?.access.settings().faucetRequireTicket) });
     }
     if (method === 'POST' && path === '/faucet/api/decode') { const b = await readBody(); return json(response, 200, faucet.publicDecode(await faucet.decode(b.invoice, { requesterHash: requester, requestedAmount: b.amountShannons ?? null, ticket: b.ticket ?? null }))); }
     if (method === 'POST' && path === '/faucet/api/request') { const b = await readBody(); return json(response, 200, await faucet.request(b.invoice, { requesterHash: requester, requestedAmount: b.amountShannons ?? null, ticket: b.ticket ?? null })); }

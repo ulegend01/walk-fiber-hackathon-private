@@ -4,7 +4,8 @@
   const api = async (path, body) => { const r = await fetch(path, { method: body ? 'POST' : 'GET', headers: { 'content-type': 'application/json' }, body: body ? JSON.stringify(body) : undefined }); const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error(j.error || 'Something went wrong. Please try again.'); return j; };
   let timer = null, current = '', busy = false, ticket = '';
   const show = (el, on) => { el.hidden = !on; };
-  async function info() { try { const i = await api('/faucet/api/info'); $('state').textContent = i.open ? `Open. Up to ${fmt(i.perRequestMaxShannons)} per request. Faucet left: ${fmt(i.remainingBudgetShannons)}.` : (i.paused ? 'The faucet is paused right now. Please come back later.' : 'The faucet is not open yet.'); } catch (e) { $('state').textContent = e.message; } }
+  let requiresWalk = false;
+  async function info() { try { const i = await api('/faucet/api/info'); requiresWalk = Boolean(i.requiresWalk); $('state').textContent = i.open ? `Open. Up to ${fmt(i.perRequestMaxShannons)} per request. Faucet left: ${fmt(i.remainingBudgetShannons)}.` : (i.paused ? 'The faucet is paused right now. Please come back later.' : 'The faucet is not open yet.'); } catch (e) { $('state').textContent = e.message; } }
   async function decode() {
     const invoice = $('invoice').value.trim(); current = invoice; $('go').disabled = true; show($('result'), false);
     if (!invoice) { show($('details'), false); return; }
@@ -31,5 +32,8 @@
   // Walk can pass the invoice in the URL fragment (#invoice=...). Fragments are never sent to any server; we remove it from the address bar right away.
   const fragParams = new URLSearchParams(location.hash.slice(1)); const frag = fragParams.get('invoice'); ticket = fragParams.get('ticket') || '';
   if (frag) { $('invoice').value = frag; history.replaceState(null, '', location.pathname); decode(); }
-  info();
+  info().then(() => {
+    // With ownership protection on, a visitor without a ticket cannot be paid: say so first, before asking them to paste anything.
+    if (requiresWalk && !ticket) { show($('needwalk'), true); show($('invoicecard'), false); }
+  });
 })();

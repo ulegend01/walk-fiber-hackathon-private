@@ -15,12 +15,14 @@ import { loadLocalChallengeViews, type LocalChallengeView } from '../../src/data
 import { colors } from '../../src/theme';
 
 type Phase = 'active' | 'upcoming' | 'completed' | 'funding' | 'cancelled';
+import { earnLine, goalLine, type Lifecycle, type RewardSummary } from '../../src/components/campaign';
 type SponsoredChallenge = {
   id: string; title: string; description: string; target_steps: number; reward_per_user: string; max_reward_per_person?: string; reward_model?: string;
   budget_shannons: string; paid_shannons: string; funding_status: 'pending' | 'confirmed' | 'failed';
   status: 'draft' | 'active' | 'completed' | 'cancelled'; phase: Phase; sponsor_name: string;
   participant_count: number; joined: number; claimed: number; can_manage_funding?: boolean;
   starts_on: string; ends_on: string; verified_steps: number;
+  lifecycle?: Lifecycle; reward_summary?: RewardSummary;
 };
 type Others = { id: string; title: string; template: string; kind: 'total' | 'days'; target: number; state: string; participantCount: number; joined: boolean; progress: number; participation: string; endsOn: string };
 type Tab = 'discover' | 'mine';
@@ -89,13 +91,16 @@ export default function ChallengesRoute() {
     const places = (c as unknown as { allocation?: { places?: { available?: number } } }).allocation?.places;
     const full = !joined && places?.available === 0; // every guaranteed place is reserved: joining is closed
     const reached = joined && c.verified_steps >= c.target_steps;
-    const state: Filter = c.phase === 'upcoming' ? 'upcoming' : c.phase === 'completed' ? 'completed' : 'active';
-    const pill = Number(c.claimed) > 0 ? 'REWARD CLAIMED' : reached ? 'TARGET REACHED' : joined ? (state === 'completed' ? 'ENDED' : 'IN PROGRESS') : state === 'upcoming' ? 'COMING UP' : state === 'completed' ? 'ENDED' : full ? 'FULL' : 'OPEN';
+    const life = c.lifecycle;
+    const state: Filter = life ? (life.state === 'upcoming' ? 'upcoming' : ['ended_claims', 'completed', 'closed'].includes(life.state) ? 'completed' : 'active') : c.phase === 'upcoming' ? 'upcoming' : c.phase === 'completed' ? 'completed' : 'active';
+    const pill = Number(c.claimed) > 0 ? 'REWARD CLAIMED' : reached ? 'TARGET REACHED' : joined ? (state === 'completed' ? 'ENDED' : 'IN PROGRESS') : life ? life.label.toUpperCase() : state === 'upcoming' ? 'COMING UP' : state === 'completed' ? 'ENDED' : full ? 'FULL' : 'OPEN';
+    const mine = life?.role === 'organizer';
+    const placesText = places?.available !== undefined && life && ['open', 'upcoming'].includes(life.state) ? ` · ${places.available} place${places.available === 1 ? '' : 's'} left` : '';
     items.push({ key: `r-${c.id}`, category: 'sponsored', title: c.title, art: 'summit', joined, state,
-      meta: `${Number(c.target_steps).toLocaleString()} steps · ${shortDate(c.starts_on)} to ${shortDate(c.ends_on)} · by ${c.sponsor_name}`,
-      pill, tone: Number(c.claimed) > 0 || reached ? 'success' : joined ? 'success' : 'neutral',
+      meta: `${goalLine(c.reward_summary, Number(c.target_steps))} · ${shortDate(c.starts_on)} to ${shortDate(c.ends_on)} · by ${mine ? 'you' : c.sponsor_name}`,
+      pill, tone: Number(c.claimed) > 0 || reached ? 'success' : joined ? 'success' : life?.state === 'open' ? 'success' : life && ['upcoming', 'full'].includes(life.state) ? 'warning' : 'neutral',
       progress: joined ? Math.min(1, c.verified_steps / Math.max(1, c.target_steps)) : undefined, progressText: joined ? `${Number(c.verified_steps).toLocaleString()} of ${Number(c.target_steps).toLocaleString()} verified steps` : undefined,
-      reward: c.reward_model === 'milestones-cumulative' ? `Earn up to ${formatCkb(c.max_reward_per_person ?? c.reward_per_user)} CKB testnet in total` : c.reward_model === 'milestones-highest' ? `Highest milestone pays, up to ${formatCkb(c.max_reward_per_person ?? c.reward_per_user)} CKB testnet` : `Up to ${formatCkb(c.max_reward_per_person ?? c.reward_per_user)} CKB testnet`, people: c.participant_count, onPress: () => router.push({ pathname: '/challenges/[id]', params: { id: c.id } }) });
+      reward: `${earnLine(c.reward_summary, c.reward_per_user)}${placesText}`, people: c.participant_count, onPress: () => router.push({ pathname: '/challenges/[id]', params: { id: c.id } }) });
   }
   const pendingFunding = isSponsor ? sponsored.filter(challenge => challenge.phase === 'funding' && challenge.can_manage_funding) : [];
   const shown = items.filter(item => (tab === 'mine' ? item.joined : !item.joined) && item.state === filter);
@@ -151,7 +156,7 @@ export default function ChallengesRoute() {
         </View>;
       })}
       {!shown.length && !loading && account ? <StatePanel title={tab === 'mine' ? 'Nothing here yet' : 'No challenges to discover here'} body={tab === 'mine' ? 'Challenges you join show up here with your progress.' : 'Start one for friends or a community, or join with a code.'} action={<ActionButton label="Create a challenge" onPress={() => router.push('/community-challenges/new')} />} /> : null}
-      {isSponsor ? <Pressable accessibilityRole="button" onPress={() => router.push('/test-challenges')} style={styles.devLink}><Text style={styles.devLinkText}>Developer tools: quick test challenges (never counted in achievements or rewards)</Text></Pressable> : null}
+      {isSponsor && __DEV__ ? <Pressable accessibilityRole="button" onPress={() => router.push('/test-challenges')} style={styles.devLink}><Text style={styles.devLinkText}>Developer tools: quick test challenges (never counted in achievements or rewards)</Text></Pressable> : null}
       <Text style={styles.privacy}>Reward progress uses shared activity only after device verification. Steps entered by hand never qualify.</Text>
     </ScrollView>
   </SafeAreaView>;

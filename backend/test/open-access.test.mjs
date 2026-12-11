@@ -108,7 +108,7 @@ test('a shared campaign link shows the public facts (places left, goal, reward) 
   const base = `http://127.0.0.1:${server.address().port}`;
   const page = await fetch(`${base}/c/${c.id}`); const html = await page.text();
   assert.equal(page.status, 200); assert.match(html, /2 of 3 reward places left/); assert.match(html, /300 steps/); assert.match(html, /0\.1 CKB/); assert.match(html, new RegExp(`walklab://challenges/${c.id}`));
-  assert.doesNotMatch(html, /<b>walk<\/b>/, 'titles are escaped'); assert.doesNotMatch(html, /sharer|walker|@walk\.test/, 'no people are named');
+  assert.doesNotMatch(html, /<b>walk<\/b>/, 'titles are escaped'); assert.doesNotMatch(html, /walker|@walk\.test/, 'participants and emails are never named; only the organizer is');
   assert.equal((await fetch(`${base}/c/chl_00000000-0000-0000-0000-000000000000`)).status, 404);
 });
 

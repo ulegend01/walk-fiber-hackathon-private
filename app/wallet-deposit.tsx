@@ -10,8 +10,10 @@ import { KeyboardAwareScrollView } from '../src/components/keyboard';
 import { Pill } from '../src/components/walletUi';
 import { ActionButton } from '../src/components/ui';
 import { colors } from '../src/theme';
+import { niceDateTime } from '../src/components/campaign';
+import { emitDataChanged } from '../src/data/refresh';
 
-type Deposit = { id: string; amountShannons: string; asset?: string; status: string; invoice?: string; createdAt?: string; removedFromList?: boolean; returnOfOriginalReward?: boolean; expiresAt: string; network: string };
+type Deposit = { id: string; amountShannons: string; asset?: string; status: string; invoice?: string; createdAt?: string; removedFromList?: boolean; returnOfOriginalReward?: boolean; expiresAt: string; network: string; creditedAt?: string | null; txnId?: string | null };
 const PRESETS = ['1', '2', '5', '10'];
 const countdown = (iso: string, now: number) => { const s = Math.max(0, Math.floor((new Date(iso).getTime() - now) / 1000)); return `${Math.floor(s / 3600)}h ${String(Math.floor((s % 3600) / 60)).padStart(2, '0')}m`; };
 
@@ -45,12 +47,14 @@ export default function WalletDeposit() {
     return () => clearInterval(timer);
   }, [deposit]);
   const done = deposit?.status === 'credited';
+  const [balance, setBalance] = useState<string | null>(null);
+  useEffect(() => { if (done) { emitDataChanged('wallet'); apiRequest<{ availableShannons?: string }>('/v1/wallet').then(w => setBalance(w.availableShannons ?? null)).catch(() => undefined); } }, [done]);
   return <SafeAreaView style={styles.safe} edges={['top', 'bottom']}>
     <View style={styles.header}><Pressable accessibilityLabel="Back" hitSlop={10} onPress={() => router.back()}><ArrowLeft color={colors.forest} size={22} /></Pressable><Text style={styles.title}>Deposit</Text><View style={{ width: 22 }} /></View>
     <KeyboardAwareScrollView contentContainerStyle={styles.content}>
       <View style={styles.assetRow}><View><Text style={styles.label}>Asset</Text><Text style={styles.value}>CKB</Text></View><View style={{ alignItems: 'flex-end' }}><Text style={styles.label}>Network</Text><Text style={styles.value}>Fiber testnet</Text></View></View>
       {done ? null : <HowToPay />}
-      {done ? <View style={styles.success}><CheckCircle2 color={colors.moss} size={44} /><Text style={styles.successTitle}>Deposit received</Text><Text style={styles.successBody}>{ckb(deposit?.amountShannons)} was added to your wallet.</Text><ActionButton label="Back to wallet" onPress={() => router.replace('/wallet')} /></View>
+      {done ? <View style={styles.success}><CheckCircle2 color={colors.moss} size={44} /><Text style={styles.successTitle}>Deposit received</Text><Text style={styles.successBody}>{ckb(deposit?.amountShannons)} was added to your wallet.</Text>{balance !== null ? <Text style={styles.successBody}>Available balance: {ckb(balance)}</Text> : null}<Text style={styles.small}>{deposit?.creditedAt ? niceDateTime(deposit.creditedAt) : ''} · {deposit?.network ?? 'CKB testnet'}</Text>{deposit?.txnId ? <ActionButton label="View receipt" tone="light" onPress={() => router.push({ pathname: '/wallet-transaction', params: { id: deposit.txnId! } })} /> : null}<ActionButton label="Back to wallet" onPress={() => router.replace('/wallet')} /></View>
       : !deposit ? <>
         <View style={styles.methods}><View style={[styles.method, styles.methodOn]}><Text style={styles.methodTitle}>Fiber invoice</Text><Text style={styles.methodSub}>Instant</Text></View><View style={[styles.method, { opacity: 0.55 }]}><Text style={styles.methodTitle}>On-chain CKB</Text><Pill text="COMING SOON" /></View></View>
         <Text style={styles.label}>Amount</Text>
@@ -60,7 +64,7 @@ export default function WalletDeposit() {
       </> : <>
         <Pill text={deposit.status === 'expired' ? 'EXPIRED' : 'WAITING FOR PAYMENT'} tone={deposit.status === 'expired' ? 'neutral' : 'warn'} />
         <InvoiceReceive invoice={deposit.invoice ?? ''} amountShannons={deposit.amountShannons} expiresAt={deposit.expiresAt} status={deposit.status} network={deposit.network} />
-        <Text style={styles.small}>{deposit.status === 'expired' ? 'This request expired.' : `Created ${deposit.createdAt ? new Date(deposit.createdAt).toLocaleString() : ''}. Expires in ${countdown(deposit.expiresAt, now)}. Your balance changes only after Fiber confirms the payment.`}</Text>
+        <Text style={styles.small}>{deposit.status === 'expired' ? 'This request expired.' : `Created ${deposit.createdAt ? niceDateTime(deposit.createdAt) : ''}. Expires in ${countdown(deposit.expiresAt, now)}. Your balance changes only after Fiber confirms the payment.`}</Text>
         {deposit.status === 'pending' ? <>
           <ActionButton label={checking ? 'Checking…' : 'Check payment status'} tone="light" busy={checking} onPress={() => void recheck()} />
           {deposit.invoice ? <ActionButton label="Get testnet CKB (Walk faucet)" onPress={() => void openFaucet()} /> : null}

@@ -10,17 +10,21 @@ import { KeyboardAwareScrollView } from '../src/components/keyboard';
 import { ActionButton } from '../src/components/ui';
 import { emitDataChanged, useRefreshOn } from '../src/data/refresh';
 import { colors } from '../src/theme';
+import { ckbText, earnLine, goalLine, niceDay, type Lifecycle, type RewardSummary } from '../src/components/campaign';
+import { Share } from 'react-native';
 
 type Funding = { title: string; amountShannons: string; network: string; status: string; invoice?: string; expiresAt?: string; receivingLiquidity?: string; note?: string; receipt?: { mechanism: string; fiberPaymentHash: string | null } };
+type Detail = { id: string; title: string; starts_on: string; ends_on: string; target_steps: number; reward_per_user?: string; max_reward_per_person?: string; lifecycle?: Lifecycle; reward_summary?: RewardSummary; allocation?: { places?: { total: number; taken: number; available: number } } };
 type Wallet = { enabled: boolean; availableShannons?: string };
 
 export default function CampaignFunding() {
   const { id } = useLocalSearchParams<{ id: string }>();
-  const [funding, setFunding] = useState<Funding | null>(null); const [wallet, setWallet] = useState<Wallet | null>(null); const [error, setError] = useState(''); const [busy, setBusy] = useState(false); const [mode, setMode] = useState<'choose' | 'external'>('choose');
+  const [detail, setDetail] = useState<Detail | null>(null); const [funding, setFunding] = useState<Funding | null>(null); const [wallet, setWallet] = useState<Wallet | null>(null); const [error, setError] = useState(''); const [busy, setBusy] = useState(false); const [mode, setMode] = useState<'choose' | 'external'>('choose');
   const load = useCallback(async () => {
     try {
       const [next, walletState] = await Promise.all([apiRequest<Funding>(`/v1/wallet/campaigns/${id}/funding`), apiRequest<Wallet>('/v1/wallet').catch(() => ({ enabled: false }) as Wallet)]);
       setFunding(next); setWallet(walletState); setError('');
+      if (next.status === 'funded') { try { setDetail((await apiRequest<{ challenge: Detail }>(`/v1/challenges/${id}`)).challenge); } catch { /* the confirmation still shows */ } }
     } catch (caught) { setError(caught instanceof Error ? caught.message : 'Could not load funding.'); }
   }, [id]);
   // Refresh on focus and foreground; poll every few seconds only while an external payment is awaited.
@@ -48,9 +52,9 @@ export default function CampaignFunding() {
       <View style={styles.summary}>
         <View style={styles.summaryTop}><Text style={styles.summaryTitle} numberOfLines={2}>{funding.title}</Text><View style={styles.pill}><Text style={styles.pillText}>TESTNET</Text></View></View>
         <Text style={styles.amount}>{ckb(funding.amountShannons).replace(' CKB', '')}<Text style={styles.unit}> CKB</Text></Text>
-        <Text style={styles.summaryNote}>{funded ? 'Funded. The campaign is active.' : funding.status === 'expired' ? 'The funding invoice expired.' : 'The campaign activates only after this exact amount is confirmed.'}</Text>
+        <Text style={styles.summaryNote}>{funded ? 'Funding confirmed.' : funding.status === 'expired' ? 'The funding invoice expired.' : 'The campaign activates only after this exact amount is confirmed.'}</Text>
       </View>
-      {funded ? <View style={styles.card}><View style={styles.row}><CheckCircle2 color={colors.forest} size={20} /><Text style={styles.label}>Funded</Text></View><Text style={styles.body}>{funding.receipt?.mechanism}</Text>{funding.receipt?.fiberPaymentHash ? <Text selectable style={styles.mono}>Fiber payment hash{'\n'}{funding.receipt.fiberPaymentHash}</Text> : <Text style={styles.body}>No Fiber payment hash is shown because this was an internal ledger entry, not a blockchain settlement.</Text>}</View>
+      {funded ? <FundedNext id={String(id)} funding={funding} detail={detail} /> 
         : funding.status === 'expired' ? <Text style={styles.error}>The funding invoice expired. Create a new campaign to get a fresh invoice.</Text>
         : mode === 'choose' ? <>
           <View style={styles.card}><View style={styles.row}><View style={styles.icon}><WalletIcon color={colors.forest} size={18} /></View><View style={{ flex: 1 }}><Text style={styles.label}>Pay from Walk Wallet</Text><Text style={styles.body}>{wallet?.enabled ? `Available ${ckb(wallet.availableShannons)}. Internal ledger entry, not a Fiber payment.` : 'The wallet is limited to authorised demonstration accounts.'}</Text></View></View>
@@ -78,3 +82,27 @@ const styles = StyleSheet.create({
   label: { color: colors.ink, fontSize: 16, fontWeight: '800' }, body: { color: colors.muted, fontSize: 14, lineHeight: 20 }, note: { color: colors.muted, fontSize: 13, lineHeight: 18 },
   cancelLink: { color: '#8A2A1B', fontSize: 14, fontWeight: '800', textDecorationLine: 'underline' }, mono: { color: colors.ink, fontFamily: 'monospace', fontSize: 12 }, error: { color: '#A33A2C', fontSize: 14, lineHeight: 20 }, link: { color: colors.forest, fontWeight: '700', textDecorationLine: 'underline' },
 });
+
+/** What the organizer sees once funding is confirmed: a short confirmation, the key facts, and the next step (bring people in). */
+function FundedNext({ id, funding, detail }: { id: string; funding: Funding; detail: Detail | null }) {
+  const [receipt, setReceipt] = useState(false);
+  const life = detail?.lifecycle;
+  const places = detail?.allocation?.places;
+  const when = detail ? `${niceDay(detail.starts_on)} to ${niceDay(detail.ends_on)}` : '';
+  const statusLine = !life ? 'Funded' : life.state === 'upcoming' ? `Funded · starts ${niceDay(detail!.starts_on)}. People can join from that day.` : `Funded · ${life.label}`;
+  const link = `${API_URL}/c/${id}`;
+  return <View style={styles.card}>
+    <View style={styles.row}><CheckCircle2 color={colors.forest} size={22} /><Text style={styles.label}>{funding.title} is funded</Text></View>
+    <Text style={styles.body}>{ckbText(funding.amountShannons)} confirmed. {statusLine}</Text>
+    {detail ? <View style={{ gap: 4 }}>
+      <Text style={styles.body}>Reward: {goalLine(detail.reward_summary, detail.target_steps)}. {earnLine(detail.reward_summary, detail.reward_per_user)}.</Text>
+      {places ? <Text style={styles.body}>{places.available} of {places.total} reward places available.</Text> : null}
+      <Text style={styles.body}>Dates: {when}.</Text>
+    </View> : null}
+    <ActionButton label="View campaign" onPress={() => router.replace({ pathname: '/challenges/[id]', params: { id } })} />
+    <ActionButton label="Share campaign" tone="light" onPress={() => { void Share.share({ message: `Join "${funding.title}" on Walk, a sponsored walking challenge (test network, no real money): ${link}`, title: 'Walk challenge' }); }} />
+    <ActionButton label="Open sponsor dashboard" tone="light" onPress={() => router.replace('/sponsor-dashboard')} />
+    <Pressable accessibilityRole="button" onPress={() => setReceipt(v => !v)} style={{ minHeight: 44, justifyContent: 'center' }}><Text style={styles.link}>{receipt ? 'Hide payment receipt' : 'View payment receipt'}</Text></Pressable>
+    {receipt ? <View style={{ gap: 6 }}><Text style={styles.body}>{funding.receipt?.mechanism}</Text>{funding.receipt?.fiberPaymentHash ? <Text selectable style={styles.mono}>Fiber payment hash{'\n'}{funding.receipt.fiberPaymentHash}</Text> : null}</View> : null}
+  </View>;
+}
