@@ -1,7 +1,7 @@
 import { router } from 'expo-router';
 import { ArrowLeft } from 'lucide-react-native';
 import { useEffect, useState } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Alert, Pressable, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { apiRequest } from '../src/api/client';
@@ -26,7 +26,18 @@ export default function SponsorDashboard() {
   const [data, setData] = useState<Dashboard | null>(null);
   const [error, setError] = useState('');
   const [expired, setExpired] = useState(false);
-  useEffect(() => { let live = true; apiRequest<Dashboard>('/v1/sponsor/dashboard').then(r => { if (live) setData(r); }).catch((caught: unknown) => { if (live) setExpired((caught as { status?: number }).status === 401); if (live) setError((caught as { status?: number }).status === 403 ? 'The sponsor dashboard is only available to authorised sponsor accounts.' : caught instanceof Error ? caught.message : 'Could not load the dashboard. Try again.'); }); return () => { live = false; }; }, []);
+  const [reload, setReload] = useState(0); const [closing, setClosing] = useState('');
+  async function closeAndRecover(id: string, title: string) {
+    Alert.alert('Close this campaign?', `Anything not earned or still claimable returns to your Walk Wallet. People who already earned a reward keep it. This cannot be undone.`, [{ text: 'Not now', style: 'cancel' }, { text: 'Close and return funds', onPress: () => { void (async () => {
+      setClosing(id);
+      try {
+        try { await apiRequest(`/v1/wallet/close-campaign/${id}`, { method: 'POST', body: '{}' }); } catch (caught) { const m = (caught as Error).message; if (!/already closed|Only campaigns with reserved/i.test(m)) throw caught; }
+        const back = await apiRequest<{ returnedShannons: string }>(`/v1/wallet/refund/${id}`, { method: 'POST', body: '{}' });
+        Alert.alert('Funds returned', `${ckb(back.returnedShannons)} went back to your Walk Wallet from “${title}”.`);
+      } catch (caught) { Alert.alert('Not yet', (caught as Error).message); } finally { setClosing(''); setReload(n => n + 1); }
+    })(); } }]);
+  }
+  useEffect(() => { let live = true; apiRequest<Dashboard>('/v1/sponsor/dashboard').then(r => { if (live) setData(r); }).catch((caught: unknown) => { if (live) setExpired((caught as { status?: number }).status === 401); if (live) setError((caught as { status?: number }).status === 403 ? 'The sponsor dashboard is only available to authorised sponsor accounts.' : caught instanceof Error ? caught.message : 'Could not load the dashboard. Try again.'); }); return () => { live = false; }; }, [reload]);
   return <SafeAreaView style={styles.safe} edges={['top', 'bottom']}>
     <KeyboardAwareScrollView contentContainerStyle={styles.content}>
       <Pressable accessibilityRole="button" accessibilityLabel="Back" onPress={() => router.back()} style={styles.back}><ArrowLeft color={colors.forest} size={22} /></Pressable>
@@ -67,6 +78,7 @@ export default function SponsorDashboard() {
           </View> : null}
           <Text style={styles.small}>{c.participants} joined · evidence: {Object.keys(c.evidence).length ? Object.entries(c.evidence).map(([k, v]) => `${v} ${k}`).join(', ') : 'none submitted'}</Text>
           {c.reviews ? <Text style={styles.small}>Reviews (due {c.reviews.reviewDeadlineHours} hours after submission): {[['pending', 'pending'], ['overdue', 'OVERDUE'], ['requires-clarification', 'need clarification'], ['approved', 'approved'], ['rejected', 'rejected'], ['resolved-through-escalation', 'resolved by escalation']].filter(([k]) => (c.reviews?.[k] ?? 0) > 0).map(([k, label]) => `${c.reviews?.[k]} ${label}`).join(' · ') || 'none yet'}. Approved participants always get at least 72 hours to claim; overdue reviews are escalated to the host&apos;s administrative reviewer.</Text> : null}
+          {c.fundingStatus === 'confirmed' && !(c.allocation as { closedAt?: string | null } | undefined)?.closedAt && new Date().toISOString().slice(0, 10) > ((c.allocation as { claimDeadline?: string | null } | undefined)?.claimDeadline ?? c.endsOn) ? <ActionButton label={closing === c.id ? 'Closing…' : 'Close campaign and return unused funds'} tone="light" onPress={() => void closeAndRecover(c.id, c.title)} /> : null}
           {c.evidence.pending ? <ActionButton label={`Review ${c.evidence.pending} pending evidence`} onPress={() => router.push({ pathname: '/challenges/[id]', params: { id: c.id } })} /> : null}
           {c.claims.map(claim => <View key={claim.id} style={styles.claim}>
             <Text style={styles.name}>{claim.participant} <Text style={styles.small}>@{claim.handle}</Text></Text>
