@@ -193,7 +193,7 @@ const s = StyleSheet.create({
   sample: { backgroundColor: '#FFFFFF', borderRadius: 6, bottom: 5, color: '#8A1F11', fontSize: 8, fontWeight: '900', left: 6, letterSpacing: 0.6, overflow: 'hidden', paddingHorizontal: 6, paddingVertical: 2, position: 'absolute' },
   wordmark: { fontSize: 26, fontWeight: '900', letterSpacing: -0.8 }, chip: { borderRadius: 8, fontSize: 9, fontWeight: '900', letterSpacing: 1, overflow: 'hidden', paddingHorizontal: 8, paddingVertical: 4 },
   tag: { alignSelf: 'flex-start', fontSize: 12, fontWeight: '900', letterSpacing: 1.5, overflow: 'hidden', paddingHorizontal: 10, paddingVertical: 5, transform: [{ skewX: '-8deg' }] },
-  boldNum: { fontStyle: 'italic', fontWeight: '900', letterSpacing: -5, marginTop: 6, width: '100%' }, boldUnit: { color: '#FFFFFF', fontSize: 17, fontStyle: 'italic', fontWeight: '900', letterSpacing: 3 },
+  boldNum: { fontStyle: 'italic', fontWeight: '900', letterSpacing: -5, marginTop: 6, paddingRight: 22, paddingLeft: 4, width: '100%' }, boldUnit: { color: '#FFFFFF', fontSize: 17, fontStyle: 'italic', fontWeight: '900', letterSpacing: 3 },
   rule: { height: 5, marginVertical: 12, width: 64 }, boldCaption: { color: '#FFFFFF', fontSize: 20, fontWeight: '800', lineHeight: 24 }, boldFoot: { color: '#BCD3DA', fontSize: 10, fontWeight: '800', letterSpacing: 1.4, maxWidth: '60%' },
   dotsLabel: { color: '#D8E6DE', fontSize: 10, fontWeight: '700', marginTop: 6 },
   miniLabel: { fontSize: 11, fontWeight: '800', letterSpacing: 2.5 }, miniMark: { color: FOREST, fontSize: 20, fontWeight: '900', letterSpacing: -0.6 },
