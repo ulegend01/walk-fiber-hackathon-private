@@ -14,8 +14,8 @@ export function EventSummary({ detail, joined }: { detail: Detail; joined: boole
   const joinLine = joined ? 'You are in. Your progress and next milestone are below.' : life?.canJoin ? (left ? `Joining is open · ${left}` : 'Joining is open') : (life?.joinNote ?? '');
   return <View style={s.wrap}>
     <View style={s.poolRow}>
-      <View style={{ flex: 1 }}><Text style={s.label}>TOTAL REWARDS TO WIN</Text><Text adjustsFontSizeToFit numberOfLines={1} style={s.pool}>{pool ?? ckbText(detail.reward_per_user ?? '0')}</Text></View>
-      <View style={s.earn}><Text style={s.label}>YOU CAN EARN</Text><Text numberOfLines={1} style={s.earnValue}>{sum ? `up to ${ckbText(sum.maxPerPerson)}` : ckbText(detail.reward_per_user ?? '0')}</Text></View>
+      <View style={{ flexGrow: 1, flexShrink: 1 }}><Text style={s.label}>TOTAL REWARDS TO WIN</Text><Text adjustsFontSizeToFit numberOfLines={1} style={s.pool}>{pool ?? ckbText(detail.reward_per_user ?? '0')}</Text></View>
+      <View style={s.earn}><Text style={s.label}>YOU CAN EARN</Text><Text style={s.earnValue}>{sum ? `up to ${ckbText(sum.maxPerPerson)}` : ckbText(detail.reward_per_user ?? '0')}</Text></View>
     </View>
     {joinLine ? <Text style={[s.join, !joined && life && !life.canJoin ? s.joinClosed : null]}>{joinLine}</Text> : null}
     <View style={s.grid}>
@@ -29,10 +29,10 @@ export function EventSummary({ detail, joined }: { detail: Detail; joined: boole
 
 const s = StyleSheet.create({
   wrap: { backgroundColor: '#FFFEFA', borderColor: colors.border, borderRadius: 18, borderWidth: 1, marginTop: 14, padding: 16 },
-  poolRow: { alignItems: 'flex-end', flexDirection: 'row', gap: 12 },
+  poolRow: { alignItems: 'flex-end', flexDirection: 'row', flexWrap: 'wrap', gap: 12 },
   label: { color: colors.muted, fontSize: 10, fontWeight: '900', letterSpacing: 1 },
   pool: { color: colors.forest, fontSize: 32, fontWeight: '900', letterSpacing: -1, marginTop: 2 },
-  earn: { alignItems: 'flex-end', maxWidth: '45%' }, earnValue: { color: colors.moss, fontSize: 15, fontWeight: '900', marginTop: 4 },
+  earn: { alignItems: 'flex-start', flexShrink: 1 }, earnValue: { color: colors.moss, fontSize: 15, fontWeight: '900', marginTop: 4 },
   join: { backgroundColor: '#EAF0D7', borderRadius: 10, color: colors.forest, fontSize: 12, fontWeight: '800', marginTop: 12, overflow: 'hidden', padding: 10 },
   joinClosed: { backgroundColor: colors.sand, color: colors.ink },
   grid: { gap: 9, marginTop: 14 }, cell: { alignItems: 'flex-start', flexDirection: 'row', gap: 9 }, cellText: { color: colors.ink, flex: 1, fontSize: 13, lineHeight: 18 },

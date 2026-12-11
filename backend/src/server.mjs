@@ -41,7 +41,7 @@ admin.faucet = faucet;
 const allowedOrigins = String(process.env.WALK_ALLOWED_ORIGINS ?? '').split(',').map(value => value.trim()).filter(Boolean);
 const publicHtml = readFileSync(resolve('backend', 'public', 'index.html'), 'utf8');
 const publicScript = readFileSync(resolve('backend', 'public', 'app.js'), 'utf8');
-const androidApkPath = resolve('artifacts', 'Walk-1.4.5-arm64.apk');
+const androidApkPath = resolve('artifacts', 'Walk-1.4.6-arm64.apk');
 const server = createHttpServer({ service, allowedOrigins, publicHtml, publicScript, androidApkPath, requireHttps: process.env.WALK_REQUIRE_HTTPS === 'true', admin, faucet, platformSecret, adminLoopbackOnly: process.env.WALK_ADMIN_LOOPBACK_ONLY === 'true' });
 // Process diagnostics: a heartbeat file lets the next start say whether the previous run ended cleanly, and why this one began.
 {
@@ -54,11 +54,11 @@ const server = createHttpServer({ service, allowedOrigins, publicHtml, publicScr
   process.on('uncaughtException', error => { console.error(`UNCAUGHT EXCEPTION: ${error.stack ?? error}`); write(false, 'uncaughtException'); process.exit(1); });
   process.on('unhandledRejection', reason => { console.error(`UNHANDLED REJECTION: ${reason?.stack ?? reason}`); });
 }
-// Consistent daily copies of the database (SQLite VACUUM INTO), kept for 14 days. Restore: stop the API, copy a file over backend/data/walk.sqlite, start the API.
+// Consistent hourly copies of the database (SQLite VACUUM INTO), the newest 96 kept (about four days; the older daily files are cleaned up as well). Restore: stop the API, copy a file over backend/data/walk.sqlite, start the API.
 {
   const dir = resolve('backend', 'runtime', 'backups'); mkdirSync(dir, { recursive: true });
-  const backup = () => { try { const name = `walk-${new Date().toISOString().slice(0, 10)}.sqlite`; const target = resolve(dir, name); if (!existsSync(target)) database.exec(`VACUUM INTO '${target.replace(/'/g, "''")}'`); const old = readdirSync(dir).filter(n => /^walk-\d{4}-\d{2}-\d{2}\.sqlite$/.test(n)).sort().slice(0, -14); for (const n of old) rmSync(resolve(dir, n)); } catch (error) { console.error(`Daily backup failed: ${error.message}`); } };
-  backup(); const backupTimer = setInterval(backup, 6 * 3600_000); backupTimer.unref?.();
+  const backup = () => { try { const name = `walk-${new Date().toISOString().slice(0, 13).replace('T', '-')}.sqlite`; const target = resolve(dir, name); if (!existsSync(target)) database.exec(`VACUUM INTO '${target.replace(/'/g, "''")}'`); const old = readdirSync(dir).filter(n => /^walk-\d{4}-\d{2}-\d{2}(-\d{2})?\.sqlite$/.test(n)).sort().slice(0, -96); for (const n of old) rmSync(resolve(dir, n)); } catch (error) { console.error(`Daily backup failed: ${error.message}`); } };
+  backup(); const backupTimer = setInterval(backup, 15 * 60_000); backupTimer.unref?.();
 }
 if (faucet) { const t = setInterval(() => { faucet.reconcile().catch(() => {}); }, 60_000); t.unref?.(); }
 { const views = admin.views ?? (admin.views = new (await import('./admin-views.mjs')).AdminViews(admin)); let beat = 0; const t = setInterval(() => { beat += 1; views.runHealthChecks({ publicUrl: process.env.WALK_PUBLIC_URL ?? '', integrity: beat % 60 === 1 }).catch(() => {}); }, 60_000); t.unref?.(); }

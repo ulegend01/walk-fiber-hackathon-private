@@ -32,7 +32,8 @@ export function ShareCardView({ data }: { data: ShareCardData }) {
       <View style={s.footer}><View style={s.qr}><QRCode value={data.link} size={70} backgroundColor="#FFFFFF" color={colors.forest} /></View><View style={{ flex: 1 }}><Text style={s.join}>Scan to view and join</Text><Text numberOfLines={2} style={s.url}>{data.link.replace(/^https?:\/\//, '')}</Text><Text style={s.fine}>Test rewards on a test network. No real-world value.</Text></View></View>
     </View>;
   }
-  return <View collapsable={false} style={s.card}>
+  return <View collapsable={false} style={[s.card, { overflow: 'hidden' }]}>
+    <View pointerEvents="none" style={s.ringBig} /><View pointerEvents="none" style={s.ringSmall} />
     <View style={s.top}><Text style={s.brand}>Walk</Text><Text style={s.badge}>TEST NETWORK</Text></View>
     <View style={{ flex: 1, justifyContent: 'center' }}>
       <Text style={s.eyebrow}>{data.eyebrow.toUpperCase()}</Text>
@@ -97,6 +98,8 @@ const s = StyleSheet.create({
   footer: { alignItems: 'center', flexDirection: 'row', gap: 12, marginTop: 'auto' },
   qr: { backgroundColor: '#FFFFFF', borderRadius: 10, padding: 6 },
   join: { color: '#FFFFFF', fontSize: 13, fontWeight: '800' }, url: { color: colors.lime, fontSize: 11, marginTop: 2 }, fine: { color: '#9DB5A9', fontSize: 9, lineHeight: 12, marginTop: 4 },
+  ringBig: { borderColor: '#2C5A49', borderRadius: 190, borderWidth: 36, height: 380, position: 'absolute', right: -150, top: 120, width: 380 },
+  ringSmall: { borderColor: '#DDF58A', borderRadius: 60, borderWidth: 10, height: 120, left: -40, opacity: 0.18, position: 'absolute', bottom: 90, width: 120 },
   bigValue: { color: colors.lime, fontSize: 72, fontWeight: '900', letterSpacing: -2, marginTop: 6 }, bigUnit: { color: '#FFFFFF', fontSize: 20, fontWeight: '800' },
 });
 const m = StyleSheet.create({
