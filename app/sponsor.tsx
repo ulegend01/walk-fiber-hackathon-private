@@ -15,7 +15,7 @@ import { colors } from '../src/theme';
 
 type Ms = { steps: string; ckb: string };
 type Form = { title: string; description: string; startsOn: string; endsOn: string; useMilestones: boolean; cumulative: boolean; target: string; rewardCkb: string; ms: Ms[]; budgetCkb: string; maxPeople: string; claimDeadline: string; step: number };
-type Grant = { capShannons: string; allocatedShannons: string; availableShannons: string } | null;
+type Grant = { capShannons: string | null; allocatedShannons: string; availableShannons: string | null } | null;
 const STEP_NAMES = ['Details', 'Rewards', 'Budget', 'Review'];
 
 const today0 = isoOf(new Date());
@@ -68,7 +68,7 @@ export default function SponsorRoute() {
   const shortfallS = liability > budgetS ? liability - budgetS : 0n;
   const dateOk = startsOn <= endsOn;
   const claimOk = claimDeadline >= endsOn;
-  const allowanceLeft = grant ? BigInt(grant.availableShannons) : null;
+  const allowanceLeft = grant && grant.availableShannons !== null ? BigInt(grant.availableShannons) : null;
   const allowanceOk = allowanceLeft === null ? true : budgetS <= allowanceLeft;
   const nameOk = title.trim().length >= 3;
   const goalOk = useMilestones ? msValid : /^\d+$/.test(target.trim()) && Number(target) > 0;
@@ -99,7 +99,7 @@ export default function SponsorRoute() {
       </Pressable>)}
     </View>
 
-    <Text style={styles.allowanceLine}>{grant === undefined ? 'Checking your testnet allowance…' : grant === null ? 'No sponsor allowance on this account.' : `Testnet allowance: ${ckbText(BigInt(grant.availableShannons))} of ${ckbText(BigInt(grant.capShannons))} CKB left`}{wallet.availableShannons !== null ? ` · Wallet: ${ckbText(BigInt(wallet.availableShannons))} CKB` : ''}</Text>
+    <Text style={styles.allowanceLine}>{grant === undefined ? 'Checking your testnet allowance…' : grant === null ? 'No sponsor allowance on this account.' : (grant.availableShannons === null || grant.capShannons === null ? 'No sponsor limit on this account. Each campaign must be fully funded with testnet CKB.' : `Testnet allowance: ${ckbText(BigInt(grant.availableShannons))} of ${ckbText(BigInt(grant.capShannons))} CKB left`)}{wallet.availableShannons !== null ? ` · Wallet: ${ckbText(BigInt(wallet.availableShannons))} CKB` : ''}</Text>
     {step === 3 && !allowanceOk ? <View style={styles.allowanceBad}><Text style={styles.allowanceWarn}>{allowanceLeft !== null && allowanceLeft === 0n ? 'Your testnet sponsorship allowance has been fully used. You can prepare a draft, but funding is unavailable until additional allowance is authorized.' : `This budget is above your remaining testnet allowance of ${ckbText(allowanceLeft ?? 0n)} CKB. Lower the budget to ${ckbText(allowanceLeft ?? 0n)} CKB or less, or ask the host to authorize more.`}</Text></View> : null}
 
     <Text style={styles.stepHeading}>{['1. Campaign details', '2. Activity and rewards', '3. Participants and budget', '4. Review and fund'][step]}</Text>
@@ -181,7 +181,7 @@ export default function SponsorRoute() {
       <Section title="Participants and funding" onEdit={() => patch({ step: 2 })}>
         <Row k="Guaranteed places" v={people.toString()}/><Row k="Maximum total rewards" v={`${ckbText(liability)} CKB`} strong/><Row k="Required funding" v={`${ckbText(budgetS)} CKB`}/><Row k="Unallocated" v={`${ckbText(unusedS)} CKB`}/><Row k="Walk fee" v="None"/>
         <Row k="Walk Wallet balance" v={wallet.availableShannons !== null ? `${ckbText(BigInt(wallet.availableShannons))} CKB` : 'not available'}/>
-        <Row k="Allowance left" v={allowanceLeft !== null ? `${ckbText(allowanceLeft)} CKB` : 'unknown'} bad={!allowanceOk}/>
+        <Row k="Allowance left" v={allowanceLeft !== null ? `${ckbText(allowanceLeft)} CKB` : 'no limit'} bad={!allowanceOk}/>
       </Section>
       <Section title="Deadlines">
         <Row k="Campaign ends" v={humanDate(endsOn)}/><Row k="Last day to claim" v={humanDate(claimDeadline)}/>

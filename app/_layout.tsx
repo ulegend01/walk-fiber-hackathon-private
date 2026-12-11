@@ -3,10 +3,21 @@ import { useEffect, useRef } from 'react';
 import { StatusBar } from 'expo-status-bar';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
-import { Text, View } from 'react-native';
+import { Pressable, Text, View } from 'react-native';
 import { track } from '../src/data/analytics';
 import { useAccountGeneration } from '../src/data/refresh';
 import { colors } from '../src/theme';
+
+/** A screen that fails to render shows this instead of closing the whole app. */
+export function ErrorBoundary({ retry }: { error: Error; retry: () => void }) {
+  useEffect(() => { track('api_error', { code: 'render' }); }, []);
+  return <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', padding: 28, backgroundColor: colors.background }}>
+    <Text accessibilityRole="header" style={{ fontSize: 22, fontWeight: '700', color: colors.forest, textAlign: 'center' }}>This screen could not open</Text>
+    <Text style={{ marginTop: 10, fontSize: 16, color: colors.forest, textAlign: 'center' }}>Nothing was lost. Try again, or go back to Home. If it keeps happening, tell us in Settings, Send feedback.</Text>
+    <Pressable accessibilityRole="button" onPress={retry} style={{ marginTop: 22, backgroundColor: colors.forest, borderRadius: 14, paddingVertical: 14, paddingHorizontal: 28 }}><Text style={{ color: '#fff', fontWeight: '700', fontSize: 16 }}>Try again</Text></Pressable>
+    <Pressable accessibilityRole="button" onPress={() => router.replace('/')} style={{ marginTop: 12, padding: 12 }}><Text style={{ color: colors.forest, fontWeight: '600', fontSize: 16 }}>Back to Home</Text></Pressable>
+  </View>;
+}
 
 // A build pointed at a loopback server is the isolated FIXTURE environment: say so on every screen, so it can never be mistaken for the live service.
 const FIXTURE_BUILD = /^http:\/\/(127\.0\.0\.1|localhost)/.test(process.env.EXPO_PUBLIC_WALK_API_URL ?? '');

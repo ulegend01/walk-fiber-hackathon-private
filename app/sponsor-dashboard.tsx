@@ -11,7 +11,7 @@ import { colors } from '../src/theme';
 
 type Dashboard = {
   network: string; note: string;
-  grant: { capShannons: string; allocatedShannons: string; availableShannons: string } | null;
+  grant: { capShannons: string | null; allocatedShannons: string; availableShannons: string | null } | null;
   challenges: {
     id: string; title: string; status: string; fundingStatus: string; startsOn: string; endsOn: string; targetSteps: number; windowMinutes: number | null;
     rewardPerUser: string; rewardSlots: number; requiredFundingShannons: string; reservedShannons: string; paidShannons: string; remainingShannons: string;
@@ -50,7 +50,7 @@ export default function SponsorDashboard() {
       {data ? <>
         <View style={styles.hero}>
           <Text style={styles.heroLabel}>TESTNET SPONSOR ALLOWANCE</Text>
-          {data.grant ? <><Text style={styles.heroNumber}>{ckb(data.grant.availableShannons)} <Text style={styles.heroSmall}>available</Text></Text><Text style={styles.heroNote}>{ckb(data.grant.allocatedShannons)} already committed of a {ckb(data.grant.capShannons)} cap set by the host. A new campaign cannot be created beyond it.</Text></> : <Text style={styles.heroNote}>No testnet sponsor allowance has been granted to this account.</Text>}
+          {data.grant && data.grant.availableShannons === null ? <><Text style={styles.heroNumber}>No limit</Text><Text style={styles.heroNote}>{ckb(data.grant.allocatedShannons)} committed to campaigns so far. Each campaign must be funded with real testnet CKB before it opens.</Text></> : data.grant ? <><Text style={styles.heroNumber}>{ckb(data.grant.availableShannons ?? '0')} <Text style={styles.heroSmall}>available</Text></Text><Text style={styles.heroNote}>{ckb(data.grant.allocatedShannons)} already committed of a {ckb(data.grant.capShannons ?? '0')} cap set by the host. A new campaign cannot be created beyond it.</Text></> : <Text style={styles.heroNote}>No testnet sponsor allowance has been granted to this account.</Text>}
         </View>
         <ActionButton label="Create a campaign" tone="light" onPress={() => router.push('/sponsor')} />
         {data.challenges.length === 0 ? <StatePanel title="No campaigns yet" body="Create a campaign to set a step target, a reward per finisher and a budget. You will get an invoice to pay from your own Fiber node." /> : null}
