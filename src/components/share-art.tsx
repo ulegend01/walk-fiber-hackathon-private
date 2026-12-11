@@ -153,23 +153,23 @@ function OverlayCard({ h, story }: { h: Hero; story: boolean }) {
   </View>;
 }
 
-function CampaignCard({ card, story }: { card: Extract<ShareCard, { kind: 'campaign' }>; story: boolean }) {
+function CampaignCard({ card, story, sample }: { card: Extract<ShareCard, { kind: 'campaign' }>; story: boolean; sample?: boolean }) {
   return <View style={[s.fill, { backgroundColor: CREAM, padding: 0 }]}>
-    <View style={{ backgroundColor: '#0E3A2D', padding: 22, paddingBottom: 18 }}>
+    <View style={{ backgroundColor: '#0E3A2D', padding: story ? 22 : 18, paddingBottom: story ? 18 : 14 }}>
       <View style={s.row}><Text style={[s.wordmark, { color: LIME }]}>walk.</Text><Text style={[s.chip, { backgroundColor: LIME, color: FOREST }]}>TEST NETWORK</Text></View>
-      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12, marginTop: 14 }}>
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12, marginTop: story ? 14 : 8 }}>
         <CoverArt cover={card.cover} size={50} />
         <View style={{ flex: 1 }}>
-          <Text style={s.invite}>YOU&apos;RE INVITED</Text>{card.organizer ? <Text numberOfLines={2} style={s.by}>by {card.organizer}</Text> : null}
-          <Text adjustsFontSizeToFit minimumFontScale={0.6} numberOfLines={story ? 4 : 3} style={[s.campTitle, { fontSize: story ? 24 : 21 }]}>{card.title}</Text>
+          <Text style={s.invite}>YOU&apos;RE INVITED</Text>{card.organizer ? <Text numberOfLines={story ? 2 : 1} style={s.by}>by {card.organizer}</Text> : null}
+          <Text adjustsFontSizeToFit minimumFontScale={0.6} numberOfLines={story ? 4 : 2} style={[s.campTitle, { fontSize: story ? 24 : 20 }]}>{card.title}</Text>
         </View>
       </View>
     </View>
-    <View style={{ flex: 1, paddingHorizontal: 22, paddingTop: 14, paddingBottom: 16 }}>
+    <View style={{ flex: 1, paddingHorizontal: 22, paddingTop: story ? 14 : 10, paddingBottom: (story ? 16 : 14) + (sample ? 18 : 0) }}>
       <Text style={s.poolLabel}>REWARD POOL</Text>
-      <Text adjustsFontSizeToFit numberOfLines={1} style={[s.poolBig, { fontSize: story ? 52 : 44 }]}>{card.pool}</Text>
-      <View style={s.facts}><View style={s.fact}><Text adjustsFontSizeToFit numberOfLines={1} style={s.factV}>{card.perPerson}</Text><Text style={s.factL}>up to each</Text></View>{card.places ? <View style={s.fact}><Text adjustsFontSizeToFit numberOfLines={1} style={s.factV}>{card.places}</Text><Text style={s.factL}>places</Text></View> : null}</View>
-      <Text adjustsFontSizeToFit minimumFontScale={0.8} numberOfLines={story ? 2 : 1} style={s.campLine}>{card.goal}</Text><Text style={s.campLine}>{card.dates}</Text>
+      <Text adjustsFontSizeToFit numberOfLines={1} style={[s.poolBig, { fontSize: story ? 52 : 38 }]}>{card.pool}</Text>
+      <View style={[s.facts, !story && { marginTop: 4 }]}><View style={[s.fact, !story && { padding: 7 }]}><Text adjustsFontSizeToFit numberOfLines={1} style={s.factV}>{card.perPerson}</Text><Text style={s.factL}>up to each</Text></View>{card.places ? <View style={[s.fact, !story && { padding: 7 }]}><Text adjustsFontSizeToFit numberOfLines={1} style={s.factV}>{card.places}</Text><Text style={s.factL}>places</Text></View> : null}</View>
+      <Text adjustsFontSizeToFit minimumFontScale={0.8} numberOfLines={story ? 2 : 1} style={[s.campLine, !story && { fontSize: 12, marginTop: 4 }]}>{card.goal}</Text><Text style={[s.campLine, !story && { marginTop: 2 }]}>{card.dates}</Text>
       <View style={s.qrRow}><View style={s.qr}><QRCode value={card.link} size={story ? 118 : 64} backgroundColor="#FFFFFF" color={FOREST} /></View><View style={{ flex: 1 }}><Text style={s.join}>Scan to view and join</Text><Text style={s.fine}>Test network rewards. No real-world value.</Text></View></View>
     </View>
   </View>;
@@ -179,7 +179,7 @@ export function ShareArt({ card, format = 'post', style = 'bold', sample = false
   const H = cardHeight(format); const story = format === 'story';
   const overlay = card.kind !== 'campaign' && style === 'overlay'; const hero = card.kind === 'campaign' ? null : toHero(card);
   return <View collapsable={false} style={{ width: CARD_W, height: H, backgroundColor: overlay ? 'transparent' : CREAM }}>
-    {card.kind === 'campaign' ? <CampaignCard card={card} story={story} />
+    {card.kind === 'campaign' ? <CampaignCard card={card} story={story} sample={sample} />
       : style === 'minimal' ? <MinimalCard h={hero!} story={story} /> : style === 'playful' ? <PlayfulCard h={hero!} H={H} story={story} /> : style === 'overlay' ? <OverlayCard h={hero!} story={story} /> : <BoldCard h={hero!} H={H} story={story} />}
     {sample ? <Text style={s.sample}>ILLUSTRATIVE SAMPLE · NOT REAL DATA</Text> : null}
   </View>;
