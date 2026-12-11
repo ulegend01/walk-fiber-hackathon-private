@@ -3,6 +3,7 @@ import { createHmac, timingSafeEqual } from 'node:crypto';
 import { fromHex } from './fiber-client.mjs';
 import { transaction } from './database.mjs';
 import { id } from './security.mjs';
+import { paymentPhase } from './payment-state.mjs';
 
 const HASH = /^0x[0-9a-fA-F]{64}$/;
 const bad = message => Object.assign(new Error(message), { status: 400 });
@@ -197,7 +198,7 @@ export class WalkFaucet {
     this.db.prepare('UPDATE faucet_requests SET status=?,detail=?,updated_at=?,settled_at=? WHERE id=?').run(status, detail, this.iso(), status === 'settled' ? this.iso() : null, requestId);
   }
   receipt(row) {
-    return { requestId: row.id, status: row.status, amountShannons: row.amount_shannons, paymentHash: row.payment_hash, kind: row.ref_kind, createdAt: row.created_at, settledAt: row.settled_at ?? null,
+    return { requestId: row.id, status: row.status, amountShannons: row.amount_shannons, paymentHash: row.payment_hash, payment: paymentPhase(row.status === 'settled' ? 'settled' : row.status, row.created_at), kind: row.ref_kind, createdAt: row.created_at, settledAt: row.settled_at ?? null,
       message: row.status === 'settled' ? 'Sent over Fiber. Your Walk Wallet is credited once Walk sees the payment, usually within seconds.' : row.status === 'uncertain' ? 'The payment is still being confirmed. It will not be sent twice. Check back shortly.' : row.status === 'failed' ? 'The payment did not go through. No funds were sent. You can request again.' : 'Sending…' };
   }
   /** Looks up payments whose outcome was unknown. Lookup only: it can settle or fail a row, never send. A "failed" row is only trusted when the node says Failed. */
