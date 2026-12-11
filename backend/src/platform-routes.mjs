@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 
+import { AdminViews } from './admin-views.mjs';
 import { metrics, recordEvents } from './analytics.mjs';
 
 const PUBLIC = resolve(import.meta.dirname, '..', 'public');
@@ -41,8 +42,8 @@ export async function handlePlatform({ request, response, url, readBody, service
       const s = await faucet.snapshot();
       return json(response, 200, { open: s.enabled && !s.paused, paused: s.paused, network: 'CKB testnet (Fiber)', asset: 'CKB (testnet, no real-world value)', remainingBudgetShannons: s.remainingBudgetShannons, perRequestMaxShannons: s.perRequestMaxShannons });
     }
-    if (method === 'POST' && path === '/faucet/api/decode') { const b = await readBody(); return json(response, 200, faucet.publicDecode(await faucet.decode(b.invoice, { requesterHash: requester, requestedAmount: b.amountShannons ?? null }))); }
-    if (method === 'POST' && path === '/faucet/api/request') { const b = await readBody(); return json(response, 200, await faucet.request(b.invoice, { requesterHash: requester, requestedAmount: b.amountShannons ?? null })); }
+    if (method === 'POST' && path === '/faucet/api/decode') { const b = await readBody(); return json(response, 200, faucet.publicDecode(await faucet.decode(b.invoice, { requesterHash: requester, requestedAmount: b.amountShannons ?? null, ticket: b.ticket ?? null }))); }
+    if (method === 'POST' && path === '/faucet/api/request') { const b = await readBody(); return json(response, 200, await faucet.request(b.invoice, { requesterHash: requester, requestedAmount: b.amountShannons ?? null, ticket: b.ticket ?? null })); }
     if (method === 'POST' && path === '/faucet/api/status') { const b = await readBody(); return json(response, 200, faucet.status(b.paymentHash)); }
     return json(response, 404, { error: 'Not found.' });
   }
@@ -71,6 +72,22 @@ export async function handlePlatform({ request, response, url, readBody, service
       const before = faucet?.userSummary(m[1]); if (!faucet) return json(response, 404, { error: 'The faucet is not available.' });
       const after = faucet.setUserAllowance(actor.id, m[1], b.totalCapShannons, reason); admin.audit(actor, 'faucet_allowance_set', 'user', m[1], 'success', reason, before, after); return json(response, 200, after);
     }
+    // ---- v2: product views
+    const views = admin.views ?? (admin.views = new AdminViews(admin));
+    if (method === 'GET' && path === '/admin/api/v2/overview') return json(response, 200, views.overview(q.range));
+    if (method === 'GET' && path === '/admin/api/v2/users') return json(response, 200, views.users(q));
+    if (method === 'GET' && (m = path.match(/^\/admin\/api\/v2\/users\/([^/]+)$/))) return json(response, 200, views.user(m[1]));
+    if (method === 'POST' && (m = path.match(/^\/admin\/api\/v2\/users\/([^/]+)\/permissions\/([a-z]+)$/))) { const b = await readBody(); return json(response, 200, admin.setCapability(actor, m[1], m[2], Boolean(b.on), b)); }
+    if (method === 'GET' && path === '/admin/api/v2/campaigns') return json(response, 200, views.campaigns(q));
+    if (method === 'GET' && (m = path.match(/^\/admin\/api\/v2\/campaigns\/([^/]+)$/))) return json(response, 200, views.campaign(m[1]));
+    if (method === 'GET' && path === '/admin/api/v2/money') return json(response, 200, await views.money());
+    if (method === 'GET' && path === '/admin/api/v2/payments') return json(response, 200, views.payments(q));
+    if (method === 'GET' && (m = path.match(/^\/admin\/api\/v2\/payments\/([^/]+)\/([^/]+)$/))) return json(response, 200, views.payment(decodeURIComponent(m[1]), m[2]));
+    if (method === 'GET' && path === '/admin/api/v2/reviews') return json(response, 200, views.reviews(q));
+    if (method === 'GET' && path === '/admin/api/v2/analytics') return json(response, 200, views.analytics(q.range));
+    if (method === 'GET' && path === '/admin/api/v2/advanced') { admin.requireRole(actor, 'admin'); return json(response, 200, await views.advanced()); }
+    if (method === 'GET' && path === '/admin/api/v2/settings') { admin.requireRole(actor, 'admin'); return json(response, 200, { settings: admin.access.settings(), admins: db.prepare("SELECT r.user_id id,u.handle,r.role FROM user_roles r JOIN users u ON u.id=r.user_id WHERE r.role IN ('admin','super_admin') AND r.revoked_at IS NULL").all(), session: { stepUpUntil: actor.stepUpUntil ?? null } }); }
+    if (method === 'POST' && path === '/admin/api/v2/settings') { const b = await readBody(); return json(response, 200, admin.updatePolicy(actor, b.patch ?? {}, b)); }
     if (method === 'GET' && path === '/admin/api/finance') return json(response, 200, await admin.finance(actor));
     if (method === 'GET' && path === '/admin/api/communities') return json(response, 200, admin.communities(actor));
     if (method === 'GET' && path === '/admin/api/challenges') return json(response, 200, admin.challenges(actor));
@@ -81,9 +98,11 @@ export async function handlePlatform({ request, response, url, readBody, service
       if (!faucet) return json(response, 404, { error: 'The faucet is not available.' });
       admin.requireRole(actor, 'admin');
       if (method === 'GET' && path === '/admin/api/faucet') return json(response, 200, await faucet.snapshot());
+      if (method === 'GET' && path === '/admin/api/faucet/requests') return json(response, 200, { requests: db.prepare('SELECT f.id,f.status,f.amount_shannons a,f.via,f.created_at,f.settled_at,f.attempts,u.handle FROM faucet_requests f JOIN users u ON u.id=f.user_id ORDER BY f.created_at DESC LIMIT 100').all().map(r => ({ id: r.id, status: r.status, amountShannons: String(r.a), via: r.via, createdAt: r.created_at, settledAt: r.settled_at, attempts: r.attempts, who: r.handle })) });
+      if (method === 'POST' && path === '/admin/api/faucet/preview') return json(response, 200, await faucet.preview(await readBody()));
       if (method === 'POST' && path === '/admin/api/faucet/pause') { const b = await readBody(); const reason = admin.reasonOf(b); const before = faucet.config(); const after = faucet.pause(actor.id, b.paused !== false); admin.audit(actor, b.paused === false ? 'faucet_resumed' : 'faucet_paused', 'faucet', '1', 'success', reason, { paused: before.paused }, { paused: after.paused }); return json(response, 200, await faucet.snapshot()); }
       if (method === 'POST' && path === '/admin/api/faucet/config') {
-        admin.requireRole(actor, 'super_admin'); const b = await readBody(); admin.confirmPassword(actor, b); const reason = admin.reasonOf(b);
+        admin.requireRole(actor, 'super_admin'); const b = await readBody(); admin.confirmPassword(actor, b); const reason = admin.reasonOf(b); delete b.confirmPassword;
         const before = JSON.parse(JSON.stringify(faucet.config(), (k, v) => (typeof v === 'bigint' ? v.toString() : v))); faucet.setConfig(actor.id, b);
         admin.audit(actor, 'faucet_config_changed', 'faucet', '1', 'success', reason, before, JSON.parse(JSON.stringify(faucet.config(), (k, v) => (typeof v === 'bigint' ? v.toString() : v)))); return json(response, 200, await faucet.snapshot());
       }

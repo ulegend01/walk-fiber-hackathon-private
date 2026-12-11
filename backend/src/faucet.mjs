@@ -1,3 +1,5 @@
+import { createHmac, timingSafeEqual } from 'node:crypto';
+
 import { fromHex } from './fiber-client.mjs';
 import { transaction } from './database.mjs';
 import { id } from './security.mjs';
@@ -15,21 +17,21 @@ const text = value => (value === null || value === undefined ? null : value.toSt
  *    receiving side credits through the existing Fiber-confirmed deposit/funding paths.
  *  - A payment whose outcome is unknown is marked `uncertain` and is only ever reconciled by lookup, never sent again. */
 export class WalkFaucet {
-  constructor({ service, payer, nodeId = 'faucet-node', now = () => new Date(), pollMs = 1500, pollAttempts = 12, killSwitch = false }) {
-    this.service = service; this.db = service.db; this.payer = payer; this.nodeId = nodeId; this.now = now;
+  constructor({ service, payer, nodeId = 'faucet-node', now = () => new Date(), pollMs = 1500, pollAttempts = 12, killSwitch = false, ticketSecret = 'walk-faucet-ticket' }) {
+    this.ticketSecret = ticketSecret; this.service = service; this.db = service.db; this.payer = payer; this.nodeId = nodeId; this.now = now;
     this.pollMs = pollMs; this.pollAttempts = pollAttempts; this.killSwitch = killSwitch; this.hits = new Map(); this.inFlight = new Set();
   }
   iso() { return this.now().toISOString(); }
   config() {
     const c = this.db.prepare('SELECT * FROM faucet_config WHERE id=1').get();
-    return { enabled: Boolean(c.enabled) && !this.killSwitch, paused: Boolean(c.paused), globalBudget: BigInt(c.global_budget_shannons), perRequestMax: BigInt(c.per_request_max_shannons), perUserTotalMax: BigInt(c.per_user_total_max_shannons), perUserDailyMax: BigInt(c.per_user_daily_max_shannons), minReserve: BigInt(c.min_reserve_shannons), killSwitch: this.killSwitch, updatedAt: c.updated_at };
+    return { enabled: Boolean(c.enabled) && !this.killSwitch, paused: Boolean(c.paused), globalBudget: BigInt(c.global_budget_shannons), perRequestMax: BigInt(c.per_request_max_shannons), perUserTotalMax: BigInt(c.per_user_total_max_shannons), perUserDailyMax: BigInt(c.per_user_daily_max_shannons), minReserve: BigInt(c.min_reserve_shannons), cooldownSeconds: Number(c.cooldown_seconds ?? 0), killSwitch: this.killSwitch, updatedAt: c.updated_at };
   }
   setConfig(actorId, input) {
     const cur = this.db.prepare('SELECT * FROM faucet_config WHERE id=1').get();
     const num = (key, column) => { if (input[key] === undefined) return cur[column]; if (!/^\d+$/.test(String(input[key]))) throw bad(`${key} must be a whole number of shannons.`); return String(input[key]); };
-    this.db.prepare('UPDATE faucet_config SET enabled=?,paused=?,global_budget_shannons=?,per_request_max_shannons=?,per_user_total_max_shannons=?,per_user_daily_max_shannons=?,min_reserve_shannons=?,updated_at=?,updated_by=? WHERE id=1')
+    this.db.prepare('UPDATE faucet_config SET enabled=?,paused=?,global_budget_shannons=?,per_request_max_shannons=?,per_user_total_max_shannons=?,per_user_daily_max_shannons=?,min_reserve_shannons=?,cooldown_seconds=?,updated_at=?,updated_by=? WHERE id=1')
       .run(input.enabled === undefined ? cur.enabled : (input.enabled ? 1 : 0), input.paused === undefined ? cur.paused : (input.paused ? 1 : 0), num('globalBudgetShannons', 'global_budget_shannons'), num('perRequestMaxShannons', 'per_request_max_shannons'),
-        num('perUserTotalMaxShannons', 'per_user_total_max_shannons'), num('perUserDailyMaxShannons', 'per_user_daily_max_shannons'), num('minReserveShannons', 'min_reserve_shannons'), this.iso(), actorId);
+        num('perUserTotalMaxShannons', 'per_user_total_max_shannons'), num('perUserDailyMaxShannons', 'per_user_daily_max_shannons'), num('minReserveShannons', 'min_reserve_shannons'), input.cooldownSeconds === undefined ? (cur.cooldown_seconds ?? 0) : Math.max(0, Math.min(86400, Math.floor(Number(input.cooldownSeconds)) || 0)), this.iso(), actorId);
     return this.config();
   }
   pause(actorId, paused) { this.db.prepare('UPDATE faucet_config SET paused=?,updated_at=?,updated_by=? WHERE id=1').run(paused ? 1 : 0, this.iso(), actorId); return this.config(); }
@@ -44,8 +46,11 @@ export class WalkFaucet {
   // ------------------------------------------------------------------ accounting
   spentShannons() { return BigInt(this.db.prepare("SELECT COALESCE(SUM(CAST(amount_shannons AS INTEGER)),0) s FROM faucet_requests WHERE status IN ('sending','settled','uncertain')").get().s); }
   userSpent(userId, sinceIso = null) { return BigInt(this.db.prepare(`SELECT COALESCE(SUM(CAST(amount_shannons AS INTEGER)),0) s FROM faucet_requests WHERE user_id=? AND status IN ('sending','settled','uncertain') ${sinceIso ? 'AND created_at>=?' : ''}`).get(...(sinceIso ? [userId, sinceIso] : [userId])).s); }
+  /** 0 means no lifetime limit. */
   userCap(userId) { const o = this.db.prepare('SELECT total_cap_shannons c FROM faucet_allowances WHERE user_id=?').get(userId); return o ? BigInt(o.c) : this.config().perUserTotalMax; }
-  userSummary(userId) { const cap = this.userCap(userId); const used = this.userSpent(userId); return { totalCapShannons: cap.toString(), usedShannons: used.toString(), remainingShannons: (cap > used ? cap - used : 0n).toString(), overridden: Boolean(this.db.prepare('SELECT 1 FROM faucet_allowances WHERE user_id=?').get(userId)) }; }
+  userSummary(userId) { const cap = this.userCap(userId); const used = this.userSpent(userId); const day = this.dailyRemaining(userId); return { unlimited: cap === 0n, totalCapShannons: cap.toString(), usedShannons: used.toString(), remainingShannons: cap === 0n ? null : (cap > used ? cap - used : 0n).toString(), dailyRemainingShannons: day === null ? null : day.toString(), overridden: Boolean(this.db.prepare('SELECT 1 FROM faucet_allowances WHERE user_id=?').get(userId)) }; }
+  dailyRemaining(userId) { const max = this.config().perUserDailyMax; if (max === 0n) return null; const used = this.userSpent(userId, new Date(this.now().getTime() - 86_400_000).toISOString()); return max > used ? max - used : 0n; }
+  lastRequestAt(userId) { return this.db.prepare("SELECT MAX(created_at) t FROM faucet_requests WHERE user_id=? AND status IN ('sending','settled','uncertain')").get(userId).t; }
   setUserAllowance(actorId, userId, capShannons, note) {
     if (!/^\d+$/.test(String(capShannons))) throw bad('The faucet allowance must be a whole number of shannons.');
     this.db.prepare('INSERT INTO faucet_allowances (user_id,total_cap_shannons,note,set_by,updated_at) VALUES (?,?,?,?,?) ON CONFLICT(user_id) DO UPDATE SET total_cap_shannons=excluded.total_cap_shannons,note=excluded.note,set_by=excluded.set_by,updated_at=excluded.updated_at')
@@ -63,7 +68,7 @@ export class WalkFaucet {
     const count = status => this.db.prepare('SELECT COUNT(*) c FROM faucet_requests WHERE status=?').get(status).c;
     return { enabled: config.enabled, paused: config.paused, killSwitch: config.killSwitch, globalBudgetShannons: config.globalBudget.toString(), spentShannons: spent.toString(), remainingBudgetShannons: (config.globalBudget > spent ? config.globalBudget - spent : 0n).toString(),
       perRequestMaxShannons: config.perRequestMax.toString(), perUserTotalMaxShannons: config.perUserTotalMax.toString(), perUserDailyMaxShannons: config.perUserDailyMax.toString(), minReserveShannons: config.minReserve.toString(),
-      payerLiquidityShannons: text(liquidity), requests: { settled: count('settled'), failed: count('failed'), sending: count('sending') }, uncertainRequests: count('uncertain') };
+      payerLiquidityShannons: text(liquidity), usableLiquidityShannons: liquidity === null ? null : text(liquidity > config.minReserve ? liquidity - config.minReserve : 0n), cooldownSeconds: config.cooldownSeconds, pendingShannons: this.unsettledShannons().toString(), recipients: this.db.prepare("SELECT COUNT(DISTINCT user_id) c FROM faucet_requests WHERE status='settled'").get().c, requests: { settled: count('settled'), failed: count('failed'), sending: count('sending') }, uncertainRequests: count('uncertain') };
   }
 
   // ------------------------------------------------------------------ invoice checks
@@ -76,7 +81,7 @@ export class WalkFaucet {
     return { currency: invoice.currency, amount, hash, expiresAt: timestamp ? new Date(timestamp + expiry * 1000).toISOString() : null, destination: invoice.data?.attrs?.find(a => a.payee_public_key)?.payee_public_key ?? null };
   }
   /** Reads an invoice and says whether the faucet may pay it, with every reason in plain words. Never moves money. */
-  async decode(invoiceText, { requesterHash = 'anon', requestedAmount = null } = {}) {
+  async decode(invoiceText, { requesterHash = 'anon', requestedAmount = null, ticket = null } = {}) {
     this.rateLimit(requesterHash, 'decode', 20, 60_000);
     const invoice = String(invoiceText ?? '').trim();
     if (invoice.length < 20 || invoice.length > 4000 || /\s/.test(invoice)) throw bad('Paste the full Fiber invoice (it starts with fibt).');
@@ -84,7 +89,7 @@ export class WalkFaucet {
     if (!/^fibt/i.test(invoice)) throw bad('That does not look like a Fiber invoice. Testnet invoices start with fibt.');
     let parsed; try { parsed = await this.service.fiber.parseInvoice(invoice); } catch { throw bad('We could not read that invoice. Check that you copied all of it.'); }
     const f = this.parseFields(parsed);
-    const problems = []; let record = null; let decodedLiquidity = null;
+    const problems = []; let record = null; let decodedLiquidity = null; const ticketOk = this.verifyTicket(ticket, f.hash);
     const config = this.config();
     if (f.currency !== 'Fibt' || this.service.rewardNetwork !== 'testnet') problems.push('The faucet pays CKB testnet invoices only (currency Fibt).');
     if (f.amount <= 0n) problems.push('The invoice has no amount. Generate one in Walk with a fixed amount.');
@@ -100,11 +105,11 @@ export class WalkFaucet {
       record = { kind: 'wallet_deposit', refId: deposit.id, userId: deposit.user_id, amount: BigInt(deposit.amount_shannons) };
       if (deposit.origin_claim_id) problems.push('This is a reward-return invoice, not a deposit. The faucet does not pay it.');
       if (deposit.status !== 'pending') problems.push('This deposit request is no longer open.');
-      if (!this.service.admin?.has(deposit.user_id, 'wallet_user')) problems.push('This account is not approved for the testnet wallet.');
+      if (!this.service.admin?.access.can(deposit.user_id, 'faucet')) problems.push('This account is not approved for the testnet wallet.');
     } else if (campaign) {
       record = { kind: 'campaign_funding', refId: campaign.id, userId: campaign.user_id, amount: BigInt(campaign.amount) };
       if (campaign.funding_status !== 'pending') problems.push('This campaign is already funded or closed.');
-      if (!this.service.admin?.has(campaign.user_id, 'sponsor')) problems.push('This account is not an approved sponsor.');
+      if (!this.service.admin?.access.can(campaign.user_id, 'sponsor') || !this.service.admin?.access.can(campaign.user_id, 'faucet')) problems.push('This account is not an approved sponsor.');
     } else if (own) problems.push('Walk has no deposit or campaign request for this invoice.');
     if (record && record.amount !== f.amount) problems.push('The invoice amount does not match the Walk request. The faucet will not pay it.');
     if (record) {
@@ -114,7 +119,10 @@ export class WalkFaucet {
       else if (config.paused) problems.push('The faucet is paused. Please try again later.');
       if (config.perRequestMax > 0n && f.amount > config.perRequestMax) problems.push(`The maximum per request is ${Number(config.perRequestMax / CKB)} CKB.`);
       if (config.perUserDailyMax > 0n && dayUsed + f.amount > config.perUserDailyMax) problems.push('This account has reached its daily faucet limit. Try again tomorrow.');
-      if (cap > 0n ? userUsed + f.amount > cap : true) problems.push(cap > 0n ? 'This account has used its testnet CKB allowance.' : 'This account has no faucet allowance.');
+      if (cap > 0n && userUsed + f.amount > cap) problems.push('This account has used its testnet CKB allowance.');
+      const last = this.lastRequestAt(record.userId);
+      if (config.cooldownSeconds > 0 && last && new Date(last).getTime() + config.cooldownSeconds * 1000 > this.now().getTime()) problems.push(`Please wait ${Math.ceil((new Date(last).getTime() + config.cooldownSeconds * 1000 - this.now().getTime()) / 1000)} seconds before the next request.`);
+      if (this.service.admin?.access.settings().faucetRequireTicket && !ticketOk) problems.push('Open the faucet from inside Walk (Wallet, Deposit, Get testnet CKB) so we know this request is yours.');
       if (spent + f.amount > config.globalBudget) problems.push('The faucet budget is used up for now.');
       const liquidity = await this.payerLiquidity(); decodedLiquidity = liquidity;
       if (liquidity === null) problems.push('The faucet could not check its balance right now. Try again shortly.');
@@ -125,17 +133,18 @@ export class WalkFaucet {
     const existing = existingRow && !(existingRow.status === 'failed' && existingRow.attempts < 3) ? existingRow : null;
     const summary = record ? this.userSummary(record.userId) : null;
     return { invoiceKind: record?.kind ?? null, amountShannons: f.amount.toString(), currency: f.currency, network: 'CKB testnet (Fiber)', asset: 'CKB (testnet)', expiresAt: f.expiresAt, paymentHash: f.hash, destinationOk: own,
-      existingRequest: existing?.status ?? null, allowance: summary ? { remainingShannons: summary.remainingShannons, totalShannons: summary.totalCapShannons } : null, faucetRemainingShannons: (config.globalBudget > this.spentShannons() ? config.globalBudget - this.spentShannons() : 0n).toString(),
-      _liquidity: decodedLiquidity, canRequest: problems.length === 0 && !existing, problems: existing ? [`A faucet request for this invoice already exists (${existing.status}).`, ...problems] : problems, _record: record };
+      existingRequest: existing?.status ?? null, allowance: summary ? { remainingShannons: summary.remainingShannons, totalShannons: summary.totalCapShannons, unlimited: summary.unlimited, dailyRemainingShannons: summary.dailyRemainingShannons } : null, faucetRemainingShannons: (config.globalBudget > this.spentShannons() ? config.globalBudget - this.spentShannons() : 0n).toString(),
+      viaApp: ticketOk, _liquidity: decodedLiquidity, canRequest: problems.length === 0 && !existing, problems: existing ? [`A faucet request for this invoice already exists (${existing.status}).`, ...problems] : problems, _record: record };
   }
   publicDecode(decoded) { const { _record, _liquidity, ...rest } = decoded; return rest; }
   /** Payments sent or in doubt whose effect may not yet show in the node's channel balance. */
   unsettledShannons() { return BigInt(this.db.prepare("SELECT COALESCE(SUM(CAST(amount_shannons AS INTEGER)),0) s FROM faucet_requests WHERE status IN ('sending','uncertain')").get().s); }
 
   // ------------------------------------------------------------------ the one operation that moves testnet funds
-  async request(invoiceText, { requesterHash = 'anon', requestedAmount = null } = {}) {
+  async request(invoiceText, { requesterHash = 'anon', requestedAmount = null, ticket = null } = {}) {
     this.rateLimit(requesterHash, 'request', 3, 10 * 60_000);
-    const decoded = await this.decode(invoiceText, { requesterHash: `${requesterHash}-r`, requestedAmount });
+    const decoded = await this.decode(invoiceText, { requesterHash: `${requesterHash}-r`, requestedAmount, ticket });
+    const via = decoded.viaApp ? 'app' : 'pasted';
     const { _record: record, paymentHash, _liquidity: liquidity } = decoded;
     // Idempotency: a request for this invoice already exists -> report it; never send again.
     const existing = this.db.prepare('SELECT * FROM faucet_requests WHERE payment_hash=?').get(paymentHash);
@@ -154,10 +163,11 @@ export class WalkFaucet {
           // The protected reserve must survive simultaneous requests: count payments still in flight against the liquidity we read.
           if (liquidity === null || liquidity - this.unsettledShannons() < BigInt(decoded.amountShannons) + config.minReserve) throw conflict('The faucet is temporarily out of liquidity.');
           const cap = this.userCap(record.userId);
-          if (cap <= 0n || this.userSpent(record.userId) + BigInt(decoded.amountShannons) > cap) throw conflict('This account has used its testnet CKB allowance.');
+          if (cap > 0n && this.userSpent(record.userId) + BigInt(decoded.amountShannons) > cap) throw conflict('This account has used its testnet CKB allowance.');
           if (row) this.db.prepare("UPDATE faucet_requests SET status='sending',attempts=attempts+1,detail=NULL,updated_at=? WHERE id=?").run(this.iso(), requestId);
           else this.db.prepare("INSERT INTO faucet_requests (id,user_id,ref_kind,ref_id,payment_hash,amount_shannons,status,attempts,requester_hash,created_at,updated_at) VALUES (?,?,?,?,?,?,'sending',1,?,?,?)")
             .run(requestId, record.userId, record.kind, record.refId, paymentHash, decoded.amountShannons, requesterHash, this.iso(), this.iso());
+          this.db.prepare('UPDATE faucet_requests SET via=? WHERE id=?').run(via, requestId);
         });
       } catch (error) { if (/UNIQUE/i.test(error.message)) throw conflict('A faucet request for this invoice already exists.'); throw error; }
       this.service.audit(record.userId, 'faucet.requested', 'faucet_request', requestId, { amount: decoded.amountShannons, kind: record.kind, paymentHash });
@@ -198,6 +208,33 @@ export class WalkFaucet {
       catch { still += 1; }
     }
     return { checked: rows.length, settled, failed, stillUncertain: still };
+  }
+  /** Ownership proof: Walk (signed in) mints a short-lived ticket for one deposit; the faucet page receives it in the URL fragment. */
+  mintTicket(userId, paymentHash, ttlMs = 30 * 60_000) {
+    const exp = this.now().getTime() + ttlMs; const body = `${userId}.${paymentHash}.${exp}`;
+    return `${exp}.${createHmac('sha256', this.ticketSecret).update(body).digest('hex').slice(0, 32)}.${Buffer.from(userId).toString('base64url')}`;
+  }
+  verifyTicket(ticket, paymentHash) {
+    if (!ticket || typeof ticket !== 'string') return false;
+    const [exp, mac, who] = ticket.split('.'); if (!exp || !mac || !who) return false;
+    const userId = Buffer.from(who, 'base64url').toString(); if (Number(exp) < this.now().getTime()) return false;
+    const expected = createHmac('sha256', this.ticketSecret).update(`${userId}.${paymentHash}.${exp}`).digest('hex').slice(0, 32);
+    try { if (!timingSafeEqual(Buffer.from(mac), Buffer.from(expected))) return false; } catch { return false; }
+    const owner = this.db.prepare('SELECT user_id FROM wallet_deposits WHERE payment_hash=? UNION SELECT sponsor_id FROM sponsored_challenges WHERE funding_payment_hash=?').get(paymentHash, paymentHash);
+    return Boolean(owner && Object.values(owner)[0] === userId);
+  }
+  history(userId, limit = 20) { return this.db.prepare('SELECT id,ref_kind,amount_shannons,status,via,created_at,settled_at FROM faucet_requests WHERE user_id=? ORDER BY created_at DESC LIMIT ?').all(userId, limit).map(r => ({ id: r.id, kind: r.ref_kind, amountShannons: r.amount_shannons, status: r.status, via: r.via, createdAt: r.created_at, settledAt: r.settled_at })); }
+  /** What a proposed configuration would mean, before it is saved. Never writes. */
+  async preview(patch) {
+    const cur = this.config(); const num = (k, v) => (patch[k] === undefined ? v : BigInt(String(patch[k])));
+    const next = { globalBudget: num('globalBudgetShannons', cur.globalBudget), perRequestMax: num('perRequestMaxShannons', cur.perRequestMax), perUserDailyMax: num('perUserDailyMaxShannons', cur.perUserDailyMax), perUserTotalMax: num('perUserTotalMaxShannons', cur.perUserTotalMax), minReserve: num('minReserveShannons', cur.minReserve) };
+    const spent = this.spentShannons(); const liquidity = await this.payerLiquidity(); const warnings = [];
+    const usable = liquidity === null ? null : (liquidity > next.minReserve ? liquidity - next.minReserve : 0n);
+    const remaining = next.globalBudget > spent ? next.globalBudget - spent : 0n;
+    if (liquidity === null) warnings.push('The sending node could not be read, so liquidity is unknown.');
+    else { if (next.minReserve >= liquidity) warnings.push('The protected reserve is at or above the node balance: the faucet could not send anything.'); if (remaining > usable) warnings.push('The remaining budget is larger than the usable liquidity, so the faucet will stop at the liquidity limit before the budget runs out.'); }
+    if (next.perRequestMax > 0n && next.globalBudget > 0n && next.perRequestMax > next.globalBudget) warnings.push('The per-request maximum is larger than the whole budget.');
+    return { liquidityShannons: text(liquidity), usableLiquidityShannons: text(usable), spentShannons: spent.toString(), remainingBudgetShannons: remaining.toString(), requestsAtMax: next.perRequestMax > 0n ? (remaining / next.perRequestMax).toString() : null, effectiveSpendableShannons: usable === null ? null : (remaining < usable ? remaining : usable).toString(), warnings, next: Object.fromEntries(Object.entries(next).map(([k, v]) => [k, v.toString()])) };
   }
   /** Public status for the receipt page. */
   status(paymentHash) {

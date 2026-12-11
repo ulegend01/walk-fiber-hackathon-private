@@ -156,6 +156,14 @@ export function createHttpServer({ service, allowedOrigins = [], publicHtml = ''
         const wallet = service.wallet;
         if (request.method === 'GET' && url.pathname === '/v1/wallet') return send(response, 200, await wallet.dashboard(user));
         if (request.method === 'POST' && url.pathname === '/v1/wallet/deposits') return send(response, 201, await wallet.createDeposit(user, body));
+        if (request.method === 'GET' && url.pathname === '/v1/wallet/faucet-history') { wallet.assertEnabled(user); return send(response, 200, { requests: faucet ? faucet.history(user.id) : [] }); }
+        match = url.pathname.match(/^\/v1\/wallet\/(deposits|campaigns)\/([^/]+)\/faucet-link$/);
+        if (request.method === 'POST' && match) {
+          wallet.assertEnabled(user); if (!faucet) return send(response, 404, { error: 'The faucet is not available.' });
+          const row = match[1] === 'deposits' ? service.db.prepare('SELECT payment_hash h FROM wallet_deposits WHERE id=? AND user_id=?').get(match[2], user.id) : service.db.prepare('SELECT funding_payment_hash h FROM sponsored_challenges WHERE id=? AND sponsor_id=?').get(match[2], user.id);
+          if (!row) return send(response, 404, { error: 'Request not found.' });
+          return send(response, 200, { ticket: faucet.mintTicket(user.id, row.h) });
+        }
         match = url.pathname.match(/^\/v1\/wallet\/deposits\/([^/]+)\/dismiss$/);
         if (request.method === 'POST' && match) return send(response, 200, wallet.dismissDeposit(user, match[1]));
         match = url.pathname.match(/^\/v1\/wallet\/deposits\/([^/]+)$/);
@@ -182,7 +190,7 @@ export function createHttpServer({ service, allowedOrigins = [], publicHtml = ''
     } catch (error) {
       const status = Number(error.status) || 500;
       if (status >= 500) console.error(error);
-      send(response, status, { error: status >= 500 ? 'Internal server error.' : error.message });
+      send(response, status, { error: status >= 500 ? 'Internal server error.' : error.message, ...(error.code === 'step_up_required' ? { code: error.code, critical: Boolean(error.critical) } : {}) });
     }
   });
 }

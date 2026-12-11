@@ -588,7 +588,7 @@ export class WalkService {
   /** Role-based review (in addition to the legacy policy file, which keeps working unchanged for the challenges it lists):
    *  a campaign created by an authorised sponsor is reviewable once funded; its own sponsor (or an evidence reviewer) reviews, and only
    *  accounts holding BOTH the reward_participant and wallet_user roles can submit evidence. Nobody holds these roles until an administrator grants them. */
-  hasRole(userId, role) { return Boolean(this.admin?.has(userId, role)); }
+  hasRole(userId, role) { return Boolean(this.admin?.hasCapability(userId, role)); }
   isRoleBasedChallenge(challengeId) {
     if (!this.admin) return false;
     const row = this.db.prepare('SELECT sponsor_id,funding_status FROM sponsored_challenges WHERE id=?').get(challengeId);
@@ -1346,6 +1346,7 @@ export class WalkService {
     await this.assertTestnetNetwork();
     if (user.role !== 'sponsor') throw forbidden('Sponsor access is required.');
     await this.expireStaleUnfunded(user);
+    this.admin?.ensurePolicyGrant(user.id);
     const grant = this.db.prepare('SELECT network,budget_cap_shannons,allocated_shannons,revoked_at FROM sponsor_grants WHERE user_id=?').get(user.id);
     if (!grant || grant.network !== 'testnet') throw forbidden('A host-authorized testnet sponsor grant is required.');
     if (grant.revoked_at) throw forbidden('Your sponsor permission has been revoked, so new campaigns cannot be created. Existing campaigns can still be managed.');
@@ -1438,6 +1439,7 @@ export class WalkService {
   /** Sponsor-only overview: budget arithmetic, participation, evidence waiting for review, claims and settlement receipts. Read-only. */
   sponsorDashboard(user) {
     if (user.role !== 'sponsor') throw forbidden('Sponsor access is required.');
+    this.admin?.ensurePolicyGrant(user.id);
     const grant = this.db.prepare('SELECT network,budget_cap_shannons,allocated_shannons,granted_at,cap_mode,revoked_at FROM sponsor_grants WHERE user_id=?').get(user.id) ?? null;
     const challenges = this.db.prepare('SELECT * FROM sponsored_challenges WHERE sponsor_id=? ORDER BY created_at DESC').all(user.id).map(challenge => {
       const budget = BigInt(challenge.budget_shannons); const reserved = BigInt(challenge.reserved_shannons); const paid = BigInt(challenge.paid_shannons);
@@ -1906,9 +1908,11 @@ export class WalkService {
 
   publicUser(row) {
     const sponsorGrant = this.db.prepare("SELECT 1 FROM sponsor_grants WHERE user_id=? AND network='testnet'").get(row.id);
+    // With the policy engine attached, the sponsor capability is the effective one (grant OR default policy, minus restrictions).
+    const sponsor = this.admin ? this.admin.access.can(row.id, 'sponsor') : Boolean(row.role === 'sponsor' && sponsorGrant);
     return {
       id: row.id, email: row.email, displayName: row.display_name, handle: row.handle,
-      role: row.role === 'sponsor' && sponsorGrant ? 'sponsor' : 'user',
+      role: sponsor ? 'sponsor' : 'user',
     };
   }
 

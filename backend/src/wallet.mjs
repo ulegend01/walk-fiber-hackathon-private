@@ -38,11 +38,13 @@ export class WalkWallet {
   iso() { return this.service.iso(); }
 
   /** The wallet needs BOTH the server switch and an explicit per-account allowlist entry. Checked server-side on every call. */
-  isAllowed(userId) { return this.enabled && Boolean(this.db.prepare('SELECT 1 FROM wallet_access WHERE user_id=?').get(userId)); }
+  /** Effective wallet access: the policy engine when attached (approvals + default policy - restrictions), else the legacy allow-list. */
+  hasAccess(userId) { const admin = this.service.admin; return admin ? admin.access.can(userId, 'wallet') : Boolean(this.db.prepare('SELECT 1 FROM wallet_access WHERE user_id=?').get(userId)); }
+  isAllowed(userId) { return this.enabled && this.hasAccess(userId); }
 
   assertEnabled(user) {
     if (!this.enabled) throw forbidden('The Walk Wallet is not enabled on this server.');
-    if (!user || !this.db.prepare('SELECT 1 FROM wallet_access WHERE user_id=?').get(user.id)) throw forbidden('The Walk Wallet is limited to authorised demonstration accounts.');
+    if (!user || !this.hasAccess(user.id)) throw forbidden('The Walk Wallet is limited to authorised demonstration accounts.');
   }
 
   /** Operator only (CLI). There is deliberately no HTTP route that grants access. */
@@ -489,7 +491,7 @@ export class WalkWallet {
     if (!this.enabled) throw forbidden('The Walk Wallet is not enabled on this server.');
     const claim = this.db.prepare('SELECT * FROM reward_claims WHERE id=?').get(claimId);
     if (!claim || claim.status !== 'paid' || !claim.fiber_payment_hash) throw bad('Only a reward already paid over Fiber can be returned.');
-    if (!this.db.prepare('SELECT 1 FROM wallet_access WHERE user_id=?').get(claim.user_id)) throw forbidden('The participant is not on the wallet allowlist.');
+    if (!this.hasAccess(claim.user_id)) throw forbidden('The participant is not on the wallet allowlist.');
     if (this.db.prepare('SELECT 1 FROM wallet_deposits WHERE origin_claim_id=?').get(claimId)) throw conflict('A return was already prepared for this claim.');
     const amount = BigInt(claim.amount_shannons);
     const invoice = await this.fiber.createFundingInvoice({ amountShannons: amount.toString(), description: 'Return of original Walk reward to Walk Wallet (testnet)' });

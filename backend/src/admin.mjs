@@ -1,5 +1,6 @@
 import { createHash, randomBytes } from 'node:crypto';
 
+import { AccessPolicy, CAPABILITIES } from './access.mjs';
 import { transaction } from './database.mjs';
 import { id, opaqueToken, sha256, verifyPassword } from './security.mjs';
 import { newSecret, otpauthUri, seal, unseal, verifyTotp } from './totp.mjs';
@@ -26,6 +27,7 @@ export class AdminService {
   constructor({ service, adminKey, faucet = null, fiber = null, now = () => new Date() }) {
     this.service = service; this.db = service.db; this.adminKey = Buffer.isBuffer(adminKey) ? adminKey : Buffer.from(String(adminKey), 'hex'); this.faucet = faucet; this.fiber = fiber; this.now = now;
     this.failures = new Map();
+    this.access = new AccessPolicy(this.db, { rolesOf: userId => this.rolesOf(userId), now: () => this.now() });
   }
   iso() { return this.now().toISOString(); }
 
@@ -42,6 +44,50 @@ export class AdminService {
     return set;
   }
   has(userId, role) { return this.rolesOf(userId).has(role); }
+  /** Effective capability by internal name: explicit grants plus default policy, minus restrictions. */
+  hasCapability(userId, name) {
+    const cap = { wallet_user: 'wallet', sponsor: 'sponsor', reward_participant: 'participate', reviewer: 'review', admin: 'admin' }[name];
+    if (name === 'super_admin') return this.rolesOf(userId).has('super_admin');
+    return cap ? this.access.can(userId, cap) : false;
+  }
+  /** Creates the sponsor allowance row for a user the DEFAULT POLICY allows to sponsor. Existing rows are never changed. */
+  ensurePolicyGrant(userId) {
+    if (this.db.prepare('SELECT 1 FROM sponsor_grants WHERE user_id=?').get(userId) || !this.access.can(userId, 'sponsor')) return false;
+    const cfg = this.access.settings().newSponsorCap; const now = this.iso();
+    transaction(this.db, () => {
+      this.db.prepare("INSERT INTO sponsor_grants (user_id,network,budget_cap_shannons,allocated_shannons,granted_at,cap_mode) VALUES (?,'testnet',?,'0',?,?)").run(userId, cfg.mode === 'capped' ? cfg.shannons : '0', now, cfg.mode);
+      this.db.prepare("UPDATE users SET role='sponsor' WHERE id=? AND role='user'").run(userId);
+      this.db.prepare('INSERT INTO sponsor_allowance_events (id,user_id,kind,after_cap,after_mode,actor_id,reason,created_at) VALUES (?,?,?,?,?,?,?,?)').run(id('sae'), userId, 'granted', cfg.mode === 'capped' ? cfg.shannons : null, cfg.mode, 'policy', 'default access policy', now);
+    });
+    return true;
+  }
+  /** Plain-language on/off for one capability. Handles grants, default-policy restrictions and funds safety. */
+  setCapability(actor, userId, capability, on, input = {}) {
+    this.requireRole(actor, 'admin'); const reason = this.reasonOf(input);
+    if (!['wallet', 'faucet', 'sponsor', 'participate', 'review'].includes(capability)) throw badRequest('Admins are managed separately under Settings.');
+    const before = this.access.resolve(userId, capability); const roleName = { wallet: 'wallet_user', sponsor: 'sponsor', participate: 'reward_participant', review: 'reviewer' }[capability];
+    try {
+      if (on) {
+        this.access.lift(actor.id, userId, capability);
+        if (!this.access.can(userId, capability) && roleName) this.grantRole(actor, userId, roleName, { reason, capShannons: input.capShannons, capMode: input.capMode });
+        else if (!this.access.can(userId, capability)) throw conflict('Turn on wallet access first.');
+      } else {
+        if (roleName && this.has(userId, roleName)) this.revokeRole(actor, userId, roleName, { reason });
+        if (capability === 'wallet' && this.access.can(userId, 'wallet')) { const funds = this.service.wallet.available(userId); if (funds > 0n) throw conflict('This account still holds wallet funds. Ask them to withdraw first; restricting now would lock the money.'); }
+        if (this.access.can(userId, capability)) this.access.restrict(actor.id, userId, capability, reason);
+      }
+      const after = this.access.resolve(userId, capability);
+      this.audit(actor, on ? 'permission_enabled' : 'permission_removed', 'user', userId, 'success', reason, { [capability]: before }, { [capability]: after });
+      return { permissions: this.access.all(userId) };
+    } catch (error) { this.audit(actor, on ? 'permission_enabled' : 'permission_removed', 'user', userId, 'denied', reason, { [capability]: before }, { error: error.message }); throw error; }
+  }
+  updatePolicy(actor, patch, input) {
+    this.requireRole(actor, 'admin'); const reason = this.reasonOf(input);
+    if (patch.newSponsorCap?.mode === 'none' || patch.campaignAccess === 'wallet_users' || patch.campaignAccess === 'funded_wallets' || patch.walletAccess === 'everyone') this.requireRole(actor, 'super_admin');
+    const { before, after } = this.access.updateSettings(actor.id, patch);
+    this.audit(actor, 'default_policy_changed', 'platform', 'access', 'success', reason, before, after);
+    return { settings: after };
+  }
   requireRole(user, role) { if (!user || !this.has(user.id, role)) throw forbidden('You do not have permission for this action.'); }
 
   audit(actor, action, targetType, targetId, outcome, reason, before, after) {
@@ -50,9 +96,17 @@ export class AdminService {
         before === undefined ? null : JSON.stringify(before), after === undefined ? null : JSON.stringify(after), this.iso());
   }
   reasonOf(input) { const reason = String(input?.reason ?? '').trim(); if (reason.length < 5) throw badRequest('Give a reason of at least 5 characters for this change.'); return reason.slice(0, 300); }
-  confirmPassword(actor, input) {
+  /** Recent-authentication window: a correct password opens a 10-minute window for related sensitive changes.
+   *  Critical operations (administrator roles) always ask again. Read-only actions never ask. */
+  confirmPassword(actor, input, { critical = false } = {}) {
+    const given = String(input?.confirmPassword ?? '');
+    if (!given && !critical && actor.stepUpUntil && new Date(actor.stepUpUntil).getTime() > this.now().getTime()) return;
     const row = this.db.prepare('SELECT password_hash FROM users WHERE id=?').get(actor.id);
-    if (!verifyPassword(String(input?.confirmPassword ?? ''), row.password_hash)) { this.audit(actor, 'step_up_failed', 'user', actor.id, 'denied'); throw forbidden('Re-enter your password to confirm this sensitive change.'); }
+    if (!given || !verifyPassword(given, row.password_hash)) {
+      if (given) this.audit(actor, 'step_up_failed', 'user', actor.id, 'denied');
+      throw Object.assign(forbidden(critical ? 'This is a critical change: re-enter your password.' : 'Re-enter your password to continue. It stays valid for 10 minutes.'), { code: 'step_up_required', critical });
+    }
+    if (actor.sessionHash) { actor.stepUpUntil = new Date(this.now().getTime() + 10 * 60_000).toISOString(); this.db.prepare('UPDATE admin_sessions SET step_up_until=? WHERE token_hash=?').run(actor.stepUpUntil, actor.sessionHash); }
   }
 
   // ---------------------------------------------------------------- authentication (password + authenticator code)
@@ -93,7 +147,7 @@ export class AdminService {
     const user = this.db.prepare('SELECT * FROM users WHERE id=?').get(row.user_id);
     if (!user || !this.has(user.id, 'admin')) throw forbidden('This account is no longer an administrator.');
     this.db.prepare('UPDATE admin_sessions SET last_seen_at=? WHERE token_hash=?').run(this.iso(), row.token_hash);
-    return { id: user.id, handle: user.handle, displayName: user.display_name, email: user.email };
+    return { id: user.id, handle: user.handle, displayName: user.display_name, email: user.email, sessionHash: row.token_hash, stepUpUntil: row.step_up_until };
   }
   legacyPolicy(userId) { const p = this.service.demoPolicy; return { policyReviewer: Boolean(p?.reviewerIds?.has(userId)), policyParticipant: Boolean(p?.participantIds?.has(userId)) }; }
   profile(userId) { const u = this.db.prepare('SELECT id,handle,display_name FROM users WHERE id=?').get(userId); return { id: u.id, handle: u.handle, displayName: u.display_name, roles: [...this.rolesOf(userId)] }; }
@@ -133,7 +187,7 @@ export class AdminService {
     if (before.includes(role) && role !== 'sponsor') return { userId, roles: before, unchanged: true };
     try {
       if (role === 'admin' || role === 'super_admin') {
-        this.requireRole(actor, 'super_admin'); this.confirmPassword(actor, input);
+        this.requireRole(actor, 'super_admin'); this.confirmPassword(actor, input, { critical: true });
         if (role === 'super_admin') throw forbidden('A second super administrator can only be created by the host bootstrap command.');
       }
       let extra;
@@ -160,7 +214,7 @@ export class AdminService {
     try {
       if (!before.includes(role)) throw conflict('That account does not hold this role.');
       if (role === 'super_admin') throw forbidden('The super administrator role is managed by the host only.');
-      if (role === 'admin') { this.requireRole(actor, 'super_admin'); this.confirmPassword(actor, input); if (actor.id === userId) throw forbidden('You cannot remove your own administrator role.'); }
+      if (role === 'admin') { this.requireRole(actor, 'super_admin'); this.confirmPassword(actor, input, { critical: true }); if (actor.id === userId) throw forbidden('You cannot remove your own administrator role.'); }
       transaction(this.db, () => {
         if (role === 'wallet_user') {
           const balance = this.service.wallet.available(userId);

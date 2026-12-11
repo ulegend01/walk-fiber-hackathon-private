@@ -67,6 +67,22 @@ export function migratePlatform(database) {
       note TEXT, updated_by TEXT, updated_at TEXT
     );
   `);
+  database.exec(`
+    CREATE TABLE IF NOT EXISTS platform_settings (key TEXT PRIMARY KEY, value_json TEXT NOT NULL, updated_by TEXT, updated_at TEXT);
+    CREATE TABLE IF NOT EXISTS user_restrictions (
+      user_id TEXT NOT NULL, capability TEXT NOT NULL CHECK (capability IN ('wallet','faucet','sponsor','participate','review')),
+      reason TEXT, created_by TEXT NOT NULL, created_at TEXT NOT NULL, lifted_at TEXT, lifted_by TEXT,
+      PRIMARY KEY (user_id, capability), FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE RESTRICT
+    );
+    CREATE TABLE IF NOT EXISTS system_health (
+      id INTEGER PRIMARY KEY AUTOINCREMENT, ts TEXT NOT NULL, check_name TEXT NOT NULL, ok INTEGER NOT NULL, detail TEXT
+    );
+    CREATE INDEX IF NOT EXISTS idx_system_health_ts ON system_health (check_name, ts);
+  `);
+  const addColumn = (table, column, definition) => { if (!database.prepare(`PRAGMA table_info(${table})`).all().some(x => x.name === column)) database.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${definition}`); };
+  addColumn('faucet_config', 'cooldown_seconds', 'INTEGER NOT NULL DEFAULT 0');
+  addColumn('faucet_requests', 'via', "TEXT NOT NULL DEFAULT 'pasted'");
+  addColumn('admin_sessions', 'step_up_until', 'TEXT');
   const columns = database.prepare('PRAGMA table_info(sponsor_grants)').all().map(column => column.name);
   const grantSql = database.prepare("SELECT sql FROM sqlite_master WHERE name='sponsor_grants'").get()?.sql ?? '';
   if (grantSql.includes("IN ('100000000','200000000')") || !columns.includes('cap_mode')) {

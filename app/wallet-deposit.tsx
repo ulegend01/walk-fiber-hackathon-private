@@ -25,7 +25,13 @@ export default function WalletDeposit() {
   useEffect(() => { if (!openId) return; let live = true; apiRequest<Deposit>(`/v1/wallet/deposits/${openId}`).then(d => { if (live) setDeposit(d); }).catch(() => { if (live) setError('We could not load this request. Check your connection and try again.'); }); return () => { live = false; }; }, [openId]);
   async function recheck() { if (!deposit) return; setChecking(true); setError(''); try { setDeposit(await apiRequest<Deposit>(`/v1/wallet/deposits/${deposit.id}`)); } catch { setError('We could not check the payment right now. Try again in a moment.'); } finally { setChecking(false); } }
   function removeFromList() { if (!deposit) return; Alert.alert('Remove from your wallet?', 'This only hides the request. The invoice stays valid until it expires, and if it is still paid, the money is credited to your wallet.', [{ text: 'Keep', style: 'cancel' }, { text: 'Remove', style: 'destructive', onPress: () => { void apiRequest(`/v1/wallet/deposits/${deposit.id}/dismiss`, { method: 'POST', body: '{}' }).then(() => router.back()).catch(() => setError('Could not remove the request.')); } }]); }
-  const faucetUrl = deposit?.invoice ? `${API_URL}/faucet#invoice=${encodeURIComponent(deposit.invoice)}` : '';
+  // The ticket proves the request comes from this signed-in account; it travels in the URL fragment, which is never sent to a server.
+  async function openFaucet() {
+    if (!deposit?.invoice) return;
+    let ticket = '';
+    try { ticket = (await apiRequest<{ ticket: string }>(`/v1/wallet/deposits/${deposit.id}/faucet-link`, { method: 'POST', body: '{}' })).ticket; } catch { /* the faucet still works for pasted invoices */ }
+    void Linking.openURL(`${API_URL}/faucet#invoice=${encodeURIComponent(deposit.invoice)}${ticket ? `&ticket=${encodeURIComponent(ticket)}` : ''}`);
+  }
   async function create() {
     const shannons = toShannons(amount); if (!shannons) { setError('Enter an amount like 2 or 1.5.'); return; }
     setBusy(true); setError('');
@@ -57,7 +63,7 @@ export default function WalletDeposit() {
         <Text style={styles.small}>{deposit.status === 'expired' ? 'This request expired.' : `Created ${deposit.createdAt ? new Date(deposit.createdAt).toLocaleString() : ''}. Expires in ${countdown(deposit.expiresAt, now)}. Your balance changes only after Fiber confirms the payment.`}</Text>
         {deposit.status === 'pending' ? <>
           <ActionButton label={checking ? 'Checking…' : 'Check payment status'} tone="light" busy={checking} onPress={() => void recheck()} />
-          {faucetUrl ? <ActionButton label="Get testnet CKB (Walk faucet)" onPress={() => void Linking.openURL(faucetUrl)} /> : null}
+          {deposit.invoice ? <ActionButton label="Get testnet CKB (Walk faucet)" onPress={() => void openFaucet()} /> : null}
           <Text style={styles.small}>The faucet opens in your browser with this invoice filled in. You still choose to press its Request button. Testnet CKB has no real-world value. Deposits arrive over Fiber, not as an on-chain transfer.</Text>
           {deposit.returnOfOriginalReward ? null : <Pressable accessibilityRole="button" onPress={removeFromList} hitSlop={10}><Text style={[styles.small, { textDecorationLine: 'underline' }]}>Remove from my wallet (does not cancel the invoice)</Text></Pressable>}
         </> : null}

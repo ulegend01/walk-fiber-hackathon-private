@@ -52,7 +52,7 @@ export async function seedFixtures({ service, database, clock, fiber }) {
   const ONE = '100000000'; const TWO = '200000000';
 
   // ---- Phase A: campaigns that have already ended (clock in the past) ----
-  at(new Date(real.getTime() - 10 * DAY));
+  at(new Date(real.getTime() - 10 * DAY + 4 * 3600000)); // +4h so joining 3h earlier never falls on the previous UTC day
   const sA = nextSponsor();
   const ended = await make(sA, 'ended, refundable unused funding', { title: 'FIXTURE Ended: refundable', startsOn: iso(new Date(real.getTime() - 10 * DAY)), endsOn: iso(new Date(real.getTime() - 9 * DAY)), targetSteps: 300, cumulative: true, milestones: ms([[100, '10000000'], [200, '20000000'], [300, '30000000']]), maxRewardedParticipants: 3, budgetShannons: TWO, claimDeadline: iso(new Date(real.getTime() - 8 * DAY)) });
   join(walkers[0], ended.id); join(walkers[1], ended.id);

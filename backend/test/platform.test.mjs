@@ -466,3 +466,97 @@ test('super administrator cannot be removed, and removing an admin revokes their
   assert.throws(() => ctx.admin.authenticate(login.token), /expired|required|no longer/);
   void boot;
 });
+
+// ---------------------------------------------------------------- admin v2: policies, permissions, faucet semantics, read models
+test('default policy: wallet and sponsor access follow the policy, restrictions always win, nothing changes until the owner changes it', () => {
+  const ctx = setup(); const owner = ctx.reg('owner'); const newcomer = ctx.reg('newcomer'); makeSuper(ctx, owner);
+  assert.equal(ctx.admin.access.can(newcomer.id, 'wallet'), false, 'default: by approval');
+  assert.equal(ctx.admin.access.can(newcomer.id, 'sponsor'), false);
+  ctx.admin.updatePolicy(owner, { walletAccess: 'everyone', campaignAccess: 'wallet_users' }, { reason: 'open to all testers' });
+  const perms = ctx.admin.access.all(newcomer.id);
+  assert.equal(perms.wallet.allowed, true); assert.equal(perms.wallet.source, 'default');
+  assert.equal(perms.faucet.source, 'inherited'); assert.equal(perms.sponsor.allowed, true);
+  assert.equal(perms.admin.allowed, false, 'a default policy never makes anybody an administrator');
+  assert.equal(ctx.service.publicUser(ctx.database.prepare('SELECT * FROM users WHERE id=?').get(newcomer.id)).role, 'sponsor');
+  assert.equal(ctx.admin.ensurePolicyGrant(newcomer.id), true);
+  const grant = ctx.database.prepare('SELECT cap_mode FROM sponsor_grants WHERE user_id=?').get(newcomer.id);
+  assert.equal(grant.cap_mode, 'none', 'no mandatory individual allowance');
+  ctx.admin.setCapability(owner, newcomer.id, 'sponsor', false, { reason: 'paused while we check something' });
+  assert.equal(ctx.admin.access.resolve(newcomer.id, 'sponsor').source, 'restricted');
+  ctx.admin.setCapability(owner, newcomer.id, 'sponsor', true, { reason: 'all clear again' });
+  assert.equal(ctx.admin.access.can(newcomer.id, 'sponsor'), true);
+  assert.throws(() => ctx.admin.updatePolicy(owner, { walletAccess: 'whoever' }, { reason: 'bad value here' }), /Unknown option/);
+  const helper = ctx.reg('helper'); ctx.admin.grantRole(owner, helper.id, 'admin', { ...confirm });
+  const helperActor = ctx.service.authenticate(ctx.service.createSession(helper.id).token);
+  assert.throws(() => ctx.admin.updatePolicy(helperActor, { walletAccess: 'everyone' }, { reason: 'widening it again' }), /permission/, 'widening access needs a super administrator');
+  ctx.admin.updatePolicy(helperActor, { walletAccess: 'approved' }, { reason: 'closing it again' });
+  assert.equal(ctx.admin.access.can(newcomer.id, 'wallet'), false, 'an ordinary admin may narrow access');
+});
+
+test('permissions: toggling is plain-language, audited, and refuses to lock funds', async () => {
+  const ctx = setup(); const owner = ctx.reg('owner'); const user = ctx.reg('person'); makeSuper(ctx, owner);
+  ctx.admin.setCapability(owner, user.id, 'wallet', true, { reason: 'approved tester' });
+  assert.equal(ctx.admin.access.can(user.id, 'faucet'), true);
+  ctx.admin.setCapability(owner, user.id, 'faucet', false, { reason: 'abuse suspected' });
+  assert.equal(ctx.admin.access.can(user.id, 'faucet'), false);
+  assert.equal(ctx.admin.access.can(user.id, 'wallet'), true, 'faucet restriction does not remove wallet access');
+  assert.throws(() => ctx.admin.setCapability(owner, user.id, 'admin', true, { reason: 'sneaky promotion' }), /separately/);
+  assert.ok(ctx.database.prepare("SELECT 1 FROM admin_audit WHERE action='permission_removed' AND target_id=?").get(user.id));
+});
+
+test('recent-authentication window: one password opens it for ordinary sensitive changes, critical ones always ask, reads never ask', () => {
+  const ctx = setup(); const owner = ctx.reg('owner'); const { boot } = makeSuper(ctx, owner);
+  const { token } = ctx.admin.login({ email: 'owner@walk.test', password: 'a-secure-password', code: code(boot.secret) }, 'win');
+  let actor = ctx.admin.authenticate(token);
+  assert.throws(() => ctx.admin.confirmPassword(actor, {}), e => e.code === 'step_up_required');
+  ctx.admin.confirmPassword(actor, { confirmPassword: 'a-secure-password' });
+  actor = ctx.admin.authenticate(token); ctx.admin.confirmPassword(actor, {});                       // inside the window: no prompt
+  assert.throws(() => ctx.admin.confirmPassword(actor, {}, { critical: true }), e => e.critical === true);
+  let t = Date.now(); ctx.admin.now = () => new Date(t + 11 * 60_000);                                // after 10 minutes the window closes
+  actor = { ...ctx.admin.authenticate(token), stepUpUntil: actor.stepUpUntil };
+  assert.throws(() => ctx.admin.confirmPassword(actor, {}), e => e.code === 'step_up_required');
+});
+
+test('faucet v2: no lifetime limit when the cap is 0, cooldown, ownership ticket, impact preview', async () => {
+  const c = await faucetCtx();
+  c.faucet.setConfig(c.owner.id, { perUserTotalMaxShannons: '0', perUserDailyMaxShannons: String(50n * CKB), globalBudgetShannons: String(200n * CKB), perRequestMaxShannons: String(50n * CKB), minReserveShannons: String(100n * CKB), cooldownSeconds: 120 });
+  assert.equal(c.faucet.userSummary(c.tester.id).unlimited, true);
+  const first = await c.faucet.decode(c.dep.invoice); assert.equal(first.canRequest, true, first.problems.join('|'));
+  await c.faucet.request(c.dep.invoice, { requesterHash: 'a' });
+  const second = await c.service.wallet.createDeposit(c.tester, { amountShannons: String(5n * CKB) });
+  assert.match((await c.faucet.decode(second.invoice)).problems.join(' '), /wait/);
+  c.faucet.now = () => new Date(Date.now() + 130_000);
+  assert.equal((await c.faucet.decode(second.invoice)).canRequest, true, 'cooldown elapsed');
+  // ownership ticket: only the invoice owner's signed-in app can mint it, and it is bound to that payment
+  const ticket = c.faucet.mintTicket(c.tester.id, second.paymentHash ?? c.database.prepare('SELECT payment_hash h FROM wallet_deposits WHERE id=?').get(second.id).h);
+  const hash = c.database.prepare('SELECT payment_hash h FROM wallet_deposits WHERE id=?').get(second.id).h;
+  assert.equal(c.faucet.verifyTicket(ticket, hash), true);
+  assert.equal(c.faucet.verifyTicket(ticket, c.database.prepare('SELECT payment_hash h FROM wallet_deposits WHERE id=?').get(c.dep.id).h), false, 'bound to one invoice');
+  assert.equal(c.faucet.verifyTicket(ticket.replace(/.$/, m => (m === 'a' ? 'b' : 'a')), hash), false, 'tampering fails');
+  c.admin.updatePolicy(c.owner, { faucetRequireTicket: true }, { reason: 'ownership proof on' });
+  assert.match((await c.faucet.decode(second.invoice)).problems.join(' '), /inside Walk/);
+  assert.equal((await c.faucet.decode(second.invoice, { ticket })).canRequest, true);
+  const receipt = await c.faucet.request(second.invoice, { requesterHash: 'b', ticket });
+  assert.equal(receipt.status, 'settled');
+  assert.equal(c.database.prepare('SELECT via FROM faucet_requests WHERE payment_hash=?').get(hash).via, 'app');
+  const preview = await c.faucet.preview({ minReserveShannons: String(900n * CKB) });
+  assert.ok(preview.warnings.some(w => /reserve/.test(w)), 'a reserve above the node balance is flagged before saving');
+  assert.equal(c.faucet.config().minReserve, 100n * CKB, 'preview never saves');
+});
+
+test('admin read models: every page renders from a realistic database without errors, and money is reconciled', async () => {
+  const c = await faucetCtx(); const { AdminViews } = await import('../src/admin-views.mjs');
+  await c.faucet.request(c.dep.invoice, { requesterHash: 'v' }); await c.service.wallet.checkDeposit(c.tester, c.dep.id);
+  const views = new AdminViews(c.admin);
+  for (const range of ['today', '7d', '30d', 'all']) assert.ok(views.overview(range).people.total >= 2);
+  const users = views.users({ q: 'tester' }).users; assert.equal(users.length, 1);
+  const detail = views.user(c.tester.id); assert.equal(detail.permissions.wallet.allowed, true); assert.equal(detail.wallet.availableShannons, String(10n * CKB));
+  assert.equal(detail.faucet.history.length, 1);
+  const money = await views.money(); assert.equal(money.reconciliation.ledgerBalanced, true);
+  const payments = views.payments().payments; assert.ok(payments.some(p => p.type === 'faucet') && payments.some(p => p.type === 'deposit'));
+  const dep = views.payment('deposit', c.dep.id); assert.ok(dep.timeline.length >= 3 && dep.ledger.length >= 2);
+  assert.ok(views.analytics('30d').funnels.length >= 2);
+  assert.equal(views.campaigns().campaigns.length, 0);
+  await views.runHealthChecks({ integrity: true }); const adv = await views.advanced(); assert.equal(adv.database.integrity, 'ok');
+  assert.ok(views.overview('7d').availability.checks.some(x => x.name === 'database_integrity' && x.ok));
+});
