@@ -11,7 +11,7 @@ import { colors } from '../src/theme';
 /**
  * Design review gallery (opened only by the link walklab://share-gallery, not linked from any menu).
  * Every card uses ILLUSTRATIVE sample figures and says so on the picture. "Export all" writes the real PNG files the Share button would send,
- * after the person picks one folder, so designs can be reviewed as files rather than as screenshots.
+ * into the app's own folder (readable over USB), so designs can be reviewed as files rather than as screenshots.
  */
 const LINK = 'https://pc.taildc88c4.ts.net/c/chl_00000000-0000-0000-0000-000000000000';
 const SAMPLES: { key: string; card: ShareCard }[] = [
@@ -34,7 +34,7 @@ export default function ShareGallery() {
   async function exportAll() {
     setBusy(true); setMsg('');
     try {
-      const dir = await Directory.pickDirectoryAsync(); let n = 0;
+      const dir = new Directory('file:///storage/emulated/0/Android/data/com.walklab.healthconnect/files/share-samples'); dir.create({ idempotent: true, intermediates: true }); let n = 0;
       for (const { key } of SAMPLES) for (const format of ['post', 'story'] as ShareFormat[]) {
         const node = refs.current[`${key}-${format}`]; if (!node) continue;
         const uri = await captureRef(node, { format: 'png', quality: 1, result: 'tmpfile', width: CARD_W * 3, height: cardHeight(format) * 3 });
