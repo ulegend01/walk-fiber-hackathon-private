@@ -82,7 +82,7 @@ export default function ClaimsRoute() {
   const existingClaim = lastClaim && lastClaim.status !== 'failed' ? lastClaim : undefined; // a failed payment moved no money and can be claimed again
   const showForm = Boolean(challengeId && eligibility?.eligible && !existingClaim);
   return <SafeAreaView edges={['top']} style={styles.screen}><ScrollView contentContainerStyle={styles.content} refreshControl={<RefreshControl refreshing={loading} onRefresh={() => void refresh()} tintColor={colors.forest} colors={[colors.forest]} />}>
-    <Pressable accessibilityRole="button" onPress={() => router.back()} style={styles.back}><Text style={styles.backText}>‹  Challenge</Text></Pressable>
+    <Pressable accessibilityRole="button" onPress={() => router.back()} style={styles.back}><Text style={styles.backText}>‹  Back</Text></Pressable>
     <Text style={styles.eyebrow}>REWARDS</Text><Text style={styles.title}>{challengeId ? 'Your reward' : 'Reward history'}</Text>
     {challengeId ? <Text style={styles.intro}>{challenge?.title ?? params.title ?? 'Checking this challenge’s verified progress.'}</Text> : <Text style={styles.intro}>See claim updates and confirmed payment receipts.</Text>}
 
@@ -99,14 +99,14 @@ export default function ClaimsRoute() {
     {message ? <Text accessibilityRole="alert" style={styles.message}>{message}</Text> : null}
     {!challengeId ? <View style={styles.claimCard}>
       <Text style={styles.cardTitle}>{claims.filter(item => item.status === 'paid').length} paid · {claims.filter(item => item.status === 'queued' || item.status === 'paying').length} in progress · {claims.filter(item => item.status === 'failed').length} need attention</Text>
-      <Text style={styles.body}>Walk does not hold a balance for you. When you claim, you give Walk a payment invoice from a wallet or node you control, and the sponsor’s Fiber node pays that invoice.</Text>
+      <Text style={styles.body}>{walletOn ? 'Claimed rewards are credited to your Walk Wallet (test CKB). You can withdraw them to your own Fiber wallet or node from the Wallet screen, or claim straight to an external invoice.' : 'When you claim, you give Walk a payment invoice from a wallet or node you control, and the sponsor’s Fiber node pays that invoice.'}</Text>
     </View> : null}
     <View style={styles.claimCard}>
       <Text style={styles.cardTitle}>How rewards work</Text>
       <Text style={styles.body}>1. Join a sponsored challenge and finish it. Today these are CKB testnet challenges with test funds only, and each one is reviewed by a person before it counts.</Text>
-      <Text style={styles.body}>2. Claim it by pasting or scanning an invoice for the exact reward amount.</Text>
-      <Text style={styles.body}>3. Walk’s payer node sends a Fiber payment. “Paid” appears only once the payment is confirmed settled, and the Fiber payment hash is shown as the receipt.</Text>
-      <Text style={styles.body}>Receiving needs your own Fiber-compatible wallet or node. Walk has no built-in wallet and nothing here is spendable money.</Text>
+      <Text style={styles.body}>{walletOn ? '2. Claim it. The reward is credited to your Walk Wallet, or you can paste an invoice for the exact amount to be paid to your own wallet.' : '2. Claim it by pasting or scanning an invoice for the exact reward amount.'}</Text>
+      <Text style={styles.body}>{walletOn ? '3. A wallet credit is a record inside Walk, not a Fiber payment. Withdrawing sends a real Fiber payment, and “Paid” appears only once that payment is confirmed; its hash is the receipt.' : '3. Walk’s payer node sends a Fiber payment. “Paid” appears only once the payment is confirmed settled, and the Fiber payment hash is shown as the receipt.'}</Text>
+      <Text style={styles.body}>{walletOn ? 'Everything here is test CKB with no real-world value. To receive over Fiber outside Walk you need your own Fiber-compatible wallet or node.' : 'Receiving needs your own Fiber-compatible wallet or node. Walk has no built-in wallet and nothing here is spendable money.'}</Text>
     </View>
     <SectionTitle>Recent claims</SectionTitle>
     {loading && claims.length === 0 ? <StatePanel title="Checking reward status" body="Loading your claims and payment receipts…" /> : claims.length === 0 ? <StatePanel title="Nothing claimed yet" body="When you finish an eligible sponsored challenge, the claim and any settled receipt appear here." /> : claims.map(claim => <View key={claim.id} style={styles.historyCard}><View style={styles.historyTop}><StatusPill label={humanStatus(claim.status).toUpperCase()} tone={claim.status === 'paid' ? 'success' : claim.status === 'failed' ? 'danger' : 'warning'}/><Text style={styles.amount}>{formatCkb(claim.amount_shannons)} CKB</Text></View><Text style={styles.date}>{claim.paid_at ? `Paid ${formatDate(claim.paid_at)}` : `Requested ${formatDate(claim.created_at)}`}</Text>{claim.fiber_payment_hash ? <Text selectable style={styles.hash}>Fiber payment hash · {claim.fiber_payment_hash}</Text> : null}{claim.failure_reason ? <Text style={styles.failure}>{claim.failure_reason}</Text> : null}</View>)}
