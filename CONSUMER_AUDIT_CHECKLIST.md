@@ -24,3 +24,9 @@
 | Faucet | Success, reopen, duplicate | Done-auto + live read | 12/12 isolated journeys; live reopen of the owner's settled payment shows a receipt |
 
 Light-only theme is intentional. Under Android dark mode Walk stays light (seen on the phone). No dark theme was added.
+
+[PERSONAL ACTIVITY DETAILS REMOVED]
+Exercised: Challenges (list, detail of an owned campaign), Social, Profile, Wallet, Claims, Friends, Sponsor dashboard, Feedback, Activity day view, share sheet (style, format, Save), Invite a friend.
+Fixed in build 58: Claims page said "Walk does not hold a balance for you", contradicting the Wallet; back button said "Challenge" on a general page; campaign detail said "0 of 4 reward places taken" while the list said "3 of 4 places left" (now "participants rewarded so far").
+Found, not fixed: Social shows the same totals for two communities with the same members (accurate, but reads as a duplicate); "Community goal: 68,636 of 41,000" does not say the goal was exceeded; Sponsor dashboard shows "No limit" allowance for the host account.
+**Not exercised** (needs you or a second device): keyboard obstruction, large fonts, offline and slow network, session expiry, account switching, Health Connect revoke and recovery, signed-out acquisition. See `OWNER_CHECKLIST.md`.

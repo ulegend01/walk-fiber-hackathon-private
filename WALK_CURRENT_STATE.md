@@ -1,6 +1,6 @@
 # Walk: current state (authoritative)
 
-Updated 2026-12-11. Older reports are history; where they disagree, this file wins. Hackathon deadline 18 Dec 2026 23:59 UTC, feature freeze 15 Dec, submission target 17 Dec.
+Updated 2026-12-11 (second pass). Older reports are history; where they disagree, this file wins. Hackathon deadline 18 Dec 2026 23:59 UTC, feature freeze 15 Dec, submission target 17 Dec.
 
 ## 1. Public release
 Walk **1.4.7 alpha 6** (versionCode 17). `artifacts/Walk-1.4.7-arm64.apk`, 54,060,471 bytes, SHA-256 `2c3211b62d5b77aef72504c2195bb6b2035a4474698766182b366400808d4613`. Tag `checkpoint-release-1.4.7`. The public download served the same bytes when verified on 2026-12-11. Rollback: `ROLLBACK.md` (roll forward with a higher versionCode).
@@ -14,7 +14,8 @@ Health Connect step reading and local history; Activity (day, week, hour); goals
 ## 4. Known bugs and limitations
 * No deferred deep linking: someone who installs Walk after tapping a link must reopen the link (the public page says so).
 * Activity verification is human review, not proof of walking (`EVIDENCE_AUDIT.md`).
-* Backend faucet fix undeployed; the live faucet page may still show the older receipt behaviour for reopened invoices.
+* Review screen redesign has not been exercised on a device (no pending submission).
+* Activity verification at hundreds of participants still needs a human per submission.
 * Saving a picture asks for a storage permission on Android 9 and below only; not tested on such a phone.
 * Long organiser names are cut to one line on the Post campaign card.
 * Android image + text in one share is not available with current libraries.
@@ -29,6 +30,8 @@ Health Connect step reading and local history; Activity (day, week, hour); goals
 | Invalid campaign link shows a friendly state | Backend tests | Yes | No |
 | Public campaign page, OG tags, guest API | Yes | Browser only | No |
 | Faucet page success/receipt/duplicate | 12 browser journeys on mock | Owner's real settled invoice reopened (read-only) | No |
+| Public campaign page for invalid, upcoming, open, completed and full campaigns (live content checked) | Fetched from this PC | Not yet | No |
+| Profile: Invite a friend opens the share sheet with QR | Types/lint | **Yes** | No |
 | Signed-out link → sign-in → return to campaign → join → evidence → claim | Backend tests | **Not done** | No |
 | Expired session, account switching, HC revoke, offline, large font, keyboard | Partly | **Not done** | No |
 | Sending the link message and the native share chooser | n/a | **Not done** (system chooser not inspected) | No |
@@ -52,10 +55,11 @@ Not ready to publish 1.4.8. Candidate is functionally complete for sharing but t
 Documents exist (`SUBMISSION_PACKAGE_FINAL.md` and others, some written earlier and possibly stale). Video demo, AI-use disclosure and final README sweep are outstanding. First commit 2026-12-02 satisfies "new project".
 
 ## 12. Remaining tasks by priority
-1. Owner-assisted device run of the acquisition journey (sign out, open link, sign in, return, join) and expiry/offline checks.
-2. Approve and run one genuine faucet payment test after deploying the faucet fix (restart API).
+1. Owner approval of `TESTNET_TEST_BUDGET.md`, then run the budgeted journey (faucet x2, fund, join, remote review, claim, withdraw to Node A, cancel and refund).
+1. Owner-assisted device run (`OWNER_CHECKLIST.md`) of the acquisition journey (sign out, open link, sign in, return, join) and expiry/offline checks.
+2. (done) faucet fix deployed; real faucet payment waits for the budget approval.
 3. Recruit independent testers (`TESTER_KIT.md`); do not simulate any.
 4. Direct Fiber reward payout demo plan (needs approval).
-5. Build Walk invitation and Achievement unlocked cards (optional, after 1-3).
+5. Sponsor impact / campaign completion report; public challenge and community links (after freeze).
 6. Sweep stale submission documents; record the video; refresh the docs ZIP.
 7. Decide on publishing 1.4.8 only after 1-2 pass.
