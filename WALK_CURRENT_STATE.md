@@ -3,7 +3,7 @@
 Updated 2026-12-11 (second pass). Older reports are history; where they disagree, this file wins. Hackathon deadline 18 Dec 2026 23:59 UTC, feature freeze 15 Dec, submission target 17 Dec.
 
 ## 1. Public release
-Walk **1.4.7 alpha 6** (versionCode 17). `artifacts/Walk-1.4.7-arm64.apk`, 54,060,471 bytes, SHA-256 `2c3211b62d5b77aef72504c2195bb6b2035a4474698766182b366400808d4613`. Tag `checkpoint-release-1.4.7`. The public download served the same bytes when verified on 2026-12-11. Rollback: `ROLLBACK.md` (roll forward with a higher versionCode).
+Walk **1.4.8 alpha 7** (versionCode 18, PUBLISHED 11 Dec 2026 20:51 local), `artifacts/Walk-1.4.8-arm64.apk`, 54,298,099 bytes, SHA-256 `87cc1aa175f0ddd32ca6aacb3383f728eb7833088a1a0556c6b0d932f0d5d750`, signer `fac61745…3b9c`, tag `release-1.4.8`. Previous: Walk **1.4.7 alpha 6** (versionCode 17). `artifacts/Walk-1.4.7-arm64.apk`, 54,060,471 bytes, SHA-256 `2c3211b62d5b77aef72504c2195bb6b2035a4474698766182b366400808d4613`. Tag `checkpoint-release-1.4.7`. The public download served the same bytes when verified on 2026-12-11. Rollback: `ROLLBACK.md` (roll forward with a higher versionCode).
 
 ## 2. Development candidate
 [PERSONAL ACTIVITY DETAILS REMOVED]
@@ -99,3 +99,9 @@ Documents exist (`SUBMISSION_PACKAGE_FINAL.md` and others, some written earlier 
 - Verified live: new evidence of [ACTIVITY TOTAL REDACTED] approved by the synthetic sponsor; Wallet showed 0.25 CKB ready; Claim credited milestones 2 and 3 to the Walk Wallet; balance +0.25 CKB; lifetime earned now 0.30 CKB wallet + 0.10 CKB Fiber.
 - Still open: UX of the resubmit button (hard to find, label says review is complete); 1.4.7 app not run against new backend (contract test only); Wallet claim for fixed and highest-only models verified by tests, not live.
 - Candidate: build 62 on the phone (versionCode 18, SHA-256 51dd3250...56d2), not published.
+
+## Update: public alpha 1.4.8 published (11 Dec 2026)
+- Public download re-downloaded after the safe restart: HTTP 200, 54,298,099 bytes, hash and signer match; page shows 1.4.8 alpha 7. Installed over the owner's existing install with data kept. Permissions equal 1.4.7 plus legacy WRITE_EXTERNAL_STORAGE (maxSdk 32, for saving share pictures on old Android).
+- Also in this release: Submit activity button under progress, resubmission fix, Send feedback on Profile. Backend: Admin Adoption page (external vs founder vs synthetic, active-days distribution, Fiber payments by type, faucet separate), feedback states New / Under investigation / Planned / Resolved.
+- Reconciliation re-run: channel 33.225, obligations 31.225, gap 2.0 CKB unchanged and explained. See LAUNCH_READINESS.md for liquidity, faucet budget (about 168.7 CKB left of 200) and capacity limits; TESTER_GUIDE.md for onboarding.
+- Still unverified: real 1.4.7 app against new backend (contract test only), any independent user, offline/large-font/permission-recovery/account-switching checks.
