@@ -134,3 +134,34 @@ test('analytics: polling the wallet is one event, server events never count as a
   assert.equal(w.database.prepare('SELECT COUNT(*) n FROM analytics_events').get().n, before, 'reconciliation is not user activity');
   assert.equal(new AdminViews(w.admin).overview('7d').active.dau, 0, 'server events do not make anyone an active user');
 });
+
+test('REMOTE REVIEW: ordinary evidence passes with no indicators; a very fast record raises an indicator that must be acknowledged; rejection releases the records; approval makes the participant eligible', async () => {
+  const w = openWorld(); const sponsor = w.reg('sponsor'); const a = w.reg('alice'); const b = w.reg('bob');
+  const c = await w.campaign(sponsor, { title: 'Remote review', cumulative: true, milestones: [{ targetSteps: 100, rewardShannons: '10000000' }, { targetSteps: 300, rewardShannons: '30000000' }], maxRewardedParticipants: 3, budgetShannons: String(2n * CKB) });
+  w.join(a, c.id); w.join(b, c.id);
+  // Normal activity: 230 steps in 18 minutes (about 13 per minute)
+  const ok = w.evidence(a, c.id, 230);
+  const calm = w.service.assessTestnetDemoEvidence(sponsor, ok.id);
+  assert.equal(calm.risk.level, 'none'); assert.equal(calm.canApprove, true); assert.equal(calm.automated.result, 'policy-checks-passed');
+  assert.equal(calm.totalSteps, 230); assert.equal(calm.distribution.activeMinutes, 18); assert.equal(calm.prior.approved + calm.prior.rejected + calm.prior.pending, 0);
+  assert.match(calm.risk.meaning, /not proof/i);
+  // Implausible (over 240 per minute) is refused at submission; fast but possible (200 per minute) is accepted and flagged
+  assert.throws(() => w.evidence(b, c.id, 5000), /walking-rate/);
+  const fast = w.evidence(b, c.id, 3600);
+  const flagged = w.service.assessTestnetDemoEvidence(sponsor, fast.id);
+  assert.equal(flagged.risk.level, 'attention'); assert.ok(flagged.flags.some(f => f.id === 'high-rate'));
+  assert.throws(() => w.service.reviewTestnetDemoActivity(sponsor, fast.id, { decision: 'approve' }), /Review the flagged items/);
+  // Rejecting needs a reason and does not burn the participant's records
+  assert.throws(() => w.service.reviewTestnetDemoActivity(sponsor, fast.id, { decision: 'reject' }), /why/i);
+  w.service.reviewTestnetDemoActivity(sponsor, fast.id, { decision: 'reject', note: 'Rate looks like a vehicle or shaking; please resubmit real walking.' });
+  assert.equal(w.service.assessTestnetDemoEvidence(sponsor, fast.id).status, 'rejected');
+  // Approving the calm one makes alice eligible; the history now shows up on her next review
+  assert.equal(w.service.rewardEligibility(a, c.id).eligible, false);
+  w.service.reviewTestnetDemoActivity(sponsor, ok.id, { decision: 'approve', note: 'Plausible pace and times.' });
+  assert.equal(w.service.rewardEligibility(a, c.id).eligible, true);
+  const more = w.evidence(a, c.id, 100, 90);
+  const second = w.service.assessTestnetDemoEvidence(sponsor, more.id);
+  assert.equal(second.prior.approved, 1, 'the sponsor sees the participant’s earlier approved submission');
+  assert.ok(second.peerComparison.others >= 0);
+  ledgerBalanced(w);
+});

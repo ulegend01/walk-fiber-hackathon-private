@@ -1,4 +1,4 @@
-# Walk independent tester kit (1.4.6)
+# Walk independent tester kit (public alpha 1.4.7; 1.4.8 candidate adds sharing styles and remote evidence review)
 
 Everything here is testnet: rewards are test CKB with no real-world value. Ordinary registered accounts already have wallet, campaign and reward access by default; **you do not need to approve anyone**. Testers who are not you are the only ones who count as independent. Classify them in Walk Admin → Users after they have joined (Independent tester); do not classify your own phones or accounts that way.
 

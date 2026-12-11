@@ -2,7 +2,7 @@
 
 Walk is an Android fitness app: it reads your steps from Health Connect, shows goals, streaks, records and achievements, lets you share daily totals with friends and communities, and lets organisers run challenges. An optional, restricted **testnet** reward layer lets a sponsor fund a challenge with a **Fiber** payment, pays verified walkers into a **Walk Wallet**, and lets them withdraw over Fiber.
 
-Fitness, friends, communities and challenges work without any crypto knowledge. The wallet is shown only to authorised demonstration accounts.
+Fitness, friends, communities and challenges work without any crypto knowledge. On this testnet service every registered account can use the wallet, the faucet, sponsor a campaign and take part in rewards by default (the platform policies are visible to the operator in Walk Admin). See WALK_CURRENT_STATE.md for the authoritative status and WALK_STORY_AND_BUSINESS.md for the purpose and business thinking.
 
 ## Status in one paragraph
 Alpha, testnet only. Working end to end with controlled accounts: sponsor funds a campaign by paying a Fiber invoice, a walker's activity is reviewed by a human, the reward is credited to the Walk Wallet, and the walker withdraws over Fiber; the ledger reconciles against the Fiber node. Wallet credits and milestone credits are **internal accounting entries, not Fiber payments**. Not production: debug-signed APK, custodial testnet wallet, hosting on a laptop, human-reviewed activity evidence.
