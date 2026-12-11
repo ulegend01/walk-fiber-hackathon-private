@@ -156,7 +156,7 @@ export default function ChallengeDetailRoute() {
   const challenge = detail ?? local;
   if (guest && !detail && !local) return <GuestCampaign card={guest} />;
   if (loading && !challenge) return <SafeAreaView edges={['top']} style={styles.screen}><View style={styles.content}><Back onPress={() => router.back()} /><StatePanel title="Opening challenge" body="Loading its rules and verified progress…" /></View></SafeAreaView>;
-  if (!challenge) return <SafeAreaView edges={['top']} style={styles.screen}><View style={styles.content}><Back onPress={() => router.back()} /><StatePanel title="Challenge unavailable" body={error || 'This challenge could not be found.'} action={<ActionButton label="Try again" onPress={refresh} tone="light" />} /></View></SafeAreaView>;
+  if (!challenge) { const missing = /not found/i.test(error); return <SafeAreaView edges={['top']} style={styles.screen}><View style={styles.content}><Back onPress={() => router.back()} /><StatePanel title={missing ? 'We could not find this campaign' : 'Challenge unavailable'} body={missing ? 'The link may be mistyped, or the campaign was cancelled or removed. You can browse the challenges that are open now.' : (error || 'This challenge could not be found.')} action={missing ? <ActionButton label="Browse challenges" onPress={() => router.replace('/(tabs)/challenges')} /> : <ActionButton label="Try again" onPress={refresh} />} /></View></SafeAreaView>; }
 
   const localTemplate = local ? FREE_CHALLENGES.find(item => item.id === local.id) : undefined;
   const target = detail?.target_steps ?? local!.targetSteps;

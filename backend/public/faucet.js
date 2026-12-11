@@ -40,7 +40,7 @@
   $('clear').addEventListener('click', () => { $('invoice').value = ''; decode(); });
   // Walk can pass the invoice in the URL fragment (#invoice=...). Fragments are never sent to any server; we remove it from the address bar right away.
   const fragParams = new URLSearchParams(location.hash.slice(1)); const frag = fragParams.get('invoice'); ticket = fragParams.get('ticket') || '';
-  { const back = fragParams.get('back') || ''; if (back === 'wallet-deposit') backLink = 'walklab://wallet-deposit'; else { const m = /^campaign-funding:(chl_[a-z0-9-]{8,80})$/.exec(back); if (m) backLink = `walklab://campaign-funding?id=${m[1]}`; } }
+  { const back = fragParams.get('back') || ''; const wd = /^wallet-deposit:(wdp_[a-z0-9-]{8,80})$/.exec(back); if (wd) backLink = `walklab://wallet-deposit?id=${wd[1]}`; else if (back === 'wallet-deposit') backLink = 'walklab://wallet-deposit'; else { const m = /^campaign-funding:(chl_[a-z0-9-]{8,80})$/.exec(back); if (m) backLink = `walklab://campaign-funding?id=${m[1]}`; } }
   if (frag) { $('invoice').value = frag; history.replaceState(null, '', location.pathname); decode(); }
   info().then(() => {
     // With ownership protection on, a visitor without a ticket cannot be paid: say so first, before asking them to paste anything.

@@ -32,7 +32,7 @@ export default function WalletDeposit() {
     if (!deposit?.invoice) return;
     let ticket = '';
     try { ticket = (await apiRequest<{ ticket: string }>(`/v1/wallet/deposits/${deposit.id}/faucet-link`, { method: 'POST', body: '{}' })).ticket; } catch { /* the faucet still works for pasted invoices */ }
-    void Linking.openURL(`${API_URL}/faucet#invoice=${encodeURIComponent(deposit.invoice)}${ticket ? `&ticket=${encodeURIComponent(ticket)}` : ''}&back=wallet-deposit`);
+    void Linking.openURL(`${API_URL}/faucet#invoice=${encodeURIComponent(deposit.invoice)}${ticket ? `&ticket=${encodeURIComponent(ticket)}` : ''}&back=${encodeURIComponent(`wallet-deposit:${deposit.id}`)}`);
   }
   async function create() {
     const shannons = toShannons(amount); if (!shannons) { setError('Enter an amount like 2 or 1.5.'); return; }
