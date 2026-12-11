@@ -7,12 +7,12 @@ import { captureRef } from 'react-native-view-shot';
 import { CARD_W, SHARE_STYLES, ShareArt, cardHeight, type ShareCard, type ShareFormat, type ShareStyle } from './share-art';
 import { ActionButton } from './ui';
 import { track } from '../data/analytics';
+import { getShareStyle, setShareStyle } from '../data/shareStyle';
 import { colors } from '../theme';
 
 export type ShareCardData = ShareCard;
 export { personalStats } from './share-stats';
 
-const memory = { style: 'bold' as ShareStyle };
 
 /**
  * Preview, then Share or Save. Walk draws the picture on the phone and nothing leaves it until the person taps Share (to an app they pick) or Save (to their photos).
@@ -21,10 +21,10 @@ const memory = { style: 'bold' as ShareStyle };
  */
 export function ShareSheet({ data, visible, onClose }: { data: ShareCard | null; visible: boolean; onClose: () => void }) {
   const ref = useRef<View>(null); const [busy, setBusy] = useState(''); const [error, setError] = useState(''); const [note, setNote] = useState('');
-  const [format, setFormat] = useState<ShareFormat>('post'); const [style, setStyle] = useState<ShareStyle>(memory.style);
+  const [format, setFormat] = useState<ShareFormat>('post'); const [style, setStyle] = useState<ShareStyle>(getShareStyle());
   const isCampaign = data?.kind === 'campaign';
   useEffect(() => { if (visible && data) track('share_preview_opened', { kind: data.kind }); }, [visible, data]);
-  const pick = (v: ShareStyle) => { memory.style = v; setStyle(v); };
+  const pick = (v: ShareStyle) => { setShareStyle(v); setStyle(v); };
   async function render() {
     if (!ref.current) throw new Error('The picture is not ready yet.');
     return captureRef(ref, { format: 'png', quality: 1, result: 'tmpfile', width: CARD_W * 3, height: cardHeight(format) * 3 });
