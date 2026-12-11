@@ -1,0 +1,16 @@
+# Launch readiness (11 Dec 2026)
+
+## What ordinary registered users can do on their own
+Verified in code and tests with ordinary accounts (no roles granted by hand, default access policy): register; connect Health Connect; track steps; set a goal; join communities; add friends; join and create sponsored campaigns; fund them (wallet or invoice); submit activity; claim rewards to the Walk Wallet or (fixed-reward campaigns) to their own Fiber invoice; deposit and withdraw over Fiber; share achievements and links; send feedback. Not verified with real strangers yet: nobody outside the owner has used it.
+**Restricted / experimental:** Android only; testnet only; faucet needs a ticket and has per-account and global limits; sponsor-reviewed activity is not independent proof of movement; direct Fiber payout of milestone rewards is not supported (milestones credit the Walk Wallet; withdraw to receive over Fiber); development-visibility campaigns are hidden from the public list.
+
+## Activity exclusivity (current rule and options)
+Rule in force: **a recorded Health Connect step entry can back one review only, anywhere**, and one app install can back one account per campaign. So a person's walking counts toward the first campaign that reviews it, not several. Walk now sets aside entries you already used and reviews only new ones. This protects against reward duplication and account sharing; it is a product decision, not just a bug guard. It is communicated in the evidence panel and TESTER_GUIDE.md.
+Future option: allow the same entries in several campaigns while keeping one reward per person per campaign, with the account/device binding unchanged. Needs: per-campaign registry keys instead of global, sponsor-facing disclosure that activity may overlap other campaigns, and re-testing the duplicate defences. Not changing now to avoid destabilising the release.
+
+## Operations (measured 11 Dec, evening)
+- API healthy; public Funnel reachable; both Fiber nodes up with 1 ready channel; DB quick_check ok; hourly backups present (backend/runtime/backups) plus a snapshot before every restart; 114 GB disk free; tasks registered to restart the API on boot.
+- Liquidity: Node A (faucet payer) has 365.8 CKB outbound. Node B (Walk) has 33.2 CKB outbound, while Walk owes users 31.2 CKB (available 24.3 + campaign escrow 6.9): the 2.0 CKB gap is platform-owned liquidity from two early test payments (RECONCILIATION_REPORT.md). **Constraint:** if everyone withdrew at once, Walk could pay about 33 CKB. Faucet payments top Node B up when users deposit them.
+- Faucet: global budget 200 CKB (31.3 spent, ~168.7 left), max 50 CKB per request and per user per day, 100 CKB minimum reserve. 30 testers asking 10 CKB each would use about 300 CKB, more than the remaining budget. Limits were not raised.
+- Capacity: one Windows PC behind a Tailscale Funnel with a single Node process and SQLite. HTTP load from 30 testers is trivial. Fiber payments are processed one by one and each takes seconds; a burst of many simultaneous withdrawals will queue. Single points of failure: the PC (power, sleep, network), the Funnel, one Fiber channel.
+- No artificial transactions are generated to build volume.
