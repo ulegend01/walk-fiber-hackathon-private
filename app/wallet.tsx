@@ -7,17 +7,21 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { apiRequest, getSharedUser } from '../src/api/client';
 import { ckb } from '../src/components/invoice';
-import { FILTERS, KIND_LABEL, Pill, TxIcon, groupByDay } from '../src/components/walletUi';
+import { FILTERS, Pill, TxIcon, groupByDay, kindLabel } from '../src/components/walletUi';
 import type { Tx } from '../src/components/walletUi';
 import { colors } from '../src/theme';
 
+type RewardItem = { challengeId: string; title: string; model: 'fixed' | 'cumulative' | 'highest'; state: 'claimable' | 'awaiting_review' | 'in_progress' | 'processing' | 'paid_wallet' | 'paid_fiber' | 'expired' | 'rejected'; claimableShannons: string; claimedShannons: string; processingShannons: string; maxShannons: string; message: string; canCreditToWallet: boolean; nextAction: { kind: string; label: string; route?: string } };
+const STATE_PILL: Record<RewardItem['state'], { text: string; tone: 'good' | 'warn' | 'neutral' | 'bad' }> = { claimable: { text: 'READY TO CLAIM', tone: 'good' }, awaiting_review: { text: 'IN REVIEW', tone: 'warn' }, in_progress: { text: 'IN PROGRESS', tone: 'neutral' }, processing: { text: 'SENDING', tone: 'warn' }, paid_wallet: { text: 'IN WALLET', tone: 'good' }, paid_fiber: { text: 'PAID OVER FIBER', tone: 'good' }, expired: { text: 'EXPIRED', tone: 'neutral' }, rejected: { text: 'NOT ACCEPTED', tone: 'bad' } };
+const MODEL_TEXT = { fixed: 'Fixed reward', cumulative: 'Milestones, all paid', highest: 'Milestones, highest paid' } as const;
 type Dashboard = {
   enabled: boolean; note?: string;
   availableShannons?: string; reservedCampaignShannons?: string; lifetimeRewardsReceivedShannons?: string;
   pendingDeposits?: { id: string; amountShannons: string; returnOfOriginalReward: boolean; expiresAt?: string }[];
   pendingWithdrawals?: { id: string; amountShannons: string; status: string; payment?: { label: string; detail: string } }[];
   awaitingFunding?: { challengeId: string; title: string; amountShannons: string }[];
-  rewardsToClaim?: { challengeId: string; title: string; amountShannons: string; canCreditToWallet: boolean }[];
+  rewardsToClaim?: { challengeId: string; title: string; model?: string; amountShannons: string; canCreditToWallet: boolean }[];
+  rewards?: RewardItem[]; rewardsToWalletShannons?: string; rewardsViaFiberShannons?: string; claimableRewardsShannons?: string;
   rewardsUnderReview?: { challengeId: string; title: string; amountShannons: string }[];
   rewardsReceived?: { kind: string; recovered?: boolean; amountShannons: string; title: string; at: string }[];
   history?: (Tx & { ref: string })[];
@@ -27,7 +31,7 @@ const number = (shannons = '0') => ckb(shannons).replace(' CKB', '');
 
 export default function Wallet() {
   const [data, setData] = useState<Dashboard | null>(null); const [error, setError] = useState(''); const [hidden, setHidden] = useState(false); const [filter, setFilter] = useState<(typeof FILTERS)[number]['id']>('all'); const [busy, setBusy] = useState(false);
-  const [isSponsor, setIsSponsor] = useState(false);
+  const [isSponsor, setIsSponsor] = useState(false); const [notice, setNotice] = useState('');
   const load = useCallback(async () => { void getSharedUser().then(user => setIsSponsor(user?.role === 'sponsor')).catch(() => setIsSponsor(false)); try { setData(await apiRequest<Dashboard>('/v1/wallet')); setError(''); } catch (caught) { setData(null); setError(caught instanceof Error ? caught.message : 'Could not load the wallet.'); } }, []);
   useRefreshOn(load, { topics: ['wallet', 'claims'], poll: Boolean(data?.pendingDeposits?.length || data?.pendingWithdrawals?.length) });
   const mask = (text: string) => (hidden ? '••••' : text);
@@ -39,7 +43,14 @@ export default function Wallet() {
     Alert.alert('Remove this deposit request?', 'It has not been paid, so no funds are involved. If someone still pays this invoice before it expires, the funds are credited and appear in your history.',
       [{ text: 'Keep', style: 'cancel' }, { text: 'Remove', style: 'destructive', onPress: () => { void apiRequest(`/v1/wallet/deposits/${id}/dismiss`, { method: 'POST', body: '{}' }).then(() => load()).catch(caught => setError(caught instanceof Error ? caught.message : 'Could not remove the request.')); } }]);
   }
-  async function claim(challengeId: string) { setBusy(true); try { await apiRequest(`/v1/wallet/claim/${challengeId}`, { method: 'POST', body: '{}' }); emitDataChanged('claims', 'challenges'); await load(); } catch (caught) { setError(caught instanceof Error ? caught.message : 'Could not claim this reward.'); } finally { setBusy(false); } }
+  async function claim(challengeId: string) {
+    setBusy(true); setError(''); setNotice('');
+    try {
+      const result = await apiRequest<{ amountShannons: string; milestonesClaimed?: number }>(`/v1/wallet/claim/${challengeId}`, { method: 'POST', body: '{}' });
+      setNotice(`${ckb(result.amountShannons)} was added to your Walk Wallet${result.milestonesClaimed ? ` for ${result.milestonesClaimed} milestone${result.milestonesClaimed === 1 ? '' : 's'}` : ''}. This is an internal wallet credit, not a Fiber payment.`);
+      emitDataChanged('claims', 'challenges', 'wallet'); await load();
+    } catch (caught) { setError(caught instanceof Error ? caught.message : 'Could not claim this reward. Nothing was charged.'); await load(); } finally { setBusy(false); }
+  }
 
   const action = (label: string, Icon: typeof ArrowUpRight, onPress: () => void) => <Pressable accessibilityRole="button" accessibilityLabel={label} key={label} onPress={onPress} style={styles.action}><View style={styles.actionIcon}><Icon color={colors.forest} size={22} strokeWidth={2.2} /></View><Text style={styles.actionLabel}>{label}</Text></Pressable>;
   const pending = (data?.pendingDeposits?.length ?? 0) + (data?.pendingWithdrawals?.length ?? 0) + (data?.awaitingFunding?.length ?? 0);
@@ -53,6 +64,7 @@ export default function Wallet() {
     </View>
     <ScrollView contentContainerStyle={styles.content} refreshControl={<RefreshControl refreshing={false} onRefresh={() => void load()} />}>
       {error ? <Text style={styles.error}>{error}</Text> : null}
+      {notice ? <Text style={styles.notice}>{notice}</Text> : null}
       {!data ? (error ? null : <Text style={styles.muted}>Loading…</Text>) : !data.enabled ? <View style={styles.empty}><Text style={styles.emptyTitle}>Wallet not available</Text><Text style={styles.muted}>{data.note}</Text></View> : <>
         <View style={styles.card}>
           <View style={styles.cardTop}><Text style={styles.cardLabel}>Available balance</Text><Pill text="TESTNET" tone="testnet" /></View>
@@ -81,11 +93,16 @@ export default function Wallet() {
           {data.awaitingFunding?.map(c => <Pressable key={c.challengeId} style={styles.row} onPress={() => router.push({ pathname: '/campaign-funding', params: { id: c.challengeId } })}><View style={styles.pendIcon}><Megaphone color="#8A5D12" size={18} /></View><View style={{ flex: 1 }}><Text style={styles.rowTitle} numberOfLines={1}>{c.title}</Text><Text style={styles.rowSub}>Campaign awaiting funding</Text></View><Text style={[styles.rowAmount, { color: colors.muted }]}>{ckb(c.amountShannons)}</Text></Pressable>)}
         </View> : null}
 
-        {rewardsCount ? <View style={styles.section}>
+        {data.rewards ? <View style={styles.section}>
           <Text style={styles.sectionTitle}>Rewards</Text>
-          {data.rewardsToClaim?.map(r => <View key={r.challengeId} style={styles.row}><TxIcon kind="reward_credit" /><View style={{ flex: 1 }}><Text style={styles.rowTitle} numberOfLines={1}>{r.title}</Text><Text style={styles.rowSub}>Available to claim · {ckb(r.amountShannons)}</Text></View>
-            {r.canCreditToWallet ? <Pressable disabled={busy} onPress={() => void claim(r.challengeId)} style={styles.claim}><Text style={styles.claimText}>Claim</Text></Pressable> : <Pressable onPress={() => router.push({ pathname: '/claims', params: { challengeId: r.challengeId } })} style={styles.claimLight}><Text style={styles.claimLightText}>Claim</Text></Pressable>}</View>)}
-          {data.rewardsUnderReview?.map(r => <View key={r.challengeId} style={styles.row}><TxIcon kind="withdrawal_reserve" /><View style={{ flex: 1 }}><Text style={styles.rowTitle} numberOfLines={1}>{r.title}</Text><Text style={styles.rowSub}>Evidence under review · {ckb(r.amountShannons)}</Text></View><Pill text="IN REVIEW" tone="warn" /></View>)}
+          <Text style={styles.rowSub}>{data.claimableRewardsShannons && data.claimableRewardsShannons !== '0' ? `${ckb(data.claimableRewardsShannons)} ready to claim. ` : ''}Added to your wallet so far: {ckb(data.rewardsToWalletShannons ?? '0')} · paid over Fiber to your own wallet: {ckb(data.rewardsViaFiberShannons ?? '0')}</Text>
+          {data.rewards.length === 0 ? <Text style={styles.muted}>Join a sponsored challenge to start earning test rewards. They appear here with what to do next.</Text> : null}
+          {data.rewards.map(r => { const pill = STATE_PILL[r.state]; const amount = r.state === 'claimable' ? r.claimableShannons : r.state === 'processing' ? r.processingShannons : r.claimedShannons !== '0' ? r.claimedShannons : r.maxShannons; const sub = r.state === 'claimable' ? `${MODEL_TEXT[r.model]} · ${ckb(r.claimableShannons)} ready to claim` : `${MODEL_TEXT[r.model]} · ${r.message}`;
+            return <Pressable key={r.challengeId} accessibilityRole="button" accessibilityLabel={`${r.title}. ${pill.text}. ${sub}`} onPress={() => router.push({ pathname: '/challenges/[id]', params: { id: r.challengeId } })} style={styles.row}><TxIcon kind={r.state === 'claimable' || r.state.startsWith('paid') ? 'reward_credit' : 'withdrawal_reserve'} /><View style={{ flex: 1 }}><Text style={styles.rowTitle} numberOfLines={1}>{r.title}</Text><Text style={styles.rowSub} numberOfLines={2}>{sub}</Text></View>
+              {r.state === 'claimable' ? (r.canCreditToWallet ? <Pressable disabled={busy} accessibilityRole="button" accessibilityLabel={`Claim ${ckb(r.claimableShannons)} from ${r.title}`} onPress={() => void claim(r.challengeId)} style={styles.claim}><Text style={styles.claimText}>Claim</Text></Pressable> : <Pressable onPress={() => router.push({ pathname: '/claims', params: { challengeId: r.challengeId } })} style={styles.claimLight}><Text style={styles.claimLightText}>Claim</Text></Pressable>) : <View style={{ alignItems: 'flex-end' }}><Text style={[styles.rowAmount, { color: colors.muted }]}>{mask(ckb(amount))}</Text><Pill text={pill.text} tone={pill.tone === 'bad' ? 'warn' : pill.tone === 'good' ? 'good' : pill.tone === 'warn' ? 'warn' : 'neutral'} /></View>}</Pressable>; })}
+        </View> : rewardsCount ? <View style={styles.section}>
+          <Text style={styles.sectionTitle}>Rewards</Text>
+          {data.rewardsToClaim?.map(r => <View key={r.challengeId} style={styles.row}><TxIcon kind="reward_credit" /><View style={{ flex: 1 }}><Text style={styles.rowTitle} numberOfLines={1}>{r.title}</Text><Text style={styles.rowSub}>Available to claim · {ckb(r.amountShannons)}</Text></View><Pressable disabled={busy} onPress={() => void claim(r.challengeId)} style={styles.claim}><Text style={styles.claimText}>Claim</Text></Pressable></View>)}
         </View> : null}
 
         <View style={styles.section}>
@@ -95,7 +112,7 @@ export default function Wallet() {
           </ScrollView>
           {groups.length ? groups.map(group => <View key={group.label}><Text style={styles.dateHead}>{group.label}</Text>
             {group.items.map(t => { const delta = BigInt(t.deltaShannons); return <Pressable key={t.id} style={styles.row} onPress={() => router.push({ pathname: '/wallet-transaction', params: { id: t.id } })}>
-              <TxIcon kind={t.kind} /><View style={{ flex: 1 }}><Text style={styles.rowTitle}>{KIND_LABEL[t.kind] ?? t.kind}</Text><Text style={styles.rowSub} numberOfLines={1}>{t.title ? `${t.title} · ` : ''}{new Date(t.at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</Text></View>
+              <TxIcon kind={t.kind} /><View style={{ flex: 1 }}><Text style={styles.rowTitle}>{kindLabel(t.kind)}</Text><Text style={styles.rowSub} numberOfLines={1}>{t.title ? `${t.title} · ` : ''}{new Date(t.at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</Text></View>
               <View style={{ alignItems: 'flex-end' }}><Text style={[styles.rowAmount, { color: delta < 0n ? '#9B2C2C' : colors.moss }]}>{mask(`${delta > 0n ? '+' : ''}${ckb(delta)}`)}</Text><Text style={styles.rowSub}>{t.status === 'pending' ? 'In progress' : t.status === 'returned' ? 'Returned' : 'Completed'}</Text></View><ChevronRight color={colors.muted} size={16} /></Pressable>; })}</View>)
             : <View style={styles.empty}><Text style={styles.emptyTitle}>{filter === 'all' ? 'No transactions yet' : 'Nothing here yet'}</Text><Text style={styles.muted}>{filter === 'all' ? 'Deposits, rewards and withdrawals will appear here.' : 'Try another filter.'}</Text></View>}
         </View>
@@ -107,7 +124,7 @@ export default function Wallet() {
 
 const styles = StyleSheet.create({
   safe: { backgroundColor: colors.background, flex: 1 }, header: { alignItems: 'center', flexDirection: 'row', justifyContent: 'space-between', paddingHorizontal: 20, paddingVertical: 10 }, headerTitle: { color: colors.ink, fontSize: 18, fontWeight: '800' },
-  content: { gap: 18, paddingBottom: 40, paddingHorizontal: 20 }, error: { color: '#9B2C2C', fontSize: 14 }, muted: { color: colors.muted, fontSize: 14, lineHeight: 20 },
+  content: { gap: 18, paddingBottom: 40, paddingHorizontal: 20 }, notice: { backgroundColor: '#E6F2DA', borderRadius: 12, color: colors.forest, fontSize: 13, fontWeight: '700', lineHeight: 19, padding: 12 }, error: { color: '#9B2C2C', fontSize: 14 }, muted: { color: colors.muted, fontSize: 14, lineHeight: 20 },
   card: { backgroundColor: colors.forest, borderRadius: 22, padding: 20 }, cardTop: { alignItems: 'center', flexDirection: 'row', justifyContent: 'space-between' }, cardLabel: { color: '#D5E2D0', fontSize: 13, fontWeight: '700' },
   balanceRow: { alignItems: 'center', flexDirection: 'row', justifyContent: 'space-between', marginTop: 8 }, balance: { color: colors.lime, flex: 1, fontSize: 42, fontWeight: '800' }, symbol: { color: '#D5E2D0', fontSize: 18, fontWeight: '700' },
   statsRow: { alignItems: 'center', borderTopColor: 'rgba(255,255,255,0.14)', borderTopWidth: 1, flexDirection: 'row', marginTop: 16, paddingTop: 14 }, stat: { flex: 1 }, statDivider: { backgroundColor: 'rgba(255,255,255,0.14)', height: 28, marginHorizontal: 14, width: 1 },

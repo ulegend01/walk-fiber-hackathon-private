@@ -9,13 +9,16 @@ export type Tx = { id: string; kind: string; title?: string | null; status: stri
 export const KIND_LABEL: Record<string, string> = {
   deposit: 'Deposit', recovered_reward: 'Recovered reward', reward_credit: 'Reward received', campaign_fund: 'Campaign funded', campaign_fund_external: 'Campaign funded', campaign_refund: 'Funds returned',
   withdrawal_reserve: 'Withdrawal reserved', withdrawal_release: 'Withdrawal returned', withdrawal_paid: 'Withdrawal sent', reward_paid_external: 'Reward paid out',
+  campaign_topup: 'Campaign topped up', campaign_release: 'Unused campaign funds returned', campaign_cancel_refund: 'Campaign cancelled, funds returned',
 };
+/** Never show an internal identifier: unknown kinds become plain words. */
+export const kindLabel = (kind: string) => KIND_LABEL[kind] ?? (kind.replace(/_/g, ' ').replace(/^./, c => c.toUpperCase()));
 export const FILTERS = [
   { id: 'all', label: 'All', kinds: null },
   { id: 'deposits', label: 'Deposits', kinds: ['deposit', 'recovered_reward'] },
   { id: 'withdrawals', label: 'Withdrawals', kinds: ['withdrawal_reserve', 'withdrawal_release', 'withdrawal_paid'] },
   { id: 'rewards', label: 'Rewards', kinds: ['reward_credit', 'recovered_reward', 'reward_paid_external'] },
-  { id: 'funding', label: 'Campaigns', kinds: ['campaign_fund', 'campaign_fund_external', 'campaign_refund'] },
+  { id: 'funding', label: 'Campaigns', kinds: ['campaign_fund', 'campaign_fund_external', 'campaign_refund', 'campaign_topup', 'campaign_release', 'campaign_cancel_refund'] },
 ] as const;
 
 export function TxIcon({ kind, size = 40 }: { kind: string; size?: number }) {

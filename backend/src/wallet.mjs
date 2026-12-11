@@ -200,6 +200,11 @@ export class WalkWallet {
   // ---- claim into the wallet (internal credit, no Fiber payment) ----
   async claimToWallet(user, challengeId) {
     this.assertEnabled(user);
+    // A milestone campaign is claimed milestone by milestone. Anyone asking to claim it to the wallet (older app versions included) gets exactly that.
+    if (this.service.getChallenge(challengeId).milestone_mode) {
+      const done = await this.claimMilestones(user, challengeId);
+      return { claimId: done.claimId ?? null, destination: 'walk-wallet', amountShannons: done.amountShannons, milestonesClaimed: done.milestonesClaimed, receipt: 'Credited to your Walk Wallet. This is an internal ledger entry, not a Fiber payment.' };
+    }
     const challenge = await this.service.assertClaimEligibility(user, challengeId);
     await this.assertSafe();
     const reward = BigInt(challenge.reward_per_user);
@@ -560,12 +565,16 @@ export class WalkWallet {
     const pendingDeposits = this.db.prepare("SELECT COALESCE(SUM(amount_shannons),0) s FROM wallet_deposits WHERE user_id=? AND status='pending' AND dismissed_at IS NULL AND expires_at>?").get(uid, now).s;
     const pendingWithdrawals = this.balance(`user:${uid}:withdrawing`);
     const reserved = this.db.prepare('SELECT id FROM sponsored_challenges WHERE sponsor_id=?').all(uid).reduce((sum, row) => sum + this.balance(`campaign:${row.id}:escrow`), 0n);
-    const toClaim = [];
-    for (const row of this.db.prepare("SELECT c.id FROM sponsored_challenges c JOIN challenge_participations p ON p.challenge_id=c.id WHERE p.user_id=? AND c.funding_status='confirmed'").all(uid)) {
-      try { const eligibility = this.service.rewardEligibility(user, row.id); if (eligibility.eligible) { const c = this.service.getChallenge(row.id); toClaim.push({ challengeId: row.id, title: c.title, amountShannons: c.reward_per_user, canCreditToWallet: this.balance(`campaign:${row.id}:escrow`) >= BigInt(c.reward_per_user) }); } } catch { /* not eligible */ }
-    }
-    const received = this.db.prepare("SELECT c.id,c.amount_shannons,c.paid_at,c.fiber_payment_hash,s.title FROM reward_claims c JOIN sponsored_challenges s ON s.id=c.challenge_id WHERE c.user_id=? AND c.status='paid' ORDER BY c.paid_at DESC").all(uid)
-      .map(c => ({ kind: c.fiber_payment_hash ? 'reward-paid-to-external-wallet' : 'reward-credited-to-walk-wallet', recovered: Boolean(this.db.prepare('SELECT 1 FROM wallet_deposits WHERE origin_claim_id=? AND status=?').get(c.id, 'credited')), amountShannons: c.amount_shannons, title: c.title, at: c.paid_at, fiberPaymentHash: c.fiber_payment_hash ?? null, receipt: c.fiber_payment_hash ? 'Paid over Fiber to the invoice you provided. It is not held by Walk.' : 'Credited to your Walk Wallet (internal ledger entry, not a Fiber payment).' }));
+    const overview = this.service.rewardsOverview(user);
+    const toClaim = overview.filter(r => r.state === 'claimable').map(r => ({ challengeId: r.challengeId, title: r.title, model: r.model, amountShannons: r.claimableShannons, canCreditToWallet: r.model !== 'fixed' || r.canCreditToWallet, nextAction: r.nextAction }));
+    const claimRows = this.db.prepare("SELECT c.id,c.amount_shannons,c.paid_at,c.fiber_payment_hash,s.title,s.id cid FROM reward_claims c JOIN sponsored_challenges s ON s.id=c.challenge_id WHERE c.user_id=? AND c.status='paid' ORDER BY c.paid_at DESC").all(uid)
+      .map(c => ({ kind: c.fiber_payment_hash ? 'reward-paid-to-external-wallet' : 'reward-credited-to-walk-wallet', recovered: Boolean(this.db.prepare('SELECT 1 FROM wallet_deposits WHERE origin_claim_id=? AND status=?').get(c.id, 'credited')), challengeId: c.cid, amountShannons: String(c.amount_shannons), title: c.title, at: c.paid_at, fiberPaymentHash: c.fiber_payment_hash ?? null, receipt: c.fiber_payment_hash ? 'Paid over Fiber to the invoice you provided. It is not held by Walk.' : 'Credited to your Walk Wallet (internal ledger entry, not a Fiber payment).' }));
+    // Milestone rewards are always credited to the Walk Wallet; one history line per campaign, so nothing is counted twice.
+    const milestoneRows = this.db.prepare('SELECT m.challenge_id cid,s.title,COUNT(*) n,SUM(CAST(m.amount_shannons AS INTEGER)) amount,MAX(m.created_at) at FROM milestone_claims m JOIN sponsored_challenges s ON s.id=m.challenge_id WHERE m.user_id=? GROUP BY m.challenge_id ORDER BY at DESC').all(uid)
+      .map(m => ({ kind: 'reward-credited-to-walk-wallet', recovered: false, challengeId: m.cid, amountShannons: String(m.amount), title: m.title, at: m.at, fiberPaymentHash: null, receipt: m.n + (m.n === 1 ? ' milestone' : ' milestones') + ' credited to your Walk Wallet (internal ledger entry, not a Fiber payment).' }));
+    const received = [...claimRows, ...milestoneRows].sort((a, b) => String(b.at).localeCompare(String(a.at)));
+    const sumOf = rows => rows.reduce((t, c) => t + BigInt(c.amountShannons), 0n);
+    const toWalletTotal = sumOf(received.filter(r => !r.fiberPaymentHash)); const viaFiberTotal = sumOf(received.filter(r => r.fiberPaymentHash));
     const titleFor = (kind, ref) => {
       try {
         if (kind === 'reward_credit') return this.service.getChallenge(this.db.prepare('SELECT challenge_id c FROM reward_claims WHERE id=?').get(ref).c).title;
@@ -581,16 +590,13 @@ export class WalkWallet {
     const depositsOpen = this.db.prepare("SELECT id,amount_shannons,status,created_at,expires_at,origin_claim_id FROM wallet_deposits WHERE user_id=? AND status='pending' AND dismissed_at IS NULL AND expires_at>? ORDER BY created_at DESC").all(uid, now).map(d => ({ id: d.id, amountShannons: String(d.amount_shannons), createdAt: d.created_at, expiresAt: d.expires_at, returnOfOriginalReward: Boolean(d.origin_claim_id) }));
     const pendingWithdrawalList = this.db.prepare("SELECT id,amount_shannons,status,created_at FROM wallet_withdrawals WHERE user_id=? AND status IN ('requested','sending','uncertain') ORDER BY created_at DESC").all(uid).map(w => ({ id: w.id, amountShannons: String(w.amount_shannons), status: w.status === 'uncertain' ? 'uncertain' : 'sending', createdAt: w.created_at, payment: paymentPhase(w.status, w.created_at) }));
     const awaitingFunding = this.db.prepare("SELECT id,title,budget_shannons,created_at FROM sponsored_challenges WHERE sponsor_id=? AND funding_status='pending'").all(uid).filter(c => new Date(c.created_at).getTime() + 86_400_000 > this.now().getTime()).map(c => ({ challengeId: c.id, title: c.title, amountShannons: c.budget_shannons }));
-    const underReview = [];
-    for (const row of this.db.prepare("SELECT c.id FROM sponsored_challenges c JOIN challenge_participations p ON p.challenge_id=c.id WHERE p.user_id=? AND c.funding_status='confirmed'").all(uid)) {
-      try { const e = this.service.rewardEligibility(user, row.id); if (!e.claimStatus && !e.eligible && e.activityReviewStatus === 'pending') underReview.push({ challengeId: row.id, title: this.service.getChallenge(row.id).title, amountShannons: this.service.getChallenge(row.id).reward_per_user }); } catch { /* not relevant */ }
-    }
+    const underReview = overview.filter(r => r.state === 'awaiting_review').map(r => ({ challengeId: r.challengeId, title: r.title, amountShannons: r.next ? String(this.db.prepare('SELECT reward_shannons r FROM campaign_milestones WHERE challenge_id=? AND title=?').get(r.challengeId, r.next.title)?.r ?? r.maxShannons) : r.maxShannons }));
     return {
       pendingWithdrawals: pendingWithdrawalList, awaitingFunding, rewardsUnderReview: underReview,
       enabled: true, custody: CUSTODY_DISCLOSURE, asset: 'CKB', network: 'CKB testnet (Fiber, currency Fibt)',
       availableShannons: this.available(uid).toString(), pendingDepositShannons: String(pendingDeposits), pendingDeposits: depositsOpen, pendingWithdrawalShannons: pendingWithdrawals.toString(),
       reservedCampaignShannons: reserved.toString(), rewardsToClaim: toClaim,
-      lifetimeRewardsReceivedShannons: received.reduce((sum, c) => sum + BigInt(c.amountShannons), 0n).toString(), rewardsReceived: received, history,
+      lifetimeRewardsReceivedShannons: (toWalletTotal + viaFiberTotal).toString(), rewardsToWalletShannons: toWalletTotal.toString(), rewardsViaFiberShannons: viaFiberTotal.toString(), claimableRewardsShannons: toClaim.reduce((t, r) => t + BigInt(r.amountShannons), 0n).toString(), rewards: overview, rewardsReceived: received, history,
       note: 'Available is the only spendable amount. Campaign funds and pending withdrawals are not spendable. Rewards received is history, not a balance.',
     };
   }

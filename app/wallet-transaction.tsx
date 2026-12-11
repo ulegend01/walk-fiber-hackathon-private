@@ -6,7 +6,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { apiRequest } from '../src/api/client';
 import { ckb } from '../src/components/invoice';
-import { KIND_LABEL, Pill, TxIcon } from '../src/components/walletUi';
+import { Pill, TxIcon, kindLabel } from '../src/components/walletUi';
 import { colors } from '../src/theme';
 
 type Detail = { id: string; kind: string; at: string; mechanism: string; fiberPaymentHash: string | null; entries: { account: string; deltaShannons: string }[]; feeShannons?: string; feeNote?: string; returnOfOriginalReward?: { originalPaymentHash: string; note: string } };
@@ -26,7 +26,7 @@ export default function WalletTransaction() {
     <ScrollView contentContainerStyle={styles.content}>
       {error ? <Text style={styles.error}>{error}</Text> : null}
       {detail ? <>
-        <View style={styles.hero}><TxIcon kind={detail.kind} size={56} /><Text style={styles.kind}>{KIND_LABEL[detail.kind] ?? detail.kind}</Text>
+        <View style={styles.hero}><TxIcon kind={detail.kind} size={56} /><Text style={styles.kind}>{kindLabel(detail.kind)}</Text>
           <Text style={[styles.amount, { color: delta < 0n ? '#9B2C2C' : colors.moss }]}>{delta > 0n ? '+' : ''}{ckb(delta)}</Text><Pill text="COMPLETED" tone="good" /></View>
         <View style={styles.card}>
           <Row k="Date"><Text style={styles.v}>{new Date(detail.at).toLocaleString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit' })}</Text></Row>

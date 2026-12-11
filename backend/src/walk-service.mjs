@@ -1699,6 +1699,69 @@ export class WalkService {
     return detail;
   }
 
+  /**
+   * THE one place that decides what a participant's reward is worth right now. The Wallet, the Rewards page, the campaign page and
+   * the sponsor/admin views must all read this and never recompute it. "Claimable" means approved activity, a reached milestone, not yet
+   * claimed. It is never the maximum earning potential.
+   * state: claimable | awaiting_review | in_progress | processing | paid_wallet | paid_fiber | expired | rejected
+   */
+  rewardStatus(user, challenge) {
+    const milestoneMode = challenge.milestone_mode ?? null;
+    const model = milestoneMode ? (milestoneMode === 'cumulative' ? 'cumulative' : 'highest') : 'fixed';
+    const counted = Number(this.activityStepsForChallenge(user.id, challenge));
+    const escrow = this.wallet ? this.wallet.balance(`campaign:${challenge.id}:escrow`) : 0n;
+    const evidence = this.db.prepare('SELECT status FROM testnet_demo_activity_evidence WHERE challenge_id=? AND user_id=? ORDER BY created_at DESC, rowid DESC').all(challenge.id, user.id).map(r => r.status);
+    const hasPending = evidence.includes('pending');
+    const latestRejected = evidence[0] === 'rejected' && counted === 0;
+    const lastDay = challenge.claim_deadline && challenge.claim_deadline > challenge.ends_on ? challenge.claim_deadline : challenge.ends_on;
+    const pastDeadline = this.iso().slice(0, 10) > lastDay;
+    let claimable = 0n, claimed = 0n, max = 0n, next = null, state = 'in_progress', destination = null, processing = 0n, fiberHash = null;
+    if (model === 'fixed') {
+      max = BigInt(challenge.reward_per_user ?? 0);
+      const claim = this.db.prepare("SELECT status,amount_shannons,fiber_payment_hash FROM reward_claims WHERE challenge_id=? AND user_id=? AND status<>'failed'").get(challenge.id, user.id);
+      if (claim && ['queued', 'paying'].includes(claim.status)) { state = 'processing'; processing = BigInt(claim.amount_shannons); destination = 'fiber'; }
+      else if (claim?.status === 'paid') { claimed = BigInt(claim.amount_shannons); fiberHash = claim.fiber_payment_hash ?? null; destination = fiberHash ? 'fiber' : 'wallet'; state = fiberHash ? 'paid_fiber' : 'paid_wallet'; }
+      else if (this.rewardEligibility(user, challenge.id).eligible) { claimable = max; state = 'claimable'; }
+      else if (hasPending) state = 'awaiting_review';
+      else if (latestRejected) state = 'rejected';
+      else if (pastDeadline) state = 'expired';
+    } else {
+      const totals = this.milestoneView(challenge, user.id, counted).totals;
+      max = BigInt(totals.maxPerPersonShannons); claimable = BigInt(totals.claimableShannons ?? 0); claimed = BigInt(totals.claimedShannons ?? 0); next = totals.next ?? null;
+      if (claimed > 0n) destination = 'wallet';
+      if (claimable > 0n) state = 'claimable';
+      else if (hasPending) state = 'awaiting_review';
+      else if (claimed > 0n && claimed >= max) state = 'paid_wallet';
+      else if (latestRejected) state = 'rejected';
+      else if (pastDeadline) state = 'expired';
+      else state = 'in_progress';
+    }
+    const canCreditToWallet = claimable > 0n && escrow >= claimable;
+    const id = challenge.id;
+    const toWallet = model !== 'fixed' || canCreditToWallet;
+    const nextAction = state === 'claimable' ? (model !== 'fixed' || canCreditToWallet ? { kind: 'claim_to_wallet', label: 'Claim to Walk Wallet' } : { kind: 'claim_external', label: 'Claim with an invoice', route: `/claims?challengeId=${id}` })
+      : state === 'awaiting_review' ? { kind: 'wait', label: 'View review status', route: `/challenges/${id}` }
+      : state === 'in_progress' ? { kind: 'keep_going', label: 'See your progress', route: `/challenges/${id}` }
+      : state === 'processing' ? { kind: 'wait', label: 'See payment status', route: `/claims?challengeId=${id}` }
+      : state === 'rejected' ? { kind: 'resubmit', label: 'See why and try again', route: `/challenges/${id}` }
+      : { kind: 'view', label: state === 'expired' ? 'See campaign' : 'See receipt', route: state === 'expired' ? `/challenges/${id}` : `/claims?challengeId=${id}` };
+    const ck = v => (Number(v) / 1e8).toString() + ' CKB';
+    const message = { claimable: `${ck(claimable)} is ready to claim.`, awaiting_review: 'Your activity is waiting for the sponsor to review it.', in_progress: next ? `${counted.toLocaleString('en-US')} steps counted. ${next.title} is ${next.remainingSteps.toLocaleString('en-US')} steps away.` : `${counted.toLocaleString('en-US')} steps counted.`,
+      processing: 'Your reward is being sent.', paid_wallet: `${ck(claimed)} was added to your Walk Wallet.`, paid_fiber: `${ck(claimed)} was paid to your own wallet over Fiber.`, expired: 'The claim window has closed.', rejected: 'The sponsor did not accept this activity.' }[state];
+    void toWallet;
+    return { challengeId: id, title: challenge.title, model, state, claimableShannons: claimable.toString(), claimedShannons: claimed.toString(), processingShannons: processing.toString(), maxShannons: max.toString(), countedSteps: counted, next, destination, fiberPaymentHash: fiberHash,
+      canCreditToWallet, claimDeadline: challenge.claim_deadline ?? null, nextAction, message };
+  }
+
+  /** Every campaign the user joined (never one they organise), with one authoritative status each. */
+  rewardsOverview(user) {
+    const order = { claimable: 0, processing: 1, awaiting_review: 2, in_progress: 3, paid_wallet: 4, paid_fiber: 5, rejected: 6, expired: 7 };
+    const rows = this.db.prepare("SELECT c.id FROM sponsored_challenges c JOIN challenge_participations p ON p.challenge_id=c.id WHERE p.user_id=? AND c.funding_status='confirmed' AND c.sponsor_id<>?").all(user.id, user.id);
+    const items = [];
+    for (const row of rows) { try { items.push(this.rewardStatus(user, this.getChallenge(row.id))); } catch { /* campaign not visible to this user */ } }
+    return items.sort((a, b) => order[a.state] - order[b.state]);
+  }
+
   rewardEligibility(user, challengeId) {
     const challenge = this.getChallenge(challengeId);
     this.assertChallengeAccess(user, challenge);
@@ -1762,7 +1825,7 @@ export class WalkService {
     await this.assertTestnetNetwork();
     const challenge = this.getChallenge(challengeId);
     if (challenge.funding_status !== 'confirmed' || challenge.status !== 'active') throw bad('Challenge is not funded and active.');
-    if (challenge.milestone_mode) throw bad('This campaign pays by milestone. Claim your milestones from the challenge page.');
+    if (challenge.milestone_mode) throw bad('This campaign pays by milestone, and milestones are credited to your Walk Wallet. Open Rewards or the campaign page and tap Claim.');
     if (!this.db.prepare('SELECT 1 FROM challenge_participations WHERE challenge_id=? AND user_id=?').get(challengeId, user.id)) {
       throw forbidden('Challenge participation is required.');
     }

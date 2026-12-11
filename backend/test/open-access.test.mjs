@@ -211,3 +211,40 @@ test('VISIBILITY: development and unlisted campaigns stay out of Discover and th
   assert.ok(w.service.publicCampaignList().some(x => x.id === c.id));
   ledgerBalanced(w);
 });
+
+test('WALLET REWARDS: one authoritative calculation; only reached, approved, unclaimed milestones are claimable; claiming from the Wallet works for every model and never double counts', async () => {
+  const w = openWorld(); const sponsor = w.reg('sponsor'); const a = w.reg('alice');
+  const ladder = await w.campaign(sponsor, { title: 'Ladder', cumulative: true, milestones: [{ targetSteps: 100, rewardShannons: '5000000' }, { targetSteps: 200, rewardShannons: '10000000' }, { targetSteps: 300, rewardShannons: '15000000' }], maxRewardedParticipants: 3, budgetShannons: String(CKB) });
+  const highest = await w.campaign(sponsor, { title: 'Highest only', cumulative: false, milestones: [{ targetSteps: 100, rewardShannons: '10000000' }, { targetSteps: 300, rewardShannons: '30000000' }], maxRewardedParticipants: 1, budgetShannons: String(CKB) });
+  const fixed = await w.campaign(sponsor, { title: 'Fixed', rewardPerUser: '20000000', maxRewardedParticipants: 1, budgetShannons: String(CKB) });
+  w.join(a, ladder.id); w.join(a, highest.id); w.join(a, fixed.id);
+  const dash = async () => w.service.wallet.dashboard(a);
+  const by = (d, id) => d.rewards.find(r => r.challengeId === id);
+  // Nothing approved yet: nothing claimable, and the maximum earning potential is NOT shown as claimable
+  let d = await dash(); assert.equal(d.rewardsToClaim.length, 0); assert.equal(by(d, ladder.id).state, 'in_progress');
+  // Submitted but unreviewed: awaiting review in every campaign that has evidence
+  const e1 = w.evidence(a, ladder.id, 150); d = await dash(); assert.equal(by(d, ladder.id).state, 'awaiting_review'); assert.equal(d.rewardsToClaim.length, 0);
+  approve(w, sponsor, e1);
+  d = await dash();
+  assert.equal(d.rewardsToClaim.length, 1); assert.equal(d.rewardsToClaim[0].amountShannons, '5000000', 'only milestone 1 (0.05 CKB) is claimable, not the 0.15 CKB top tier');
+  assert.equal(by(d, ladder.id).state, 'claimable'); assert.equal(by(d, ladder.id).model, 'cumulative'); assert.equal(by(d, ladder.id).next.targetSteps, 200);
+  // Wallet claim works for a milestone campaign (the old fixed-reward route used to refuse it)
+  const paid = await w.service.wallet.claimToWallet(a, ladder.id); assert.equal(paid.amountShannons, '5000000');
+  await assert.rejects(() => w.service.wallet.claimToWallet(a, ladder.id), /already claimed|No milestone/);
+  d = await dash();
+  assert.equal(d.rewardsToClaim.length, 0); assert.equal(by(d, ladder.id).state, 'in_progress'); assert.equal(by(d, ladder.id).claimedShannons, '5000000'); assert.equal(by(d, ladder.id).countedSteps, 150, 'progress is not reset by claiming');
+  assert.equal(d.lifetimeRewardsReceivedShannons, '5000000'); assert.equal(d.rewardsToWalletShannons, '5000000'); assert.equal(d.rewardsViaFiberShannons, '0'); assert.equal(d.availableShannons, '5000000', 'the credit appears once in the balance');
+  // More approved activity unlocks only the newly reached milestone
+  approve(w, sponsor, w.evidence(a, ladder.id, 100, 90)); d = await dash();
+  assert.equal(d.rewardsToClaim[0].amountShannons, '10000000', 'milestone 2 only');
+  // Highest-only: 230 steps reaches tier 1 but nothing is payable until the end or the top tier
+  approve(w, sponsor, w.evidence(a, highest.id, 230)); d = await dash();
+  assert.equal(by(d, highest.id).state, 'in_progress'); assert.equal(by(d, highest.id).claimableShannons, '0'); assert.equal(by(d, highest.id).model, 'highest');
+  // Fixed reward: claimable, then paid into the wallet, shown once
+  approve(w, sponsor, w.evidence(a, fixed.id, 400)); d = await dash(); assert.equal(by(d, fixed.id).state, 'claimable'); assert.equal(by(d, fixed.id).claimableShannons, '20000000');
+  await w.service.wallet.claimToWallet(a, fixed.id); d = await dash();
+  assert.equal(by(d, fixed.id).state, 'paid_wallet'); assert.equal(d.lifetimeRewardsReceivedShannons, '25000000'); assert.equal(d.availableShannons, '25000000');
+  // The organiser never sees their own campaigns as rewards to earn
+  assert.equal((await w.service.wallet.dashboard(sponsor)).rewards.length, 0);
+  ledgerBalanced(w);
+});

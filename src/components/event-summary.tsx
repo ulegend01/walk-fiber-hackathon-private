@@ -7,15 +7,15 @@ import { colors } from '../theme';
 type Detail = { reward_pool?: RewardPool; reward_summary?: RewardSummary; lifecycle?: Lifecycle; target_steps: number; starts_on?: string; ends_on?: string; participant_count?: number; sponsor_name?: string; claim_deadline?: string | null; reward_per_user?: string };
 
 /** The top of a sponsored campaign: what can be won in total, what one person can earn, whether a place is still obtainable, what is required and when. */
-export function EventSummary({ detail, joined }: { detail: Detail; joined: boolean }) {
+export function EventSummary({ detail, joined, organizer = false }: { detail: Detail; joined: boolean; organizer?: boolean }) {
   const p = detail.reward_pool; const life = detail.lifecycle; const sum = detail.reward_summary;
   const pool = p?.known && p.poolShannons ? ckbText(p.poolShannons) : null;
   const left = p?.known && p.places ? `${p.placesLeft ?? 0} of ${p.places} places left` : null;
-  const joinLine = joined ? 'You are in. Your progress and next milestone are below.' : life?.canJoin ? (left ? `Joining is open · ${left}` : 'Joining is open') : (life?.joinNote ?? '');
+  const joinLine = organizer ? 'You organise this campaign, so you cannot earn its rewards. Participation, funding and reviews are summarised below.' : joined ? 'You are in. Your progress and next milestone are below.' : life?.canJoin ? (left ? `Joining is open · ${left}` : 'Joining is open') : (life?.joinNote ?? '');
   return <View style={s.wrap}>
     <View style={s.poolRow}>
       <View style={{ flexGrow: 1, flexShrink: 1 }}><Text style={s.label}>TOTAL REWARDS TO WIN</Text><Text adjustsFontSizeToFit numberOfLines={1} style={s.pool}>{pool ?? ckbText(detail.reward_per_user ?? '0')}</Text></View>
-      <View style={s.earn}><Text style={s.label}>YOU CAN EARN</Text><Text style={s.earnValue}>{sum ? `up to ${ckbText(sum.maxPerPerson)}` : ckbText(detail.reward_per_user ?? '0')}</Text></View>
+      <View style={s.earn}><Text style={s.label}>{organizer ? 'EACH PERSON CAN EARN' : 'YOU CAN EARN'}</Text><Text style={s.earnValue}>{sum ? `up to ${ckbText(sum.maxPerPerson)}` : ckbText(detail.reward_per_user ?? '0')}</Text></View>
     </View>
     {joinLine ? <Text style={[s.join, !joined && life && !life.canJoin ? s.joinClosed : null]}>{joinLine}</Text> : null}
     <View style={s.grid}>
