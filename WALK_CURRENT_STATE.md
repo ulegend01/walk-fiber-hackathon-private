@@ -63,3 +63,14 @@ Documents exist (`SUBMISSION_PACKAGE_FINAL.md` and others, some written earlier 
 5. Sponsor impact / campaign completion report; public challenge and community links (after freeze).
 6. Sweep stale submission documents; record the video; refresh the docs ZIP.
 7. Decide on publishing 1.4.8 only after 1-2 pass.
+
+## Update: budget round 1 and second-pass results (2026-12-11, evening)
+* **Approved 10 CKB testnet budget; 6.0 CKB counted so far.** Details, hashes and reconciliation: `BUDGET_ROUND_1_REPORT.md`.
+* **Genuine Fiber settlements this round:** 2 faucet deposits (1.5 CKB each, Node A to Node B) and 1 withdrawal of 1.0 CKB (Node B to an invoice on Node A, shown Paid on Node A). Duplicate faucet request on one invoice paid once (idempotent).
+* **Internal ledger only:** funding a test campaign from a wallet, cancel-before-start refund (full refund; second cancel refused; early close refused).
+* **Open reconciliation item:** Node B holds 2.0 CKB more than the ledger accounts for; the same gap existed before this round. Not yet explained.
+* **Pending (needs the owner to walk):** evidence submission on the new review screen, sponsor review, and a direct claim to an external invoice. Until then the new review screen has been verified only by automated tests, including a new remote-review scenario test (146 backend tests passing).
+* **Ordinary-user policy (live):** wallet access "everyone", campaign creation and reward participation "wallet users". A freshly registered account was able to create, fund and cancel a campaign and use the faucet through the API with no roles granted by hand.
+* **Ops:** `recovery-status.ps1` all green (API, Funnel, both Fiber nodes, Tailscale, tasks, 2 fnn processes, database integrity). Hourly backups exist; a restore rehearsal on a backup copy passed integrity check. The `WalkDemoTunnel` scheduled task is disabled and the laptop remains a single point of failure.
+* **New fixes since build 58 (uncommitted to a build):** campaign detail "Reward pool" now says "Total rewards to win" and uses the same figure as the list and public page (it showed the funded budget, 1 CKB, against 0.9 CKB elsewhere).
+* **Keyboard check:** on the Feedback screen the focused field and the Send button stay above the open keyboard.
