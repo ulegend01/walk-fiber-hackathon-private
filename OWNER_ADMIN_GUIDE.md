@@ -1,30 +1,63 @@
-# Walk Admin and Faucet: owner guide
+# Walk Admin — owner guide
 
-## Where things are
-- **Walk Admin (private, this laptop only):** http://127.0.0.1:8787/admin . It is deliberately NOT reachable through the public internet address (that returns "not found"). Open it in a browser on the laptop that runs Walk.
-- **Faucet (public page):** https://[HOSTNAME REDACTED]/faucet . Currently **closed and paused**; no payment can happen until you open it.
-- Candidate 12 APK (not public): `artifacts/Walk-1.4.1-candidate12-arm64.apk`.
+Walk Admin is the control room for Walk. It is **private**: it opens only on the computer that runs Walk,
+at **http://127.0.0.1:8787/admin**. The public address never serves it (it answers "not found").
 
-## One-time setup of your administrator access (you do this; the secret is shown only in your terminal)
-1. In the Walk app: Settings > change your password (the old one may have been exposed; the bootstrap refuses until you do).
-2. Open a terminal in the project folder and run:
-   `node backend/src/admin-bootstrap.mjs [ACCOUNT IDENTIFIER REDACTED]`
-   It shows the account and its ID (check it is yours) and changes nothing.
-3. Run it again with the confirmation it prints:
-   `node backend/src/admin-bootstrap.mjs [ACCOUNT IDENTIFIER REDACTED] --confirm-id <the ID shown>`
-   It prints an authenticator secret once. Add it to an authenticator app (Google/Microsoft Authenticator, Authy). Do not paste it anywhere else, and do not share a screenshot.
-4. Browse to http://127.0.0.1:8787/admin and sign in with your Walk email, new Walk password and the 6-digit code.
-Backup `backend/runtime/admin.key` offline: it protects the stored authenticator secrets. If it is lost, a reset needs the database to be edited by a developer.
+## Signing in
+Email + password + the 6-digit code from your authenticator app. The page signs you out after 30 idle minutes.
+Reading pages never asks for your password. Changing something sensitive asks **once**; the confirmation then stays
+open for **10 minutes** for related changes. Giving someone administrator access always asks again.
 
-## Make yourself uncapped (do this yourself in the dashboard)
-Users & roles > search "[ACCOUNT IDENTIFIER REDACTED]" > Open > **No artificial cap** > reason + password > Confirm. Existing allocations (2 CKB) are kept. Uncapped does not mean free: every new campaign still needs a funding invoice paid in full before it opens, escrow is reserved, and the ledger checks still apply.
-To authorise another tester: open them > **Grant sponsor** (enter an allowance in CKB) or **Grant wallet_user**. It takes effect immediately, no restart. **Remove sponsor** stops them creating new campaigns; funded campaigns and participants' entitlements are untouched.
+## The sections
+| Section | What it is for |
+|---|---|
+| **Overview** | Real numbers for Today / 7 / 30 days / All time, a health banner, quick actions, recent activity. "Insufficient data" means exactly that — nothing is invented. |
+| **Users** | Search people, open one to see what they can do, their wallet, rewards, deposits, withdrawals, faucet use, campaigns. |
+| **Challenges & campaigns** | Every sponsored campaign from any organiser plus community challenges. Open one for funding, escrow, reserved rewards, refundable funds, evidence counts, payments. |
+| **Communities** | All communities with owner and member counts. |
+| **Wallets & transactions** | Money in four separate groups (user, campaign, platform/Fiber backing, flows). Open any transaction to see its full timeline, ledger entries and Fiber evidence. Nothing here can edit a balance. |
+| **Faucet** | Status, budget, liquidity, one big Pause/Resume button, per-setting limits with a live "what this means" preview, recent requests. |
+| **Evidence reviews** | Pending / approved / rejected evidence with ageing. |
+| **Feedback** | Read and resolve tester feedback. |
+| **Administrative activity** | Permanent record of every admin change, with reasons. |
+| **Analytics** | Funnels, active people, retention (only once there is enough history), most used screens, definitions. |
+| **Settings** | Default access policies, administrators, your session. |
+| **Advanced** | Node channels, database integrity, uptime. Rarely needed. |
 
-## Sessions and safety
-Admin sessions end after 30 minutes idle or 8 hours. Sign-in needs password and a fresh authenticator code (a code cannot be reused). Ordinary Walk app logins never work as admin. Every change asks for a reason and is written to an append-only audit log; granting admin and removing the cap also ask for your password again. There is no balance editor, SQL console or node access.
+## Common tasks
+* **Let someone use the wallet / faucet / sponsor campaigns** — Users → the person → flip the switch under "What this person can do". Each row says *why* it is on: Granted directly, Default policy, Inherited, or Restricted.
+* **Pause or stop someone** — flip the same switch off. That records a restriction, which always beats any default.
+* **Open Walk to everyone** — Settings → Default access. Choose *Everyone who registers* for wallet access, and *Anyone with wallet access* (or *who has funded their wallet*) for sponsoring. Nothing changes for existing accounts' permissions. New defaults are "only people I approve".
+* **Pause the faucet right now** — Faucet → **Pause faucet**. In-flight payments finish; new requests stop.
+* **Change a faucet limit** — Faucet → edit the field → read the preview → **Save** (only that field is saved).
+* **Mark your own accounts** — Users → person → *Change account type* → Owner/test, so they never count as independent users.
+* **Optional sponsor cap** — Users → person → *Set a cap*. A cap is a restriction you may add; sponsors do not need an allowance. *No artificial cap* is not unlimited money: every campaign still needs real funding.
 
-## Faucet (prepared, closed)
-Configured but disabled+paused: global 20 CKB, 5 CKB per request, 10 CKB lifetime and 10 CKB per day per approved user, 300 CKB always kept in Node A. To open: Finance & faucet > Faucet limits… (re-enter values, answer enabled=yes, paused=no) when you want testing to start. Emergency stop: **Pause faucet now**.
+## Faucet — how it behaves
+Once the faucet is **Open**, a request from an eligible account is paid **automatically**. You do not approve individual requests.
+Always on: testnet-only invoices, Walk-created invoices only, exact-amount match, duplicate protection, rate limits, one payment at a time
+per invoice, budget and protected-reserve checks that count in-flight payments, lookup-only recovery for uncertain payments, an emergency pause, and an audit entry for every change.
+A lifetime allowance of **0 means no lifetime limit**.
 
-## Demo evidence policy and roles
-The existing demo policy file (1 campaign, 1 participant, 1 reviewer) still governs that campaign unchanged. For other funded campaigns by an authorised sponsor: the sponsor (or a user with the `reviewer` role) reviews, and a user can submit evidence only if they hold BOTH `wallet_user` and `reward_participant` and are not the sponsor. Nobody holds `reward_participant` or `reviewer` yet. The 5-participant/2-reviewer limits apply only to the policy file, not to role-granted accounts, so granting roles is the controlled way to let testers complete a full campaign.
+**Ownership proof.** When someone opens the faucet from the Walk app, the app attaches a short-lived signed ticket for *that* invoice (it travels in the
+URL fragment and is never sent to a server). Settings → *Require ownership proof for the faucet* makes the ticket mandatory so nobody else can use up
+another person's allowance with an invoice they happen to see. It is off by default: pasting an invoice still works, and the worst case is that the owner receives the
+CKB they asked for.
+
+## Phone access (private, optional)
+The API can open a second **loopback** door (`WALK_ADMIN_PRIVATE_PORT`, already set to 8788) that serves only the admin. To use it from your phone over Tailscale
+(tailnet-only, **not** Funnel) run once on the laptop:
+
+```powershell
+tailscale serve --bg --https=8443 http://127.0.0.1:8788
+```
+then open `https://[HOSTNAME REDACTED]:8443/admin` on a phone signed in to your tailnet. This is **not enabled yet** — it changes Tailscale configuration and needs your approval.
+Turn it off with `tailscale serve --https=8443 off`. The public Funnel on 443 is untouched.
+
+## If something is down
+Run `powershell -NoProfile -File backend/recovery-status.ps1` (read-only). It checks the API, the public address, both Fiber nodes, Tailscale,
+the scheduled tasks and the database. Walk Admin → Advanced shows the same, sampled every minute while the API runs.
+* API down → `powershell -NoProfile -File backend/restart-api.ps1` (takes a database snapshot first).
+* After a restart or power cut, **sign in to Windows**. Walk, the Fiber supervisor and Tailscale's tasks start at *sign-in*, not at power-on
+  (Windows cannot start a normal user's tasks before that without storing your password). To make recovery hands-free you would enable Windows automatic sign-in
+  and "restore power after loss" in the BIOS — both are your decision; Walk does not change them.
