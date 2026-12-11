@@ -9,3 +9,8 @@ Batch these; none blocks the rest of development.
 5. **Health Connect permission revoke and recovery**: Settings > Health Connect > Walk > remove permission, reopen Walk, then restore it.
 6. **Invite two or three real people** to try Walk with `TESTER_KIT.md`. Nothing is counted as traction until they are independent.
 7. **Decide** whether to build the sponsor impact report before the freeze (see `SHARING_INVENTORY.md`).
+
+## Needed right now (budget round, 2026-12-11)
+A. **Walk at least [ACTIVITY TOTAL REDACTED]** with the phone on you (carry it, ordinary walking; do not shake it). You joined "Round test: [ACTIVITY GOAL VALUE REDACTED] ladder" already; only steps taken after joining count. [ACTIVITY TOTAL REDACTED] reaches all three milestones.
+B. Open Walk > Challenges > the ladder campaign > **Submit activity** and send the evidence. Tell me when done; I will review it as the synthetic sponsor, you will then claim directly to an external invoice (I will give you the invoice to paste) and I will record the payment hash.
+C. Keep the budget in mind: 6.0 of 10 CKB counted so far.
