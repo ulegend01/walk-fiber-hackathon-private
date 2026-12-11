@@ -21,7 +21,7 @@ import type { PublicCampaign } from '../../src/components/guest-campaign';
 import { peekCampaignIntent } from '../../src/data/campaignIntent';
 type SponsoredChallenge = {
   id: string; title: string; description: string; target_steps: number; reward_per_user: string; max_reward_per_person?: string; reward_model?: string;
-  budget_shannons: string; paid_shannons: string; funding_status: 'pending' | 'confirmed' | 'failed';
+  visibility?: 'public' | 'unlisted' | 'development'; budget_shannons: string; paid_shannons: string; funding_status: 'pending' | 'confirmed' | 'failed';
   status: 'draft' | 'active' | 'completed' | 'cancelled'; phase: Phase; sponsor_name: string;
   participant_count: number; joined: number; claimed: number; can_manage_funding?: boolean;
   starts_on: string; ends_on: string; verified_steps: number;
@@ -110,7 +110,7 @@ export default function ChallengesRoute() {
     const pl = c.reward_pool;
     items.push({ key: `r-${c.id}`, category: 'sponsored', title: c.title, art: 'summit', joined, state,
       rich: { cover: c.cover, organizer: mine ? 'you' : (c.sponsor_name ?? 'an organizer'), pool: pl?.known && pl.poolShannons ? ckbText(pl.poolShannons) : null, earn: c.reward_summary ? `up to ${ckbText(c.reward_summary.maxPerPerson)} each` : earnLine(c.reward_summary, c.reward_per_user), places: pl?.known && pl.places ? (life && ['open', 'upcoming', 'full'].includes(life.state) ? `${pl.placesLeft ?? 0} of ${pl.places} places left` : `${pl.places} places`) : null, goal: `${goalLine(c.reward_summary, Number(c.target_steps))}${c.reward_summary?.kind === 'milestones' ? (c.reward_summary.cumulative ? ' · each pays' : ' · highest pays') : ''}`, dates: `${shortDate(c.starts_on)} – ${shortDate(c.ends_on)}` },
-      meta: `${goalLine(c.reward_summary, Number(c.target_steps))} · ${shortDate(c.starts_on)} to ${shortDate(c.ends_on)} · by ${mine ? 'you' : c.sponsor_name}`,
+      meta: `${c.visibility === 'development' ? 'DEVELOPMENT TEST · ' : ''}${goalLine(c.reward_summary, Number(c.target_steps))} · ${shortDate(c.starts_on)} to ${shortDate(c.ends_on)} · by ${mine ? 'you' : c.sponsor_name}`,
       pill, tone: Number(c.claimed) > 0 || reached ? 'success' : joined ? 'success' : life?.state === 'open' ? 'success' : life && ['upcoming', 'full'].includes(life.state) ? 'warning' : 'neutral',
       progress: joined ? Math.min(1, c.verified_steps / Math.max(1, c.target_steps)) : undefined, progressText: joined ? `${Number(c.verified_steps).toLocaleString()} of ${Number(c.target_steps).toLocaleString()} verified steps` : undefined,
       reward: `${earnLine(c.reward_summary, c.reward_per_user)}${placesText}`, people: c.participant_count, onPress: () => router.push({ pathname: '/challenges/[id]', params: { id: c.id } }) });

@@ -1586,7 +1586,7 @@ export class WalkService {
 
   /** Funded, non-community campaigns anyone may see. Never includes participants, wallet or review data. */
   publicCampaignList(limit = 20) {
-    const rows = this.db.prepare("SELECT id FROM sponsored_challenges WHERE funding_status='confirmed' AND community_id IS NULL ORDER BY created_at DESC LIMIT ?").all(limit);
+    const rows = this.db.prepare("SELECT id FROM sponsored_challenges WHERE funding_status='confirmed' AND community_id IS NULL AND visibility='public' ORDER BY created_at DESC LIMIT ?").all(limit);
     return rows.map(r => this.publicCampaignCard(r.id)).filter(Boolean).filter(c => !['cancelled', 'closed'].includes(c.lifecycle?.state));
   }
 
@@ -1595,8 +1595,18 @@ export class WalkService {
     if (!c) return null;
     const taken = Number(this.db.prepare('SELECT COUNT(*) n FROM reward_places WHERE challenge_id=?').get(c.id).n);
     const milestones = this.db.prepare('SELECT title,target_steps,reward_shannons FROM campaign_milestones WHERE challenge_id=? ORDER BY idx').all(c.id);
-    return { id: c.id, title: c.title, description: String(c.description ?? '').slice(0, 280), targetSteps: c.target_steps, startsOn: c.starts_on, endsOn: c.ends_on, rewardPerUser: c.reward_per_user, milestoneMode: c.milestone_mode ?? null, milestones, placesTotal: c.max_rewarded ?? null, placesLeft: c.max_rewarded == null ? null : Math.max(0, c.max_rewarded - taken), status: c.status, closed: Boolean(c.closed_at), windowMinutes: c.window_minutes ?? null,
+    return { id: c.id, visibility: c.visibility ?? 'public', title: c.title, description: String(c.description ?? '').slice(0, 280), targetSteps: c.target_steps, startsOn: c.starts_on, endsOn: c.ends_on, rewardPerUser: c.reward_per_user, milestoneMode: c.milestone_mode ?? null, milestones, placesTotal: c.max_rewarded ?? null, placesLeft: c.max_rewarded == null ? null : Math.max(0, c.max_rewarded - taken), status: c.status, closed: Boolean(c.closed_at), windowMinutes: c.window_minutes ?? null,
       cover: coverKey(c.cover, defaultCover(c)), claimDeadline: c.claim_deadline ?? null, rewardPool: this.poolFor(c, taken), lifecycle: this.lifecycleFor(c), rewardSummary: rewardSummary({ milestones, mode: c.milestone_mode, targetSteps: c.target_steps, rewardPerUser: c.reward_per_user, maxPerPerson: c.allocation_mode === 'reserved-at-join' && c.max_per_participant ? c.max_per_participant : c.reward_per_user }), organizer: this.db.prepare('SELECT display_name FROM users WHERE id=?').get(c.sponsor_id)?.display_name ?? null };
+  }
+
+  /** The sponsor chooses where a campaign can be found. This never changes rules, money or who has joined; people who joined keep access. */
+  setCampaignVisibility(user, challengeId, visibility) {
+    const challenge = this.getChallenge(challengeId);
+    if (challenge.sponsor_id !== user.id) throw forbidden('Only the sponsor can change where this campaign is listed.');
+    if (!['public', 'unlisted', 'development'].includes(visibility)) throw bad('Choose public, unlisted or development.');
+    this.db.prepare('UPDATE sponsored_challenges SET visibility=? WHERE id=?').run(visibility, challengeId);
+    this.audit(user.id, 'campaign.visibility_changed', 'sponsored_challenge', challengeId, { from: challenge.visibility ?? 'public', to: visibility });
+    return { id: challengeId, visibility };
   }
 
   /** Background: confirms campaigns whose external funding invoice has been paid, without the sponsor having to reopen the app. */
@@ -1610,8 +1620,9 @@ export class WalkService {
   listChallenges(user) {
     const rows = this.db.prepare(`SELECT c.id FROM sponsored_challenges c
       WHERE c.sponsor_id=? OR (c.funding_status='confirmed' AND
+        (c.visibility='public' OR EXISTS(SELECT 1 FROM challenge_participations p WHERE p.challenge_id=c.id AND p.user_id=?)) AND
         (c.community_id IS NULL OR EXISTS(SELECT 1 FROM community_memberships m WHERE m.community_id=c.community_id AND m.user_id=?)))
-      ORDER BY c.created_at DESC`).all(user.id, user.id);
+      ORDER BY c.created_at DESC`).all(user.id, user.id, user.id);
     return rows.map(row => this.challengeDetail(user, row.id));
   }
 
@@ -1629,7 +1640,7 @@ export class WalkService {
     const demoReview = joined ? this.demoReviewStatus(user, challenge) : null;
     const demoPolicyVisible = this.isDemoParticipantId(user, challenge.id) || this.isDemoReviewer(user, challenge);
     const detail = {
-      id: challenge.id, title: challenge.title, description: challenge.description,
+      id: challenge.id, title: challenge.title, description: challenge.description, visibility: challenge.visibility ?? 'public',
       target_steps: challenge.target_steps, starts_on: challenge.starts_on, ends_on: challenge.ends_on,
       reward_per_user: challenge.reward_per_user,
       // The most one person can earn: the sum of every milestone (cumulative), the top tier (highest-only), or the fixed reward. Never the campaign budget.

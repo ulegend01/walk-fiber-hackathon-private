@@ -427,6 +427,8 @@ export function openDatabase(path) {
   `);
   const challengeColumns = database.prepare('PRAGMA table_info(sponsored_challenges)').all().map(column => column.name);
   if (!challengeColumns.includes('window_minutes')) database.exec('ALTER TABLE sponsored_challenges ADD COLUMN window_minutes INTEGER');
+  // Where a campaign may be found: public (Discover and the public list), unlisted (link only), development (link only and clearly marked as a test). Joined people and the sponsor always keep access.
+  if (!challengeColumns.includes('visibility')) database.exec("ALTER TABLE sponsored_challenges ADD COLUMN visibility TEXT NOT NULL DEFAULT 'public' CHECK (visibility IN ('public','unlisted','development'))");
   // Explicit winner capacity chosen by the sponsor. NULL = as many rewards as the budget funds (the original behaviour).
   if (!challengeColumns.includes('max_rewarded')) database.exec('ALTER TABLE sponsored_challenges ADD COLUMN max_rewarded INTEGER CHECK (max_rewarded IS NULL OR max_rewarded >= 1)');
   if (!challengeColumns.includes('milestone_mode')) database.exec("ALTER TABLE sponsored_challenges ADD COLUMN milestone_mode TEXT CHECK (milestone_mode IS NULL OR milestone_mode IN ('cumulative','highest'))");

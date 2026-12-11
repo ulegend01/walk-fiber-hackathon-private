@@ -189,3 +189,23 @@ test('PAYMENT STATES: a normal in-flight payment is "confirming", only a long si
   assert.equal(paymentPhase('failed', '2026-12-11T12:00:00Z', t0).final, true);
   assert.match(paymentPhase('uncertain', '2026-12-11T12:00:00Z', t0 + 999000).detail, /never send this payment a second time/);
 });
+
+test('VISIBILITY: development and unlisted campaigns stay out of Discover and the public list, joined people and the sponsor keep access, only the sponsor can change it', async () => {
+  const w = openWorld(); const sponsor = w.reg('sponsor'); const a = w.reg('alice'); const stranger = w.reg('stranger');
+  const c = await w.campaign(sponsor, { title: 'Visible?', cumulative: true, milestones: [{ targetSteps: 100, rewardShannons: '10000000' }], maxRewardedParticipants: 2, budgetShannons: String(CKB) });
+  w.join(a, c.id);
+  assert.ok(w.service.listChallenges(stranger).some(x => x.id === c.id), 'public by default');
+  assert.ok(w.service.publicCampaignList().some(x => x.id === c.id));
+  assert.throws(() => w.service.setCampaignVisibility(stranger, c.id, 'development'), /Only the sponsor/);
+  assert.throws(() => w.service.setCampaignVisibility(sponsor, c.id, 'secret'), /Choose public/);
+  w.service.setCampaignVisibility(sponsor, c.id, 'development');
+  assert.ok(!w.service.listChallenges(stranger).some(x => x.id === c.id), 'hidden from other people’s Discover list');
+  assert.ok(w.service.listChallenges(a).some(x => x.id === c.id), 'joined participant keeps it');
+  assert.ok(w.service.listChallenges(sponsor).some(x => x.id === c.id), 'sponsor keeps it');
+  assert.ok(!w.service.publicCampaignList().some(x => x.id === c.id));
+  assert.equal(w.service.publicCampaignCard(c.id).visibility, 'development', 'the link still works and says it is a test');
+  assert.equal(w.service.challengeDetail(stranger, c.id).visibility, 'development', 'direct link still opens the page, marked as a test');
+  w.service.setCampaignVisibility(sponsor, c.id, 'public');
+  assert.ok(w.service.publicCampaignList().some(x => x.id === c.id));
+  ledgerBalanced(w);
+});
