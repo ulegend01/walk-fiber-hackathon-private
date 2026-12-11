@@ -1,3 +1,4 @@
+import { Directory, File } from 'expo-file-system';
 import * as Sharing from 'expo-sharing';
 import { useEffect, useRef, useState } from 'react';
 import { Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
@@ -27,6 +28,15 @@ export function ShareSheet({ data, visible, onClose }: { data: ShareCard | null;
     try { const uri = await render(); if (!(await Sharing.isAvailableAsync())) throw new Error('Sharing is not available on this device.'); track('share_initiated', { kind: data?.kind ?? 'unknown', source: 'share' }); await Sharing.shareAsync(uri, { mimeType: 'image/png', dialogTitle: 'Share from Walk' }); }
     catch (e) { setError(e instanceof Error ? e.message : 'The image could not be created.'); } finally { setBusy(''); }
   }
+  /** Save asks Android to let the person pick a folder (Pictures, Downloads...) and writes the PNG there. No storage permission is needed because the person grants that one folder. */
+  async function save() {
+    setBusy('save'); setError(''); setNote('');
+    try {
+      const uri = await render(); const dir = await Directory.pickDirectoryAsync();
+      const name = `walk-${data?.kind ?? 'card'}-${format}-${Date.now()}.png`; const out = dir.createFile(name, 'image/png');
+      out.write(await new File(uri).bytes()); track('share_initiated', { kind: data?.kind ?? 'unknown', source: 'save' }); setNote(`Saved as ${name}`);
+    } catch (e) { const m = e instanceof Error ? e.message : ''; setError(/cancel/i.test(m) || !m ? 'Nothing was saved.' : 'The picture could not be saved. You can still use Share.'); } finally { setBusy(''); }
+  }
   return <Modal animationType="slide" transparent visible={visible && Boolean(data)} onRequestClose={onClose}>
     <View style={m.backdrop}><View style={m.sheet}>
       <Text accessibilityRole="header" style={m.title}>Share a picture</Text>
@@ -34,7 +44,7 @@ export function ShareSheet({ data, visible, onClose }: { data: ShareCard | null;
       <ScrollView contentContainerStyle={{ alignItems: 'center', paddingVertical: 8 }}><View ref={ref} collapsable={false} style={{ borderRadius: 18, overflow: 'hidden' }}>{data ? <ShareArt card={data} format={format} /> : null}</View></ScrollView>
       <Text style={m.note}>Made on your phone. Nothing is posted until you choose where it goes. No balances, e-mail or health history.</Text>
       {error ? <Text accessibilityRole="alert" style={m.error}>{error}</Text> : null}{note ? <Text style={m.ok}>{note}</Text> : null}
-      <View style={m.row}><View style={{ flex: 1 }}><ActionButton busy={busy === 'share'} label="Share" onPress={() => void send()} /></View></View>
+      <View style={m.row}><View style={{ flex: 1 }}><ActionButton busy={busy === 'share'} label="Share" onPress={() => void send()} /></View><View style={{ flex: 1 }}><ActionButton busy={busy === 'save'} label="Save" tone="light" onPress={() => void save()} /></View></View>
       <Pressable accessibilityRole="button" onPress={() => { setError(''); setNote(''); onClose(); }} style={m.close}><Text style={m.closeText}>Close</Text></Pressable>
     </View></View>
   </Modal>;

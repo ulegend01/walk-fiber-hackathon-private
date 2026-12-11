@@ -37,9 +37,9 @@ function Peak({ w, h }: { w: number; h: number }) {
   return <Svg width={w} height={h} viewBox={`0 0 ${w} ${h}`}><Path d={`M0 ${h} L0 ${h * 0.72} L${w * 0.2} ${h * 0.55} L${w * 0.34} ${h * 0.68} L${w * 0.58} ${h * 0.12} L${w * 0.74} ${h * 0.5} L${w * 0.88} ${h * 0.36} L${w} ${h * 0.6} L${w} ${h} Z`} fill={FOREST} /><Path d={`M${w * 0.58} ${h * 0.12} L${w * 0.5} ${h * 0.3} L${w * 0.58} ${h * 0.25} L${w * 0.65} ${h * 0.33} Z`} fill={LIME} /></Svg>;
 }
 
-export function ShareArt({ card, format = 'post' }: { card: ShareCard; format?: ShareFormat }) {
+export function ShareArt({ card, format = 'post', sample = false }: { card: ShareCard; format?: ShareFormat; sample?: boolean }) {
   const H = cardHeight(format); const story = format === 'story';
-  const frame = (bg: string, children: React.ReactNode) => <View collapsable={false} style={[s.card, { backgroundColor: bg, height: H }]}>{children}</View>;
+  const frame = (bg: string, children: React.ReactNode) => <View collapsable={false} style={[s.card, { backgroundColor: bg, height: H }]}>{children}{sample ? <Text style={s.sample}>ILLUSTRATIVE SAMPLE · NOT REAL DATA</Text> : null}</View>;
 
   if (card.kind === 'daily') {
     const hit = card.steps >= card.goal; const pct = card.steps / Math.max(1, card.goal); const size = story ? 270 : 230;
@@ -112,6 +112,7 @@ export function cardAlt(card: ShareCard) { return card.kind === 'campaign' ? `In
 void Line; void Rect;
 
 const s = StyleSheet.create({
+  sample: { backgroundColor: '#FFFFFF', borderRadius: 6, bottom: 6, color: '#8A1F11', fontSize: 8, fontWeight: '900', left: 6, letterSpacing: 0.6, overflow: 'hidden', paddingHorizontal: 6, paddingVertical: 2, position: 'absolute' },
   card: { overflow: 'hidden', padding: 22, width: CARD_W }, deco: { position: 'absolute' },
   top: { alignItems: 'center', flexDirection: 'row', justifyContent: 'space-between' }, brand: { fontSize: 24, fontWeight: '900', letterSpacing: -0.8 },
   badge: { backgroundColor: LIME, borderRadius: 8, color: FOREST, fontSize: 9, fontWeight: '900', letterSpacing: 1, overflow: 'hidden', paddingHorizontal: 8, paddingVertical: 4 },
