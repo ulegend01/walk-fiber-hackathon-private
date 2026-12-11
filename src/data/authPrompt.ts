@@ -4,6 +4,7 @@ import type { Href } from 'expo-router';
 export const ACCOUNT_REASONS = {
   friends: 'Create your Walk account to add friends and compare your week with them.',
   community: 'Create your Walk account to join communities, see shared totals and take part in group challenges.',
+  campaign: 'Create your Walk account to join this campaign. You will come straight back to it.',
   invitation: 'Create your Walk account to use an invitation and join the community.',
   sharing: 'Create your Walk account to share your daily steps with friends and communities. You choose what is shared.',
   general: 'Create your Walk account to connect with friends and communities.',

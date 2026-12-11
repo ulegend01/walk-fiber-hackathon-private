@@ -7,7 +7,7 @@ import { id } from './security.mjs';
 export const EVENTS = new Set([
   'app_open', 'onboarding_started', 'onboarding_completed', 'account_created', 'signed_in', 'health_connect_connected', 'first_sync', 'goal_set', 'first_challenge_joined',
   'community_created', 'community_joined', 'friend_request_sent', 'friend_added', 'challenge_created', 'challenge_joined', 'sponsored_campaign_viewed', 'wallet_opened',
-  'deposit_created', 'deposit_reopened', 'faucet_opened', 'feedback_sent', 'screen_view', 'api_error', 'sync_failed',
+  'share_preview_opened', 'share_initiated', 'campaign_public_viewed', 'guest_campaign_viewed', 'campaign_intent_restored', 'first_qualifying_activity', 'challenge_completed', 'reward_claimed', 'deposit_created', 'deposit_reopened', 'faucet_opened', 'feedback_sent', 'screen_view', 'api_error', 'sync_failed',
 ]);
 const PROP_KEYS = new Set(['screen', 'kind', 'reason', 'version', 'status', 'source', 'code']);
 const SAFE_VALUE = /^[A-Za-z0-9 _.:/\-]{0,40}$/;

@@ -34,5 +34,6 @@ dl{display:grid;grid-template-columns:auto 1fr;gap:6px 14px;margin:0}dt{color:va
   <div class="row"><button id="go" type="button" disabled>Request testnet CKB</button></div>
 </div>
 <div class="card" id="result" hidden role="status" aria-live="polite"></div>
+<div class="card ok" id="success" hidden role="status" aria-live="polite"><b id="s-title">Sent</b><dl><dt>Amount</dt><dd id="s-amount"></dd><dt>Network</dt><dd id="s-network">CKB testnet (Fiber)</dd><dt>Status</dt><dd id="s-status">Sent over Fiber</dd><dt>Time</dt><dd id="s-time"></dd></dl><p class="note" id="s-receipt"></p><p class="note">Your Walk Wallet is credited once Walk sees the payment, usually within seconds. Testnet CKB has no real-world value. Opening this page again for the same request shows this receipt, not an error.</p><div class="row"><a class="btn" id="s-back" href="walklab://wallet-deposit">Return to Walk</a></div></div>
 <p class="note">The faucet only pays invoices created inside Walk for accounts approved for the testnet wallet. Deposits arrive over Fiber, not as an on-chain transfer. It never asks for passwords or keys.</p>
 </main><script src="/faucet.js"></script></body></html>

@@ -6,6 +6,7 @@ import { resolve } from 'node:path';
 
 import { recordDownload, recordEvents } from './analytics.mjs';
 import { clientKey, handlePlatform } from './platform-routes.mjs';
+import { campaignPage } from './campaign-page.mjs';
 
 const IMG_DIR = resolve(import.meta.dirname, '..', 'public', 'img');
 
@@ -22,7 +23,10 @@ export function createHttpServer({ service, allowedOrigins = [], publicHtml = ''
       if (['GET', 'HEAD'].includes(request.method) && url.pathname === '/' && publicHtml) return sendHtml(response, publicHtml);
       if (['GET', 'HEAD'].includes(request.method) && ['/app.js', '/assets/walk-web.js'].includes(url.pathname) && publicScript) return sendScript(response, publicScript);
       const shared = /^\/c\/(chl_[a-z0-9-]{8,80})$/.exec(url.pathname);
-      if (shared && ['GET', 'HEAD'].includes(request.method)) { const card = service.publicCampaignCard(shared[1]); return sendHtml(response, campaignPage(card, shared[1]), card ? 200 : 404); }
+      if (shared && ['GET', 'HEAD'].includes(request.method)) { const card = service.publicCampaignCard(shared[1]); if (card && request.method === 'GET' && !/bot|crawler|spider|preview|whatsapp|facebookexternalhit|telegram|slack/i.test(String(request.headers['user-agent'] ?? ''))) try { recordEvents(service.db, { events: [{ name: 'campaign_public_viewed', props: { source: url.searchParams.get('ref') ?? undefined } }] }); } catch { /* counting must never block the page */ } return sendHtml(response, campaignPage(card, shared[1], { origin: publicOrigin(request) }), card ? 200 : 404); }
+      if (request.method === 'GET' && url.pathname === '/v1/public/campaigns') return send(response, 200, { campaigns: service.publicCampaignList() });
+      const pub = /^\/v1\/public\/campaigns\/(chl_[a-z0-9-]{8,80})$/.exec(url.pathname);
+      if (pub && request.method === 'GET') { const card = service.publicCampaignCard(pub[1]); return card ? send(response, 200, { campaign: card }) : send(response, 404, { error: 'This campaign is not available.' }); }
       const image = /^\/img\/([a-z0-9-]{1,40})\.png$/.exec(url.pathname);
       if (image && ['GET', 'HEAD'].includes(request.method)) {
         const file = resolve(IMG_DIR, `${image[1]}.png`);
@@ -272,13 +276,6 @@ function decodeQueryKeys(url) {
 
 const esc = value => String(value ?? '').replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
 const ckbText = shannons => { const n = BigInt(shannons ?? 0); const whole = n / 100000000n; const frac = (n % 100000000n).toString().padStart(8, '0').replace(/0+$/, ''); return `${whole}${frac ? '.' + frac : ''} CKB`; };
-/** Public landing page for a shared campaign link: what it is, how many places remain, how to get Walk, and a button that opens the app. */
-function campaignPage(card, id) {
-  const head = '<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Walk campaign</title><style>body{font-family:system-ui,sans-serif;background:#f4f5ef;color:#143d2e;margin:0;padding:24px;max-width:520px;margin:auto}h1{font-size:26px}.card{background:#fff;border-radius:16px;padding:18px;margin:14px 0;box-shadow:0 1px 4px #0001}a.b{display:block;text-align:center;background:#143d2e;color:#fff;padding:14px;border-radius:12px;margin:10px 0;text-decoration:none;font-weight:600}a.l{background:#fff;color:#143d2e;border:2px solid #143d2e}small{color:#5b6b61}</style></head><body>';
-  if (!card) return `${head}<h1>This campaign is not available</h1><div class="card">It may have ended, not started, or be private to a community. Open Walk and look under Challenges.</div><a class="b" href="/download/android">Get Walk for Android</a></body></html>`;
-  const reward = card.milestoneMode ? `Milestone rewards: ${card.milestones.map(m => `${Number(m.target_steps).toLocaleString('en-US')} steps = ${ckbText(m.reward_shannons)}`).join(', ')}` : `Reward: ${ckbText(card.rewardPerUser)} for everyone who reaches the goal`;
-  const life = card.lifecycle ?? { label: 'Open', state: 'open', joinNote: '' };
-  const places = card.placesTotal == null ? 'Open to everyone' : life.state === 'full' || card.closed || card.placesLeft === 0 ? (life.reason === 'pool_exhausted' ? 'The reward pool is used up' : 'All reward places are taken') : `${card.placesLeft} of ${card.placesTotal} reward places left`;
-  const goal = card.rewardSummary?.kind === 'milestones' ? `${card.rewardSummary.headline}, ${card.rewardSummary.cumulative ? 'every milestone you reach pays' : 'only your highest milestone pays'}; earn up to ${ckbText(card.rewardSummary.maxPerPerson)}` : `${Number(card.targetSteps).toLocaleString('en-US')} steps${card.windowMinutes ? ` within ${card.windowMinutes} minutes of joining` : ''}`;
-  return `${head}<small>Walk sponsored challenge (test network, no real-world value)</small><h1>${esc(card.title)}</h1><div class="card"><p>${esc(card.description)}</p><p><b>Status:</b> ${esc(life.label)}${life.state === 'open' || life.state === 'upcoming' ? '' : ` (${esc(life.joinNote)})`}<br><b>Reward pool:</b> ${card.rewardPool?.known ? esc(`${ckbText(card.rewardPool.poolShannons)} in total (${card.rewardPool.places} places, up to ${ckbText(card.rewardPool.maxPerPerson)} each)`) : esc(ckbText(card.rewardPerUser))}<br><b>Goal:</b> ${esc(goal)}<br>${card.organizer ? `<b>Organizer:</b> ${esc(card.organizer)}<br>` : ''}<b>When:</b> ${esc(card.startsOn)} to ${esc(card.endsOn)}<br><b>${esc(reward)}</b><br><b>${esc(places)}</b></p><small>${esc(life.state === 'upcoming' ? life.joinNote + ' ' : '')}Only steps after you join count. The sponsor reviews activity before rewards are released.</small></div><a class="b" href="walklab://challenges/${esc(id)}">Open in Walk</a><a class="b l" href="/download/android">I do not have Walk yet: download it</a><small>After installing, create an account, then open this link again.</small></body></html>`;
-}
+
+/** The public address as the visitor used it (https behind the tunnel), for link previews. */
+function publicOrigin(request) { const host = String(request.headers['x-forwarded-host'] ?? request.headers.host ?? '').replace(/[^A-Za-z0-9.:-]/g, ''); const proto = request.headers['x-forwarded-proto'] === 'https' ? 'https' : 'http'; return host ? `${proto}://${host}` : ''; }

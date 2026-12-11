@@ -17,6 +17,8 @@ import { colors } from '../../src/theme';
 type Phase = 'active' | 'upcoming' | 'completed' | 'funding' | 'cancelled';
 import { ckbText, earnLine, goalLine, type Lifecycle, type RewardPool, type RewardSummary } from '../../src/components/campaign';
 import { CoverArt } from '../../src/components/cover';
+import type { PublicCampaign } from '../../src/components/guest-campaign';
+import { peekCampaignIntent } from '../../src/data/campaignIntent';
 type SponsoredChallenge = {
   id: string; title: string; description: string; target_steps: number; reward_per_user: string; max_reward_per_person?: string; reward_model?: string;
   budget_shannons: string; paid_shannons: string; funding_status: 'pending' | 'confirmed' | 'failed';
@@ -43,6 +45,8 @@ export default function ChallengesRoute() {
   const [codeError, setCodeError] = useState('');
   const [account, setAccount] = useState<SharedUser | null>(null);
   const [error, setError] = useState('');
+  const [publicList, setPublicList] = useState<PublicCampaign[]>([]);
+  const [intent, setIntent] = useState<{ id: string; title: string } | null>(null);
   const [loading, setLoading] = useState(true);
   const [tab, setTab] = useState<Tab>('discover');
   const [filter, setFilter] = useState<Filter>('active');
@@ -58,7 +62,12 @@ export default function ChallengesRoute() {
         const result = await apiRequest<{ challenges: SponsoredChallenge[] }>('/v1/challenges');
         setSponsored(result.challenges);
         apiRequest<{ challenges: Others[] }>('/v1/free-challenges').then(r => setOthers(r.challenges)).catch(() => setOthers([]));
-      } else { setSponsored([]); setOthers([]); }
+      } else {
+        setSponsored([]); setOthers([]);
+        apiRequest<{ campaigns: PublicCampaign[] }>('/v1/public/campaigns').then(r => setPublicList(r.campaigns)).catch(() => setPublicList([]));
+      }
+      const wanted = await peekCampaignIntent();
+      if (wanted && user) { const c = await apiRequest<{ campaign: PublicCampaign }>(`/v1/public/campaigns/${wanted}`).catch(() => null); setIntent(c ? { id: wanted, title: c.campaign.title } : null); } else setIntent(null);
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : 'Challenges could not be refreshed.');
     } finally { setLoading(false); }
@@ -141,6 +150,8 @@ export default function ChallengesRoute() {
       <StepSourceNotice />
       {pendingFunding.length ? <View style={styles.notice}><Text style={styles.noticeTitle}>Needs funding</Text>{pendingFunding.map(c => <Pressable key={c.id} accessibilityRole="button" onPress={() => router.push({ pathname: '/campaign-funding', params: { id: c.id } })}><Text style={styles.noticeLink}>{c.title}: finish funding</Text></Pressable>)}</View> : null}
       {error ? <StatePanel title="Couldn’t load challenges" body={error} action={<ActionButton label="Try again" onPress={refresh} tone="light" />} /> : null}
+      {intent ? <Pressable accessibilityRole="button" onPress={() => router.push({ pathname: '/challenges/[id]', params: { id: intent.id } })} style={styles.notice}><Text style={styles.noticeTitle}>Continue where you left off</Text><Text style={styles.noticeLink}>{intent.title}: view and join</Text></Pressable> : null}
+      {!account && publicList.length ? <View><Text style={styles.sectionLabel}>Open campaigns · no account needed to look</Text>{publicList.map(c => <Pressable key={c.id} accessibilityRole="button" accessibilityLabel={`${c.title}. ${c.lifecycle?.label ?? ''}`} onPress={() => router.push({ pathname: '/challenges/[id]', params: { id: c.id } })} style={styles.card}><View style={styles.cardRow}><CoverArt cover={c.cover} size={46} /><View style={styles.cardCopy}><Text style={styles.cardTitle} numberOfLines={2}>{c.title}</Text><Text style={styles.cardMeta}>{c.rewardPool?.known && c.rewardPool.poolShannons ? `${ckbText(c.rewardPool.poolShannons)} total rewards` : ckbText(c.rewardPerUser)} · {c.lifecycle?.label}</Text></View></View></Pressable>)}</View> : null}
       {!account ? <StatePanel title="Sign in for challenges with others" body="Personal challenges work without an account. Friends, communities and sponsored challenges need one." action={<ActionButton label="Sign in" onPress={() => router.push('/auth')} />} /> : null}
       {loading && !items.length ? <StatePanel title="Finding challenges" body="Refreshing the list." /> : null}
       {categories.map(category => {

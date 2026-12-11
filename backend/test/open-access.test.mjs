@@ -107,9 +107,18 @@ test('a shared campaign link shows the public facts (places left, goal, reward) 
   const server = createHttpServer({ service: w.service, androidApkPath: '' }); await new Promise(r => server.listen(0, '127.0.0.1', r)); t.after(() => server.close());
   const base = `http://127.0.0.1:${server.address().port}`;
   const page = await fetch(`${base}/c/${c.id}`); const html = await page.text();
-  assert.equal(page.status, 200); assert.match(html, /2 of 3 reward places left/); assert.match(html, /300 steps/); assert.match(html, /0\.1 CKB/); assert.match(html, new RegExp(`walklab://challenges/${c.id}`));
+  assert.equal(page.status, 200); assert.match(html, /2 of 3 left/); assert.match(html, /300 steps/); assert.match(html, /0\.1 CKB/); assert.match(html, /property="og:image"/); assert.match(html, /no real-world value/i); assert.match(html, new RegExp(`walklab://challenges/${c.id}`));
   assert.doesNotMatch(html, /<b>walk<\/b>/, 'titles are escaped'); assert.doesNotMatch(html, /walker|@walk\.test/, 'participants and emails are never named; only the organizer is');
   assert.equal((await fetch(`${base}/c/chl_00000000-0000-0000-0000-000000000000`)).status, 404);
+  // GUEST ACQUISITION: the app reads the same public facts with no account; private routes still need one
+  const pub = await fetch(`${base}/v1/public/campaigns/${c.id}`); assert.equal(pub.status, 200); const body = await pub.json();
+  assert.equal(body.campaign.title, 'Shared <b>walk</b>'); assert.equal(body.campaign.rewardPool.poolShannons, String(3n * (CKB / 10n))); assert.equal(body.campaign.lifecycle.role, 'visitor');
+  const text = JSON.stringify(body); assert.doesNotMatch(text, /walker|@walk\.test|usr_|wallet|budget|escrow|funding_invoice/i, 'no participants, ids of people, wallet or funding data');
+  assert.equal((await fetch(`${base}/v1/public/campaigns/chl_00000000-0000-0000-0000-000000000000`)).status, 404);
+  assert.equal((await fetch(`${base}/v1/public/campaigns/not-a-campaign`)).status, 401, 'malformed ids fall through to the authenticated API');
+  assert.equal((await fetch(`${base}/v1/challenges/${c.id}`)).status, 401, 'the account-specific route still requires sign-in');
+  const list = await (await fetch(`${base}/v1/public/campaigns`)).json(); assert.ok(list.campaigns.some(x => x.id === c.id));
+  const unfunded = w.database.prepare("SELECT COUNT(*) n FROM sponsored_challenges WHERE funding_status<>'confirmed'").get().n; assert.ok(list.campaigns.every(x => x.id && x.lifecycle.funding === 'funded'), `only funded campaigns are public (${unfunded} unfunded exist)`);
 });
 
 test('analytics: polling the wallet is one event, server events never count as active users, background reconciliation records nothing', async t => {

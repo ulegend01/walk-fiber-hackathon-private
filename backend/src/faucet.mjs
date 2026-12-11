@@ -142,7 +142,7 @@ export class WalkFaucet {
 
   // ------------------------------------------------------------------ the one operation that moves testnet funds
   async request(invoiceText, { requesterHash = 'anon', requestedAmount = null, ticket = null } = {}) {
-    this.rateLimit(requesterHash, 'request', 3, 10 * 60_000);
+    this.rateLimit(requesterHash, 'request', Number(process.env.WALK_FAUCET_REQUEST_LIMIT) || 3, 10 * 60_000);
     const decoded = await this.decode(invoiceText, { requesterHash: `${requesterHash}-r`, requestedAmount, ticket });
     const via = decoded.viaApp ? 'app' : 'pasted';
     const { _record: record, paymentHash, _liquidity: liquidity } = decoded;

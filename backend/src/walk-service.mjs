@@ -1557,13 +1557,19 @@ export class WalkService {
     return rewardPool({ places, placesTaken, maxPerPerson: per, budget: challenge.budget_shannons, reserved: challenge.reserved_shannons, paid: challenge.paid_shannons });
   }
 
+  /** Funded, non-community campaigns anyone may see. Never includes participants, wallet or review data. */
+  publicCampaignList(limit = 20) {
+    const rows = this.db.prepare("SELECT id FROM sponsored_challenges WHERE funding_status='confirmed' AND community_id IS NULL ORDER BY created_at DESC LIMIT ?").all(limit);
+    return rows.map(r => this.publicCampaignCard(r.id)).filter(Boolean).filter(c => !['cancelled', 'closed'].includes(c.lifecycle?.state));
+  }
+
   publicCampaignCard(challengeId) {
     const c = this.db.prepare("SELECT * FROM sponsored_challenges WHERE id=? AND funding_status='confirmed' AND community_id IS NULL").get(String(challengeId ?? ''));
     if (!c) return null;
     const taken = Number(this.db.prepare('SELECT COUNT(*) n FROM reward_places WHERE challenge_id=?').get(c.id).n);
     const milestones = this.db.prepare('SELECT title,target_steps,reward_shannons FROM campaign_milestones WHERE challenge_id=? ORDER BY idx').all(c.id);
     return { id: c.id, title: c.title, description: String(c.description ?? '').slice(0, 280), targetSteps: c.target_steps, startsOn: c.starts_on, endsOn: c.ends_on, rewardPerUser: c.reward_per_user, milestoneMode: c.milestone_mode ?? null, milestones, placesTotal: c.max_rewarded ?? null, placesLeft: c.max_rewarded == null ? null : Math.max(0, c.max_rewarded - taken), status: c.status, closed: Boolean(c.closed_at), windowMinutes: c.window_minutes ?? null,
-      cover: coverKey(c.cover, defaultCover(c)), rewardPool: this.poolFor(c, taken), lifecycle: this.lifecycleFor(c), rewardSummary: rewardSummary({ milestones, mode: c.milestone_mode, targetSteps: c.target_steps, rewardPerUser: c.reward_per_user, maxPerPerson: c.allocation_mode === 'reserved-at-join' && c.max_per_participant ? c.max_per_participant : c.reward_per_user }), organizer: this.db.prepare('SELECT display_name FROM users WHERE id=?').get(c.sponsor_id)?.display_name ?? null };
+      cover: coverKey(c.cover, defaultCover(c)), claimDeadline: c.claim_deadline ?? null, rewardPool: this.poolFor(c, taken), lifecycle: this.lifecycleFor(c), rewardSummary: rewardSummary({ milestones, mode: c.milestone_mode, targetSteps: c.target_steps, rewardPerUser: c.reward_per_user, maxPerPerson: c.allocation_mode === 'reserved-at-join' && c.max_per_participant ? c.max_per_participant : c.reward_per_user }), organizer: this.db.prepare('SELECT display_name FROM users WHERE id=?').get(c.sponsor_id)?.display_name ?? null };
   }
 
   /** Background: confirms campaigns whose external funding invoice has been paid, without the sponsor having to reopen the app. */

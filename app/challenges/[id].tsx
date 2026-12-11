@@ -27,6 +27,9 @@ type Challenge = {
 import { campaignShareData, type Lifecycle, type RewardPool, type RewardSummary } from '../../src/components/campaign';
 import { CoverArt } from '../../src/components/cover';
 import { EventSummary } from '../../src/components/event-summary';
+import { GuestCampaign, type PublicCampaign } from '../../src/components/guest-campaign';
+import { clearCampaignIntent, peekCampaignIntent } from '../../src/data/campaignIntent';
+import { track } from '../../src/data/analytics';
 import { ShareSheet, type ShareCardData } from '../../src/components/share-card';
 function poolIsExhausted(challenge: Challenge) {
   try {
@@ -53,6 +56,7 @@ export default function ChallengeDetailRoute() {
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [shareOpen, setShareOpen] = useState(false);
+  const [guest, setGuest] = useState<PublicCampaign | null>(null);
   const [achv, setAchv] = useState<ShareCardData | null>(null);
 
   const refresh = useCallback(async () => {
@@ -68,7 +72,16 @@ export default function ChallengeDetailRoute() {
         setDemoReviews([]);
         setProgress(view?.status?.value ?? 0);
       } else {
-        const response = await apiRequest<{ challenge: Challenge }>(`/v1/challenges/${id}`);
+        let response: { challenge: Challenge };
+        try { response = await apiRequest<{ challenge: Challenge }>(`/v1/challenges/${id}`); }
+        catch (authError) {
+          // Not signed in (or the session ended): anyone may still look at a public campaign. Joining is what asks for an account.
+          if ((authError as { status?: number }).status !== 401) throw authError;
+          const pub = await apiRequest<{ campaign: PublicCampaign }>(`/v1/public/campaigns/${id}`);
+          setDetail(null); setGuest(pub.campaign); track('guest_campaign_viewed'); return;
+        }
+        setGuest(null);
+        if ((await peekCampaignIntent()) === id) { track('campaign_intent_restored'); await clearCampaignIntent(); }
         setDetail(response.challenge); setProgress(response.challenge.verified_steps ?? 0);
         const reviewsPromise = response.challenge.activity_policy
           ? apiRequest<{ reviews: DemoReview[] }>(`/v1/testnet-demo/challenges/${id}/reviews`).catch(() => ({ reviews: [] as DemoReview[] }))
@@ -141,6 +154,7 @@ export default function ChallengeDetailRoute() {
     return () => { live = false; };
   }, [joinedAtMs]);
   const challenge = detail ?? local;
+  if (guest && !detail && !local) return <GuestCampaign card={guest} />;
   if (loading && !challenge) return <SafeAreaView edges={['top']} style={styles.screen}><View style={styles.content}><Back onPress={() => router.back()} /><StatePanel title="Opening challenge" body="Loading its rules and verified progress…" /></View></SafeAreaView>;
   if (!challenge) return <SafeAreaView edges={['top']} style={styles.screen}><View style={styles.content}><Back onPress={() => router.back()} /><StatePanel title="Challenge unavailable" body={error || 'This challenge could not be found.'} action={<ActionButton label="Try again" onPress={refresh} tone="light" />} /></View></SafeAreaView>;
 
@@ -186,7 +200,7 @@ export default function ChallengeDetailRoute() {
           {joined && detail.milestones.totals.earnedShannons !== undefined ? <Text style={styles.poolNote}>Reached so far {formatCkb(detail.milestones.totals.earnedShannons)} CKB · ready to claim {formatCkb(detail.milestones.totals.claimableShannons ?? '0')} CKB · already claimed {formatCkb(detail.milestones.totals.claimedShannons ?? '0')} CKB · still possible {formatCkb(detail.milestones.totals.stillPossibleShannons ?? '0')} CKB.{detail.milestones.totals.next ? ` Next: ${detail.milestones.totals.next.title}, ${detail.milestones.totals.next.remainingSteps.toLocaleString()} more steps.` : ' You have reached every milestone.'}</Text> : null}
         </View> : null}
         {detail.milestones.items.map(m => <View key={m.index} style={{ marginTop: 8 }}><Text style={styles.poolSub}>{m.title}: {m.targetSteps.toLocaleString()} steps · {formatCkb(m.rewardShannons)} CKB · {m.claimed ? 'Claimed' : m.reached ? 'Reached, ready to claim' : 'Not reached yet'}</Text></View>)}
-        {joined && detail.milestones.items.some(m => m.reached) ? <View style={{ marginTop: 10 }}><ActionButton label="Share my milestone" tone="light" onPress={() => { const reached = detail.milestones!.items.filter(m => m.reached); const top = reached[reached.length - 1]; setAchv({ kind: 'achievement', eyebrow: 'Milestone reached', big: top.targetSteps.toLocaleString(), unit: 'steps', line1: `${reached.length} of ${detail.milestones!.items.length} milestones in “${detail.title}”`, line2: top.claimed ? 'Reward claimed (test network)' : undefined }); }} /></View> : null}
+        {joined && detail.milestones.items.some(m => m.reached) ? <View style={{ marginTop: 10 }}><ActionButton label="Share my milestone" tone="light" onPress={() => { const reached = detail.milestones!.items.filter(m => m.reached); const top = reached[reached.length - 1]; setAchv({ kind: 'done', eyebrow: 'Milestone reached', title: detail.title, big: top.targetSteps.toLocaleString(), unit: 'steps', line: `${reached.length} of ${detail.milestones!.items.length} milestones`, reward: top.claimed ? 'Reward claimed' : undefined }); }} /></View> : null}
         {joined && detail.milestones.items.some(m => m.reached && !m.claimed) ? <View style={{ marginTop: 12 }}><ActionButton busy={busy} label="Claim reached milestones to Walk Wallet" onPress={claimMilestones} tone="lime" /></View> : null}
         <Text style={styles.poolNote}>Rewards show as earned only after your activity is verified. Credits are internal Walk Wallet entries on the testnet.</Text></View> : null}
 
@@ -218,7 +232,7 @@ export default function ChallengeDetailRoute() {
         <Text style={styles.poolNote}>This is a controlled testnet process with an administrator, not an independent dispute service.</Text></View> : null}
       {!isLocal && joined && !detail?.milestones && eligibility?.eligible ? <ActionButton label="Claim your reward" onPress={() => router.push({ pathname: '/claims', params: { challengeId: hostedId, title: hostedTitle } })} tone="lime" /> : null}
       {!isLocal && joined && eligibility && !eligibility.eligible && eligibility.claimStatus ? <ActionButton label="View claim receipt" onPress={() => router.push({ pathname: '/claims', params: { challengeId: hostedId, title: hostedTitle } })} tone="light" /> : null}
-      {isLocal && joined && phase === 'completed' ? <View style={styles.success}><Text style={styles.successText}>Challenge complete. Your steps were read from Health Connect on this phone.</Text><ActionButton label="Share my result" tone="light" onPress={() => setAchv({ kind: 'achievement', eyebrow: 'Challenge completed', big: target.toLocaleString(), unit: localStatus?.unit === 'days' ? 'days at goal' : 'steps', line1: challenge.title })} /></View> : null}
+      {isLocal && joined && phase === 'completed' ? <View style={styles.success}><Text style={styles.successText}>Challenge complete. Your steps were read from Health Connect on this phone.</Text><ActionButton label="Share my result" tone="light" onPress={() => setAchv({ kind: 'done', eyebrow: 'Challenge completed', title: challenge.title, big: target.toLocaleString(), unit: localStatus?.unit === 'days' ? 'days at goal' : 'steps' })} /></View> : null}
       <ShareSheet visible={Boolean(achv)} data={achv} onClose={() => setAchv(null)} />
     </ScrollView>
     {detail && detail.funding_status === 'confirmed' ? <ShareSheet visible={shareOpen} onClose={() => setShareOpen(false)} data={campaignShareData(detail, `${API_URL}/c/${detail.id}`)} /> : null}

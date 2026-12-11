@@ -594,7 +594,7 @@ test('metrics: charts cover exactly the selected period, cohorts filter figures,
   c.database.prepare("INSERT INTO analytics_events (id,ts,user_id,install_id,session_id,name,props_json) VALUES ('e1',?,?,?,?,?,?)").run(new Date().toISOString(), c.tester.id, null, 'sess123456', 'app_open', '{}');
   const o = views.overview('7d'); assert.equal(o.active.dau, 1); assert.ok(o.coverage.trackingBegan); assert.equal(o.coverage.wauComplete, false, 'one day of tracking is flagged as partial');
   assert.equal(views.overview('7d', 'founder_owner').active.dau, 0);
-  assert.equal(o.challenges.completedAttempts, 0); assert.equal(views.analytics('7d').funnels.length, 3);
+  assert.equal(o.challenges.completedAttempts, 0); assert.equal(views.analytics('7d').funnels.length, 5);
 });
 
 test('faucet ownership tickets: expired, foreign, replayed and concurrent requests never pay or credit twice', async () => {

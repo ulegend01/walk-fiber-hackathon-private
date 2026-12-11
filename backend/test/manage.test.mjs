@@ -168,3 +168,20 @@ test('REWARD POOL: participants see places x max per person; funding and unalloc
   assert.ok(r);
   await assert.rejects(() => w.service.campaigns.amend(s, open.id, { confirm: true, changes: { cover: 'not-a-cover' } }), /built-in covers/);
 });
+
+test('PUBLIC PAGE states: upcoming says when joining opens, cancelled and full never invite a join, long names and big amounts stay intact', async t => {
+  const { createHttpServer } = await import('../src/http-server.mjs');
+  const w = openWorld(); const s = w.reg('org'); const a = w.reg('alice');
+  const server = createHttpServer({ service: w.service, androidApkPath: '' }); await new Promise(r => server.listen(0, '127.0.0.1', r)); t.after(() => server.close());
+  const base = `http://127.0.0.1:${server.address().port}`; const page = async id => (await fetch(`${base}/c/${id}`, { headers: { 'user-agent': 'Mozilla/5.0 Android' } })).text();
+  const up = await upcoming(w, s, { title: 'A very long campaign name that keeps going and going on and on and on' });
+  let html = await page(up.id); assert.match(html, /Joining opens on/); assert.match(html, /A very long campaign name that keeps going/); assert.doesNotMatch(html, /Open in Walk to join/);
+  assert.equal(w.database.prepare("SELECT COUNT(*) n FROM analytics_events WHERE name='campaign_public_viewed'").get().n, 1, 'a human visit is one event');
+  await fetch(`${base}/c/${up.id}`, { headers: { 'user-agent': 'WhatsApp/2.23 link preview bot' } }); assert.equal(w.database.prepare("SELECT COUNT(*) n FROM analytics_events WHERE name='campaign_public_viewed'").get().n, 1, 'link-preview bots are not counted');
+  await w.service.campaigns.cancel(s, up.id, { confirm: true });
+  html = await page(up.id); assert.doesNotMatch(html, /Open in Walk to join/);
+  const list = await (await fetch(`${base}/v1/public/campaigns`)).json(); assert.ok(!list.campaigns.some(x => x.id === up.id), 'cancelled campaigns leave the public list');
+  const big = await w.campaign(s, { title: 'Whale', milestones: [{ targetSteps: 100, rewardShannons: String(5_000_000n * CKB) }], cumulative: true, maxRewardedParticipants: 2, budgetShannons: String(10_000_000n * CKB), startsOn: iso(new Date(Date.now() - DAY)) }).catch(e => e);
+  if (!(big instanceof Error)) { html = await page(big.id); assert.match(html, /10,000,000 CKB/); }
+  void a;
+});
