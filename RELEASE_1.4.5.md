@@ -1,4 +1,4 @@
-# Walk 1.4.5 (alpha 4) — staged, NOT yet published
+# Walk 1.4.5 (alpha 4)
 
 [PERSONAL ACTIVITY DETAILS REMOVED]
 
