@@ -178,3 +178,14 @@ test('REMOTE REVIEW: ordinary evidence passes with no indicators; a very fast re
   assert.equal(w.service.challengeDetail(a, c.id).my_activity.countedSteps, 330, 'claiming does not reset the visible progress');
   ledgerBalanced(w);
 });
+
+test('PAYMENT STATES: a normal in-flight payment is "confirming", only a long silence is "uncertain", completed and failed are final', async () => {
+  const { paymentPhase, UNCERTAIN_AFTER_SECONDS } = await import('../src/payment-state.mjs');
+  const t0 = Date.parse('2026-12-11T12:00:00Z'); const at = s => paymentPhase('uncertain', '2026-12-11T12:00:00Z', t0 + s * 1000).phase;
+  assert.equal(paymentPhase('requested', '2026-12-11T12:00:00Z', t0 + 2000).phase, 'preparing');
+  assert.equal(paymentPhase('sending', '2026-12-11T12:00:00Z', t0 + 2000).phase, 'sending');
+  assert.equal(at(3), 'confirming'); assert.equal(at(60), 'confirming'); assert.equal(at(UNCERTAIN_AFTER_SECONDS + 1), 'uncertain');
+  assert.equal(paymentPhase('paid', '2026-12-11T12:00:00Z', t0 + 99999000).phase, 'completed');
+  assert.equal(paymentPhase('failed', '2026-12-11T12:00:00Z', t0).final, true);
+  assert.match(paymentPhase('uncertain', '2026-12-11T12:00:00Z', t0 + 999000).detail, /never send this payment a second time/);
+});

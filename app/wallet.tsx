@@ -15,7 +15,7 @@ type Dashboard = {
   enabled: boolean; note?: string;
   availableShannons?: string; reservedCampaignShannons?: string; lifetimeRewardsReceivedShannons?: string;
   pendingDeposits?: { id: string; amountShannons: string; returnOfOriginalReward: boolean; expiresAt?: string }[];
-  pendingWithdrawals?: { id: string; amountShannons: string; status: string }[];
+  pendingWithdrawals?: { id: string; amountShannons: string; status: string; payment?: { label: string; detail: string } }[];
   awaitingFunding?: { challengeId: string; title: string; amountShannons: string }[];
   rewardsToClaim?: { challengeId: string; title: string; amountShannons: string; canCreditToWallet: boolean }[];
   rewardsUnderReview?: { challengeId: string; title: string; amountShannons: string }[];
@@ -76,7 +76,7 @@ export default function Wallet() {
 
         {pending ? <View style={styles.section}>
           <Text style={styles.sectionTitle}>Pending</Text>
-          {data.pendingWithdrawals?.map(w => <Pressable key={w.id} style={styles.row} onPress={() => router.push('/wallet-withdraw')}><View style={styles.pendIcon}><Clock color="#8A5D12" size={18} /></View><View style={{ flex: 1 }}><Text style={styles.rowTitle}>{w.status === 'uncertain' ? 'Withdrawal being confirmed' : 'Withdrawal in progress'}</Text><Text style={styles.rowSub}>{w.status === 'uncertain' ? 'Held until Fiber confirms the result' : 'Sending over Fiber'}</Text></View><Text style={styles.rowAmount}>{mask(ckb(w.amountShannons))}</Text></Pressable>)}
+          {data.pendingWithdrawals?.map(w => <Pressable key={w.id} style={styles.row} onPress={() => router.push('/wallet-withdraw')}><View style={styles.pendIcon}><Clock color="#8A5D12" size={18} /></View><View style={{ flex: 1 }}><Text style={styles.rowTitle}>{w.payment?.label ?? (w.status === 'uncertain' ? 'Confirming payment' : 'Sending payment')}</Text><Text style={styles.rowSub}>{w.payment?.detail ?? 'Held until Fiber confirms the result'}</Text></View><Text style={styles.rowAmount}>{mask(ckb(w.amountShannons))}</Text></Pressable>)}
           {data.pendingDeposits?.map(d => <Pressable key={d.id} style={styles.row} onPress={() => router.push({ pathname: '/wallet-deposit', params: { id: d.id } })} accessibilityRole="button" accessibilityLabel={`Open deposit request for ${ckb(d.amountShannons)}`}><View style={styles.pendIcon}><Clock color="#8A5D12" size={18} /></View><View style={{ flex: 1 }}><Text style={styles.rowTitle}>{d.returnOfOriginalReward ? 'Original reward return' : 'Deposit request'}</Text><Text style={styles.rowSub}>Waiting for payment. Tap to open the invoice.</Text></View><View style={{ alignItems: 'flex-end' }}><Text style={[styles.rowAmount, { color: colors.muted }]}>{ckb(d.amountShannons)}</Text>{d.returnOfOriginalReward ? null : <Pressable accessibilityRole="button" accessibilityLabel="Remove deposit request" hitSlop={10} onPress={() => dismissDeposit(d.id)}><Text style={styles.dismiss}>Remove</Text></Pressable>}</View></Pressable>)}
           {data.awaitingFunding?.map(c => <Pressable key={c.challengeId} style={styles.row} onPress={() => router.push({ pathname: '/campaign-funding', params: { id: c.challengeId } })}><View style={styles.pendIcon}><Megaphone color="#8A5D12" size={18} /></View><View style={{ flex: 1 }}><Text style={styles.rowTitle} numberOfLines={1}>{c.title}</Text><Text style={styles.rowSub}>Campaign awaiting funding</Text></View><Text style={[styles.rowAmount, { color: colors.muted }]}>{ckb(c.amountShannons)}</Text></Pressable>)}
         </View> : null}

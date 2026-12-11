@@ -1,6 +1,6 @@
 import { router } from 'expo-router';
 import { ArrowLeft, CheckCircle2, Clock, XCircle } from 'lucide-react-native';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
@@ -12,7 +12,8 @@ import { ActionButton } from '../src/components/ui';
 import { colors } from '../src/theme';
 
 type Preview = { amountShannons: string; network: string; destination: string | null; expiresAt: string | null; description: string | null; feeShannons: string; feeNote: string; availableShannons: string; balanceAfterShannons: string; canWithdraw: boolean; problems: string[] };
-type Result = { id: string; status: string; amountShannons: string; failureReason: string | null; note?: string; paymentHash: string | null; settledAt: string | null };
+type Phase = { phase: 'preparing' | 'sending' | 'confirming' | 'completed' | 'failed' | 'uncertain'; label: string; detail: string; final: boolean };
+type Result = { id: string; payment?: Phase; status: string; amountShannons: string; failureReason: string | null; note?: string; paymentHash: string | null; settledAt: string | null };
 const friendly = (text: string) => /already used/.test(text) ? 'That invoice was already used for a withdrawal. Ask for a new one.' : /too low/.test(text) ? 'Your available balance is lower than this invoice.' : /outbound|do not cover|paused/.test(text) ? 'Withdrawals are paused for a moment while Walk checks its funds. Your balance is untouched. Try again shortly.' : /not valid|read that invoice|could not read/i.test(text) ? text : /confirm/i.test(text) ? text : 'We could not complete that. Nothing was taken from your balance. Please try again.';
 const short = (text: string | null) => (text ? `${text.slice(0, 8)}…${text.slice(-6)}` : 'Not shown in the invoice');
 
@@ -22,6 +23,11 @@ export default function WalletWithdraw() {
   const [invoice, setInvoice] = useState(''); const [preview, setPreview] = useState<Preview | null>(null); const [result, setResult] = useState<Result | null>(null); const [busy, setBusy] = useState(false); const [error, setError] = useState('');
   async function review() { setBusy(true); setError(''); try { setPreview(await apiRequest<Preview>('/v1/wallet/withdrawals/preview', { method: 'POST', body: JSON.stringify({ invoice }) })); } catch (caught) { setError(friendly(caught instanceof Error ? caught.message : '')); } finally { setBusy(false); } }
   async function send() { setBusy(true); setError(''); try { setResult(await apiRequest<Result>('/v1/wallet/withdrawals', { method: 'POST', body: JSON.stringify({ invoice, confirm: true }) })); } catch (caught) { setError(friendly(caught instanceof Error ? caught.message : '')); } finally { setBusy(false); } }
+  useEffect(() => {
+    if (!result || result.payment?.final) return;
+    const timer = setInterval(() => { apiRequest<Result>('/v1/wallet/withdrawals/' + result.id).then(next => setResult(next)).catch(() => undefined); }, 2500);
+    return () => clearInterval(timer);
+  }, [result]);
   const step = result ? 3 : preview ? 2 : 1;
   return <SafeAreaView style={styles.safe} edges={['top', 'bottom']}>
     <View style={styles.header}><Pressable accessibilityLabel="Back" hitSlop={10} onPress={() => (preview && !result ? setPreview(null) : router.back())}><ArrowLeft color={colors.forest} size={22} /></Pressable><Text style={styles.title}>Withdraw</Text><Text style={styles.step}>Step {step} of 3</Text></View>
@@ -47,9 +53,9 @@ export default function WalletWithdraw() {
       </> : null}
       {step === 3 && result ? <View style={styles.resultCard}>
         {result.status === 'paid' ? <CheckCircle2 color={colors.moss} size={46} /> : result.status === 'failed' ? <XCircle color="#9B2C2C" size={46} /> : <Clock color="#8A5D12" size={46} />}
-        <Text style={styles.h}>{result.status === 'paid' ? 'Withdrawal sent' : result.status === 'failed' ? 'Withdrawal did not go through' : 'Withdrawal pending'}</Text>
+        <Text style={styles.h}>{result.payment?.label ?? (result.status === 'paid' ? 'Payment completed' : result.status === 'failed' ? 'Payment failed' : 'Confirming payment')}</Text>
         <Text style={styles.big}>{ckb(result.amountShannons)}</Text>
-        <Text style={styles.k}>{result.status === 'paid' ? 'Paid over Fiber. This receipt is a genuine network payment.' : result.status === 'failed' ? 'Nothing was taken from your balance.' : 'Held in reserve until Fiber confirms the result. You do not need to do anything.'}</Text>
+        <Text style={styles.k}>{result.status === 'paid' ? 'Paid over Fiber. This receipt is a genuine network payment.' : (result.payment?.detail ?? 'Held in reserve until Fiber confirms the result. You do not need to do anything.')}</Text>
         {result.paymentHash ? <Text selectable style={styles.mono}>Fiber payment hash{'\n'}{result.paymentHash}</Text> : null}
         <ActionButton label="Back to wallet" onPress={() => router.replace('/wallet')} />
       </View> : null}

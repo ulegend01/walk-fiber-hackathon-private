@@ -1,6 +1,7 @@
 import { Buffer } from 'node:buffer';
 import { CampaignManager } from './campaign-management.mjs';
 import { campaignLifecycle, coverKey, defaultCover, legacyPhase, rewardPool, rewardSummary } from './campaign-lifecycle.mjs';
+import { paymentPhase } from './payment-state.mjs';
 import { canonicalJson, hashPassword, id, opaqueToken, sha256, verifyPassword } from './security.mjs';
 import { fromHex } from './fiber-client.mjs';
 import { transaction } from './database.mjs';
@@ -1934,7 +1935,7 @@ export class WalkService {
   }
 
   listClaims(user) {
-    return this.db.prepare('SELECT * FROM reward_claims WHERE user_id=? ORDER BY created_at DESC').all(user.id);
+    return this.db.prepare('SELECT * FROM reward_claims WHERE user_id=? ORDER BY created_at DESC').all(user.id).map(row => ({ ...row, payment: paymentPhase(row.status, row.created_at) }));
   }
 
   getCommunity(idValue) {
