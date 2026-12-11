@@ -1,4 +1,4 @@
-import { Directory, File } from 'expo-file-system';
+import * as MediaLibrary from 'expo-media-library';
 import { useRef, useState } from 'react';
 import { ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -11,7 +11,7 @@ import { colors } from '../src/theme';
 /**
  * Design review gallery (opened only by the link walklab://share-gallery, not linked from any menu).
  * Every card uses ILLUSTRATIVE sample figures and says so on the picture. "Export all" writes the real PNG files the Share button would send,
- * into the app's own folder (readable over USB), so designs can be reviewed as files rather than as screenshots.
+ * to the phone gallery (the same call the Save button uses), so designs can be reviewed as files rather than as screenshots.
  */
 const LINK = 'https://pc.taildc88c4.ts.net/c/chl_00000000-0000-0000-0000-000000000000';
 const SAMPLES: { key: string; card: ShareCard }[] = [
@@ -37,12 +37,12 @@ export default function ShareGallery() {
   async function exportAll() {
     setBusy(true); setMsg('');
     try {
-      const dir = new Directory('file:///storage/emulated/0/Android/data/com.walklab.healthconnect/files/share-samples'); dir.create({ idempotent: true, intermediates: true }); let n = 0;
+      let n = 0;
       for (const j of JOBS) {
         setJob(j); await new Promise(r => setTimeout(r, 350));
         if (!ref.current) continue;
-        const uri = await captureRef(ref, { format: 'png', quality: 1, result: 'tmpfile', width: CARD_W * 3, height: cardHeight(j.format) * 3 });
-        const file = dir.createFile(`${j.name}.png`, 'image/png'); file.write(await new File(uri).bytes()); n += 1; setMsg(`Exported ${n} of ${JOBS.length}`);
+        const uri = await captureRef(ref, { format: 'png', quality: 1, result: 'tmpfile', fileName: j.name, width: CARD_W * 3, height: cardHeight(j.format) * 3 });
+        await MediaLibrary.saveToLibraryAsync(uri); n += 1; setMsg(`Exported ${n} of ${JOBS.length}`);
       }
       setMsg(`Exported ${n} pictures.`);
     } catch (e) { setMsg(e instanceof Error ? e.message : 'Export stopped.'); } finally { setBusy(false); }
