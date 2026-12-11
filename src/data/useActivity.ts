@@ -5,10 +5,12 @@ import { openHealthConnectSettings } from 'react-native-health-connect';
 
 import { getProfile, getVerifiedActivity } from './database';
 import { getApiToken } from '../api/client';
+import { track } from './analytics';
 import { getOrCreateLocalSubjectId } from './session';
 import { getSharing, pushSharedSteps } from './social';
 import { createSyncGate, dateKey, type DayTotal, type UserProfile } from '../domain';
 import { requestStepAccess, stepAccess, syncRecentHistory, type StepAccess } from '../health/activity';
+let reportedConnected = false; let reportedSync = false;
 
 export type ActivityState = {
   profile: UserProfile | null;
@@ -57,8 +59,9 @@ async function syncOnce() {
     if (!local) return;
     const result = await syncRecentHistory(local.id, local.dailyStepGoal, false);
     set({ access: result.access, ...(result.access === 'granted' ? { requestDenied: false, permissionError: '' } : {}) });
+    if (result.access === 'granted' && !reportedConnected) { reportedConnected = true; track('health_connect_connected'); }
     if (result.error) set({ error: 'Could not refresh from Health Connect. Showing what is saved on this phone.' });
-    else if (result.access === 'granted') set({ lastSync: Date.now() });
+    else if (result.access === 'granted') { set({ lastSync: Date.now() }); if (!reportedSync) { reportedSync = true; track('first_sync'); } }
     const fresh = await load();
     // Only a granted permission lets steps be shared: with access off, saved steps are never re-uploaded as new activity.
     if (fresh && result.access === 'granted' && (await getApiToken())) {

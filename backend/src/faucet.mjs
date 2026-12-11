@@ -122,7 +122,7 @@ export class WalkFaucet {
       if (cap > 0n && userUsed + f.amount > cap) problems.push('This account has used its testnet CKB allowance.');
       const last = this.lastRequestAt(record.userId);
       if (config.cooldownSeconds > 0 && last && new Date(last).getTime() + config.cooldownSeconds * 1000 > this.now().getTime()) problems.push(`Please wait ${Math.ceil((new Date(last).getTime() + config.cooldownSeconds * 1000 - this.now().getTime()) / 1000)} seconds before the next request.`);
-      if (this.service.admin?.access.settings().faucetRequireTicket && !ticketOk) problems.push('Open the faucet from inside Walk (Wallet, Deposit, Get testnet CKB) so we know this request is yours.');
+      if (this.service.admin?.access.settings().faucetRequireTicket && !ticketOk) problems.push('To keep everyone\'s testnet allowance safe, open the faucet from inside Walk: Wallet, then Deposit, then Get testnet CKB. If you do not see that button, update Walk to the latest version from the download page first.');
       if (spent + f.amount > config.globalBudget) problems.push('The faucet budget is used up for now.');
       const liquidity = await this.payerLiquidity(); decodedLiquidity = liquidity;
       if (liquidity === null) problems.push('The faucet could not check its balance right now. Try again shortly.');

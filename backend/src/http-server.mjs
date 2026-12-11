@@ -4,7 +4,7 @@ import { createServer } from 'node:http';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 
-import { recordDownload } from './analytics.mjs';
+import { recordDownload, recordEvents } from './analytics.mjs';
 import { clientKey, handlePlatform } from './platform-routes.mjs';
 
 const IMG_DIR = resolve(import.meta.dirname, '..', 'public', 'img');
@@ -50,11 +50,15 @@ export function createHttpServer({ service, allowedOrigins = [], publicHtml = ''
         if (handled) return;
       }
       const body = ['POST', 'PUT', 'PATCH', 'DELETE'].includes(request.method) ? await readJson(request) : {};
-      if (request.method === 'POST' && url.pathname === '/v1/auth/register') return send(response, 201, service.register(body));
-      if (request.method === 'POST' && url.pathname === '/v1/auth/login') return send(response, 200, service.login(body));
+      /** Server-observed usage events (what the API actually did), so figures cover every app version. Never stores request content. */
+      const observe = (userId, name) => { try { recordEvents(service.db, { userId, events: [{ name, props: { source: 'server' } }] }); } catch { /* analytics never affects a request */ } };
+      if (request.method === 'POST' && url.pathname === '/v1/auth/register') { const result = service.register(body); observe(result.user?.id ?? null, 'account_created'); return send(response, 201, result); }
+      if (request.method === 'POST' && url.pathname === '/v1/auth/login') { const result = service.login(body); observe(result.user?.id ?? null, 'signed_in'); return send(response, 200, result); }
       if (request.method === 'POST' && url.pathname === '/v1/account/password') return send(response, 200, service.changePassword(service.authenticate(bearer(request)), body));
 
       const user = service.authenticate(bearer(request));
+      const eventFor = (method, path) => (method === 'GET' && path === '/v1/wallet' ? 'wallet_opened' : method === 'POST' && path === '/v1/wallet/deposits' ? 'deposit_created' : method === 'GET' && /^\/v1\/wallet\/deposits\/[^/]+$/.test(path) ? 'deposit_reopened' : method === 'POST' && /^\/v1\/wallet\/(deposits|campaigns)\/[^/]+\/faucet-link$/.test(path) ? 'faucet_opened' : method === 'POST' && path === '/v1/communities' ? 'community_created' : method === 'POST' && /^\/v1\/communities\/[^/]+\/join$/.test(path) ? 'community_joined' : method === 'POST' && path === '/v1/friends/requests' ? 'friend_request_sent' : method === 'POST' && path === '/v1/sponsor/challenges' ? 'challenge_created' : method === 'POST' && /^\/v1\/(challenges|free-challenges)\/[^/]+\/join$/.test(path) ? 'challenge_joined' : method === 'POST' && path === '/v1/feedback' ? 'feedback_sent' : null);
+      { const name = eventFor(request.method, url.pathname); if (name) response.on('finish', () => { if (response.statusCode < 300) observe(user.id, name); }); }
       if (request.method === 'GET' && url.pathname === '/v1/me') return send(response, 200, { user });
       if (request.method === 'GET' && url.pathname === '/v1/communities') return send(response, 200, { communities: service.listCommunities(user) });
       if (request.method === 'POST' && url.pathname === '/v1/communities') return send(response, 201, service.createCommunity(user, body));

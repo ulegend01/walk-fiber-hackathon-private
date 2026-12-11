@@ -1,5 +1,5 @@
 import { resolve } from 'node:path';
-import { readFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 
 import { AdminService } from './admin.mjs';
 import { loadAdminKey, loadPlatformSecret } from './admin-key.mjs';
@@ -43,6 +43,12 @@ const publicHtml = readFileSync(resolve('backend', 'public', 'index.html'), 'utf
 const publicScript = readFileSync(resolve('backend', 'public', 'app.js'), 'utf8');
 const androidApkPath = resolve('artifacts', 'Walk-1.4.0-alpha2-arm64.apk');
 const server = createHttpServer({ service, allowedOrigins, publicHtml, publicScript, androidApkPath, requireHttps: process.env.WALK_REQUIRE_HTTPS === 'true', admin, faucet, platformSecret, adminLoopbackOnly: process.env.WALK_ADMIN_LOOPBACK_ONLY === 'true' });
+// Consistent daily copies of the database (SQLite VACUUM INTO), kept for 14 days. Restore: stop the API, copy a file over backend/data/walk.sqlite, start the API.
+{
+  const dir = resolve('backend', 'runtime', 'backups'); mkdirSync(dir, { recursive: true });
+  const backup = () => { try { const name = `walk-${new Date().toISOString().slice(0, 10)}.sqlite`; const target = resolve(dir, name); if (!existsSync(target)) database.exec(`VACUUM INTO '${target.replace(/'/g, "''")}'`); const old = readdirSync(dir).filter(n => /^walk-\d{4}-\d{2}-\d{2}\.sqlite$/.test(n)).sort().slice(0, -14); for (const n of old) rmSync(resolve(dir, n)); } catch (error) { console.error(`Daily backup failed: ${error.message}`); } };
+  backup(); const backupTimer = setInterval(backup, 6 * 3600_000); backupTimer.unref?.();
+}
 if (faucet) { const t = setInterval(() => { faucet.reconcile().catch(() => {}); }, 60_000); t.unref?.(); }
 { const views = admin.views ?? (admin.views = new (await import('./admin-views.mjs')).AdminViews(admin)); let beat = 0; const t = setInterval(() => { beat += 1; views.runHealthChecks({ publicUrl: process.env.WALK_PUBLIC_URL ?? '', integrity: beat % 60 === 1 }).catch(() => {}); }, 60_000); t.unref?.(); }
 

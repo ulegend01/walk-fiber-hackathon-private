@@ -303,6 +303,13 @@ export class AdminViews {
     const ready = list => { if (!list.some(c => (c.state?.state_name ?? c.state) === 'ChannelReady')) throw new Error('no ready channel'); };
     const checks = [['api', async () => {}], ['walk_fiber_node', async () => ready(await this.service.fiber.listChannels())]];
     if (this.admin.faucet) checks.push(['faucet_fiber_node', async () => ready(await this.admin.faucet.payer.listChannels())]);
+    if (this.admin.faucet) checks.push(['faucet_liquidity', async () => {
+      const snap = await this.admin.faucet.snapshot(); if (!snap.enabled || snap.paused) return;
+      const usable = snap.usableLiquidityShannons === null ? null : BigInt(snap.usableLiquidityShannons); const left = BigInt(snap.remainingBudgetShannons); const per = BigInt(snap.perRequestMaxShannons);
+      if (usable !== null && usable < per * 2n) throw new Error('Faucet sending funds are running low (under two maximum requests above the reserve). Top up Node A: see FAUCET_OPERATIONS.md');
+      if (left < per * 2n) throw new Error('The faucet budget is almost used up. Raise the global budget in Walk Admin if there is liquidity.');
+    }]);
+    checks.push(['walk_receiving_capacity', async () => { const open = (await this.service.fiber.listChannels()).filter(c => (c.state?.state_name ?? c.state) === 'ChannelReady'); const inbound = open.reduce((t, c) => t + bi(c.remote_balance), 0n); if (inbound < 20n * 100_000_000n) throw new Error('Walk\'s node can receive less than 20 CKB more: deposits and campaign funding may fail. Rebalance or open a larger channel (FAUCET_OPERATIONS.md).'); }]);
     if (publicUrl) checks.push(['public_address', async () => { const r = await fetch(`${publicUrl}/health`, { signal: AbortSignal.timeout(8000) }); if (!r.ok) throw new Error(`HTTP ${r.status}`); }]);
     if (integrity) checks.push(['database_integrity', async () => { if (Object.values(this.db.prepare('PRAGMA quick_check').get())[0] !== 'ok') throw new Error('integrity problem'); }]);
     const insert = this.db.prepare('INSERT INTO system_health (ts,check_name,ok,detail) VALUES (?,?,?,?)'); const ts = this.now().toISOString();
