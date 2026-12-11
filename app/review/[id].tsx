@@ -19,6 +19,7 @@ type Assessment = {
   daily: { localDate: string; dataOrigin: string; recordingMethod: string; recordCount: number; steps: number; windowStart: string; windowEnd: string }[];
   intervals: { recordRef: string; startMs: number; endMs: number; minutes: number; steps: number; stepsPerMinute: number }[] | null;
   excluded: string; hardChecks: HardCheck[]; flags: Flag[];
+  impact?: { mode: string; targetSteps: number; milestones: { title: string; targetSteps: number; rewardShannons: string; reachedNow: boolean; reachedAfter: boolean }[]; countedNow: number; countedAfter: number; newlyReached: string[]; rewardUnlockedShannons: string; summary: string };
   distribution: { hoursUtc: number[]; activeMinutes: number; firstMs: number; lastMs: number; longestGapHours: number; topHourShare: number } | null;
   prior: { approved: number; rejected: number; pending: number };
   peerComparison: { others: number; median: number | null; max: number | null };
@@ -77,6 +78,8 @@ export default function EvidenceReview() {
         </View>
         <Text style={styles.caution}>Rule checks test Walk’s rules. Risk indicators are patterns worth a look: {data.risk.meaning} The decision is yours. None of this proves that anyone physically walked. {data.automated.productionVerification}.</Text>
 
+        {data.impact ? <View style={styles.impact}><Text style={styles.verdictLabel}>IF YOU APPROVE</Text><Text style={styles.impactText}>{data.impact.summary}</Text>{data.impact.milestones.length ? data.impact.milestones.map(m => <Text key={m.title} style={styles.detail}>{m.reachedAfter ? (m.reachedNow ? '✓' : '＋') : '○'} {m.title}: {m.targetSteps.toLocaleString()} steps · {(Number(m.rewardShannons) / 1e8).toString()} CKB{!m.reachedNow && m.reachedAfter ? ' · newly reached' : ''}</Text>) : <Text style={styles.detail}>Goal: {data.impact.targetSteps.toLocaleString()} steps · {(Number(data.impact.rewardPerUserShannons) / 1e8).toString()} CKB for each finisher.</Text>}</View> : null}
+
         <SectionTitle>Evidence at a glance</SectionTitle>
         <Text style={styles.detail}>{data.totalSteps.toLocaleString()} steps against a target of {data.challenge.targetSteps.toLocaleString()} ({Math.round(data.totalSteps / Math.max(1, data.challenge.targetSteps) * 100)}%).{data.peerComparison.median !== null ? ` Other submissions in this challenge: median ${data.peerComparison.median.toLocaleString()}, highest ${data.peerComparison.max?.toLocaleString()} (${data.peerComparison.others} others).` : ' Too few other submissions to compare.'}</Text>
         <Text style={styles.detail}>This person’s other submissions in Walk: {data.prior.approved} approved, {data.prior.rejected} rejected, {data.prior.pending} waiting.</Text>
@@ -131,6 +134,7 @@ const styles = StyleSheet.create({
   checkRow: { flexDirection: 'row', gap: 10, paddingVertical: 8 }, checkLabel: { color: colors.ink, fontSize: 13, fontWeight: '800' }, detail: { color: colors.muted, fontSize: 12, lineHeight: 17, marginTop: 3 },
   big: { color: colors.ink, fontSize: 26, fontWeight: '900' }, intervalRow: { borderBottomColor: colors.border, borderBottomWidth: 1, paddingVertical: 8 },
   input: { borderColor: colors.border, borderRadius: 12, borderWidth: 1, color: colors.ink, fontSize: 14, minHeight: 72, padding: 12, textAlignVertical: 'top' },
+  impact: { backgroundColor: '#EEF6E4', borderRadius: 14, marginTop: 12, padding: 14 }, impactText: { color: colors.ink, fontSize: 14, fontWeight: '700', lineHeight: 20, marginTop: 6 },
   hours: { alignItems: 'flex-end', flexDirection: 'row', gap: 2, height: 48, marginTop: 8 }, hourBar: { backgroundColor: colors.moss, borderRadius: 2, flex: 1 },
   switchRow: { alignItems: 'center', flexDirection: 'row', gap: 12, marginTop: 12 }, switchLabel: { color: colors.ink, flex: 1, fontSize: 13, lineHeight: 18 }, buttons: { gap: 10, marginTop: 16 },
 });

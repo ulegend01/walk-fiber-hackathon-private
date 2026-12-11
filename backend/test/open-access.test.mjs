@@ -145,6 +145,8 @@ test('REMOTE REVIEW: ordinary evidence passes with no indicators; a very fast re
   assert.equal(calm.risk.level, 'none'); assert.equal(calm.canApprove, true); assert.equal(calm.automated.result, 'policy-checks-passed');
   assert.equal(calm.totalSteps, 230); assert.equal(calm.distribution.activeMinutes, 18); assert.equal(calm.prior.approved + calm.prior.rejected + calm.prior.pending, 0);
   assert.match(calm.risk.meaning, /not proof/i);
+  assert.equal(calm.impact.countedNow, 0); assert.equal(calm.impact.countedAfter, 230); assert.deepEqual(calm.impact.newlyReached, ['Milestone 1']); assert.equal(calm.impact.rewardUnlockedShannons, '10000000');
+  assert.match(calm.impact.summary, /Approving counts 230 more steps/);
   // Implausible (over 240 per minute) is refused at submission; fast but possible (200 per minute) is accepted and flagged
   assert.throws(() => w.evidence(b, c.id, 5000), /walking-rate/);
   const fast = w.evidence(b, c.id, 3600);

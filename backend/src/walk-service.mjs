@@ -544,7 +544,7 @@ export class WalkService {
     const reviewFlagCount = flags.filter(f => f.severity === 'review').length;
     const risk = { level: reviewFlagCount ? 'attention' : flags.length ? 'notes' : 'none', reviewItems: reviewFlagCount, notes: flags.length - reviewFlagCount, meaning: 'Indicators are patterns that deserve a look. They are not proof of cheating, and their absence is not proof of walking.' };
     return {
-      distribution, prior, peerComparison, risk,
+      distribution, prior, peerComparison, risk, impact: this.approvalImpact(row, challenge, participant),
       id: row.id, status: row.status, submittedAt: row.created_at, reviewedAt: row.reviewed_at,
       participant: { displayName: participant.display_name, handle: participant.handle },
       challenge: { id: challenge.id, title: challenge.title, targetSteps: Number(challenge.target_steps), startsOn: challenge.starts_on, endsOn: challenge.ends_on, joinedAt },
@@ -564,6 +564,27 @@ export class WalkService {
         'This is testnet human review with test funds. It is not production verification and not proof of physical movement.',
       ],
     };
+  }
+
+  /** What approving would change for this participant, in plain terms: counted steps now and after, milestones newly reached, reward newly claimable. */
+  approvalImpact(row, challenge, participant) {
+    const pending = row.status === 'pending';
+    const now = this.activityStepsForChallenge(row.user_id, challenge);
+    const after = pending ? this.activityStepsForChallenge(row.user_id, challenge, [row]) : now;
+    const milestones = this.db.prepare('SELECT title,target_steps,reward_shannons FROM campaign_milestones WHERE challenge_id=? ORDER BY idx').all(challenge.id)
+      .map(m => ({ title: m.title, targetSteps: Number(m.target_steps), rewardShannons: String(m.reward_shannons), reachedNow: now >= Number(m.target_steps), reachedAfter: after >= Number(m.target_steps) }));
+    const mode = challenge.milestone_mode ? challenge.milestone_mode : 'fixed';
+    const newly = milestones.filter(m => m.reachedAfter && !m.reachedNow);
+    let unlocked = 0n;
+    if (mode === 'cumulative') unlocked = newly.reduce((t, m) => t + BigInt(m.rewardShannons), 0n);
+    else if (mode === 'highest') { const topNow = [...milestones].reverse().find(m => m.reachedNow); const topAfter = [...milestones].reverse().find(m => m.reachedAfter); unlocked = BigInt(topAfter?.rewardShannons ?? 0) - BigInt(topNow?.rewardShannons ?? 0); }
+    else if (now < Number(challenge.target_steps) && after >= Number(challenge.target_steps)) unlocked = BigInt(challenge.reward_per_user ?? 0);
+    const who = '@' + participant.handle; const ck = v => (Number(v) / 1e8).toString() + ' CKB';
+    const goal = mode === 'fixed' ? Number(challenge.target_steps).toLocaleString('en-US') + ' steps' : milestones.length + ' milestones';
+    const summary = pending
+      ? ('Approving counts ' + (after - now).toLocaleString('en-US') + ' more steps for ' + who + ' (' + now.toLocaleString('en-US') + ' to ' + after.toLocaleString('en-US') + ' counted). ' + (newly.length ? 'That reaches ' + newly.map(m => m.title).join(', ') + (unlocked > 0n ? ' and makes ' + ck(unlocked) + ' claimable.' : '.') : mode === 'fixed' ? (after >= Number(challenge.target_steps) ? 'The goal is already met.' : 'The ' + goal + ' goal is not reached yet.') : 'No new milestone is reached yet.'))
+      : ('This evidence is already ' + row.status + '. ' + who + ' has ' + now.toLocaleString('en-US') + ' counted steps.');
+    return { mode, targetSteps: Number(challenge.target_steps), rewardPerUserShannons: String(challenge.reward_per_user ?? '0'), milestones, countedNow: now, countedAfter: after, newlyReached: newly.map(m => m.title), rewardUnlockedShannons: unlocked.toString(), summary };
   }
 
   /** Reviewer actions that do not decide the outcome: hold, ask for more evidence, or add a note. Recorded in an audit trail. */
@@ -720,14 +741,14 @@ export class WalkService {
       rejectedSteps: sum('rejected'), rejectedCount: count('rejected'), lastSubmittedAt: rows.length ? rows[rows.length - 1].created_at : null, canSubmitMore };
   }
 
-  activityStepsForChallenge(userId, challenge) {
+  activityStepsForChallenge(userId, challenge, extraEvidence = []) {
     const production = this.db.prepare(`SELECT local_date,steps FROM verified_activity
       WHERE user_id=? AND local_date BETWEEN ? AND ? AND source='health-connect'`).all(userId, challenge.starts_on, challenge.ends_on);
     const daily = new Map(production.map(row => [row.local_date, Number(row.steps)]));
     const allowlistedDemo = this.rewardNetwork === 'testnet' && this.isDemoParticipantId({ id: userId }, challenge.id);
     if (allowlistedDemo) {
       const approved = this.db.prepare(`SELECT summary_json FROM testnet_demo_activity_evidence
-        WHERE challenge_id=? AND user_id=? AND status='approved'`).all(challenge.id, userId);
+        WHERE challenge_id=? AND user_id=? AND status='approved'`).all(challenge.id, userId).concat(extraEvidence);
       const approvedDaily = new Map();
       for (const row of approved) {
         for (const day of JSON.parse(row.summary_json)) {
