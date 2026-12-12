@@ -82,5 +82,6 @@ const loadNow = rel => compile(fs.readFileSync(rel, 'utf8'), `now:${rel}`);
   const api = fs.readFileSync('src/api/client.ts', 'utf8');
   assert.ok(api.indexOf('await saveApiToken(result.token, false)') < api.indexOf('await setup?.(result.user)') && api.indexOf('await setup?.(result.user)') < api.lastIndexOf('announceAccountChange();'), 'setup runs after the token is stored and before the account change is announced');
   assert.ok(/authenticateSharedAccount\(mode, \{[^]*?\}, async user =>/.test(fs.readFileSync('app/auth.tsx', 'utf8')), 'auth screen writes the local profile inside the setup hook');
+  assert.ok(fs.readFileSync('app/settings.tsx', 'utf8').includes('saveDailyGoal(amount)') && fs.readFileSync('app/onboarding.tsx', 'utf8').includes('saveDailyGoal('), 'every goal edit goes through saveDailyGoal so the account and every screen update together');
   console.log('Alpha 1 -> current upgrade assertions passed');
 })().catch(e => { console.error(e); process.exit(1); });

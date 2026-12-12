@@ -7,7 +7,9 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { apiRequest, getApiToken, saveApiToken } from '../src/api/client';
 import { HealthAccessPanel } from '../src/components/healthAccess';
 import { ActionButton, StatePanel } from '../src/components/ui';
-import { getProfile, saveProfile } from '../src/data/database';
+import { GoalPicker } from '../src/components/goal-picker';
+import { getProfile } from '../src/data/database';
+import { saveDailyGoal } from '../src/data/goal';
 import { getOrCreateLocalSubjectId } from '../src/data/session';
 import { useActivity } from '../src/data/useActivity';
 import { useWalletEnabled } from '../src/data/walletAccess';
@@ -37,14 +39,14 @@ export default function SettingsRoute() {
     if (!profile) return;
     const amount = Number(goal);
     if (!Number.isInteger(amount) || amount < 1000 || amount > 100000) { setError('Choose a daily goal between 1,000 and 100,000 steps.'); return; }
-    try { setBusy(true); setError(''); await saveProfile(profile.authSubjectId, { ...profile, dailyStepGoal: amount }); setProfile({ ...profile, dailyStepGoal: amount }); setSaved(true); }
+    try { setBusy(true); setError(''); await saveDailyGoal(amount); setProfile({ ...profile, dailyStepGoal: amount }); setSaved(true); }
     catch (caught) { setError(caught instanceof Error ? caught.message : 'Could not save your goal.'); }
     finally { setBusy(false); }
   }
   return <SafeAreaView edges={['top']} style={styles.screen}><ScrollView contentContainerStyle={styles.content}>
     <Pressable accessibilityRole="button" onPress={() => router.back()} style={styles.back}><Text style={styles.backText}>‹  Profile</Text></Pressable>
     <Text style={styles.eyebrow}>SETTINGS</Text><Text style={styles.title}>Make Walk yours.</Text><Text style={styles.intro}>Keep your goals and privacy settings in your hands.</Text>
-    <View style={styles.panel}><Text style={styles.panelTitle}>Daily step goal</Text><Text style={styles.body}>Shown on Today. Reward requirements don’t change.</Text><View style={styles.goalRow}><TextInput placeholderTextColor="#7C8A83" accessibilityLabel="Daily step goal" keyboardType="number-pad" maxLength={6} onChangeText={value => { setGoal(value.replace(/\D/g, '')); setSaved(false); }} style={styles.input} value={goal}/><Text style={styles.steps}>steps</Text></View>{error ? <Text accessibilityRole="alert" style={styles.error}>{error}</Text> : saved ? <Text style={styles.success}>Goal saved.</Text> : null}<ActionButton busy={busy} disabled={!profile || goal === String(profile.dailyStepGoal)} label="Save goal" onPress={updateGoal}/></View>
+    <View style={styles.panel}><Text style={styles.panelTitle}>Daily step goal</Text><Text style={styles.body}>Shown on Today. Reward requirements don’t change.</Text>{profile ? <GoalPicker initial={profile.dailyStepGoal} onChange={value => { setGoal(value ? String(value) : ''); setSaved(false); }} /> : null}{error ? <Text accessibilityRole="alert" style={styles.error}>{error}</Text> : saved ? <Text style={styles.success}>Goal saved.</Text> : null}<ActionButton busy={busy} disabled={!profile || goal === String(profile.dailyStepGoal)} label="Save goal" onPress={updateGoal}/></View>
     <View style={styles.panel}><Text style={styles.panelTitle}>Health Connect</Text><HealthAccessPanel activity={activity} /><Text style={styles.actionHint}>Change any time in Android Settings → Health Connect → Walk.</Text></View>
     <View style={styles.panel}><Text style={styles.panelTitle}>Your account</Text><Text style={styles.body}>An account is needed for friends and communities.</Text><Link href="/onboarding" style={styles.link}>Edit your name and handle</Link>{signedIn ? null : <Link href="/auth" style={styles.link}>Sign in or create an account</Link>}</View>
     {signedIn ? <View style={styles.panel}><Text style={styles.panelTitle}>Change password</Text><Text style={styles.body}>Changing it signs out your other devices. Never share your password.</Text><TextInput placeholderTextColor="#7C8A83" accessibilityLabel="Current password" autoCapitalize="none" autoComplete="current-password" onChangeText={setCurrentPassword} placeholder="Current password" secureTextEntry style={styles.input} value={currentPassword}/><TextInput placeholderTextColor="#7C8A83" accessibilityLabel="New password" autoCapitalize="none" autoComplete="new-password" onChangeText={setNewPassword} placeholder="New password (10+ characters)" secureTextEntry style={styles.input} value={newPassword}/>{pwError ? <Text accessibilityRole="alert" style={styles.error}>{pwError}</Text> : pwMessage ? <Text style={styles.success}>{pwMessage}</Text> : null}<ActionButton busy={pwBusy} disabled={!currentPassword || !newPassword} label="Change password" onPress={changePassword}/></View> : null}

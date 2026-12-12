@@ -115,3 +115,11 @@ Documents exist (`SUBMISSION_PACKAGE_FINAL.md` and others, some written earlier 
 [PERSONAL ACTIVITY DETAILS REMOVED]
 
 [PERSONAL ACTIVITY DETAILS REMOVED]
+
+## 1.4.9 alpha 8 — PUBLISHED 13 Dec 2026 (owner's conditional approval met)
+
+- Public APK: `artifacts/Walk-1.4.9-arm64.apk`, 54,306,091 bytes, SHA-256 `e4d00fca75c55b7c811c599c51c79ece2b86e1793d6fa7bb1338a046e7dff68e`, versionCode 19, signer `fac61745…3b9c` (unchanged), permissions identical to 1.4.8. Landing page updated; the 1.4.8 file is kept for rollback.
+- Fresh-account journey passed on a second phone (account "[ACCOUNT OR DEVICE IDENTIFIER REDACTED]", classified internal_tester): registered, signed in automatically, picked a non-default goal (3,000), Health Connect connected, Home showed the goal, Profile did not ask to sign in, force-close/reopen stayed signed in, Settings goal change found a real bug (not synced to the account) that was fixed in the final build and re-verified (server 8,000, Home 8,000).
+- Caveat: Profile's "Signed in as" text was not seen directly; evidence is the account wallet and handle rendering plus the server session.
+- Feedback: "Redundant sign-in" and "Missing personalized goal" resolved with evidence; "Excessive text" stays investigating.
+- Public download: landing page confirmed from an external fetcher (shows 1.4.9, correct size and hash); the fetcher's 10 MiB cap prevents a full external APK fetch, so the full external download still needs a phone on mobile data.
