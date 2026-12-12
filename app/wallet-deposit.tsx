@@ -68,7 +68,7 @@ export default function WalletDeposit() {
         {deposit.status === 'pending' ? <>
           <ActionButton label={checking ? 'Checking…' : 'Check payment status'} tone="light" busy={checking} onPress={() => void recheck()} />
           {deposit.invoice ? <ActionButton label="Get testnet CKB (Walk faucet)" onPress={() => void openFaucet()} /> : null}
-          <Text style={styles.small}>The faucet opens in your browser with this invoice filled in. You still choose to press its Request button. Testnet CKB has no real-world value. Deposits arrive over Fiber, not as an on-chain transfer.</Text>
+          <Text style={styles.small}>Opens the faucet in your browser with this invoice filled in. You press Request. Test CKB has no real-world value.</Text>
           {deposit.returnOfOriginalReward ? null : <Pressable accessibilityRole="button" onPress={removeFromList} hitSlop={10}><Text style={[styles.small, { textDecorationLine: 'underline' }]}>Remove from my wallet (does not cancel the invoice)</Text></Pressable>}
         </> : null}
         {deposit.status === 'expired' ? <ActionButton label="Generate a new invoice" onPress={() => { setDeposit(null); router.setParams({ id: undefined }); }} /> : null}

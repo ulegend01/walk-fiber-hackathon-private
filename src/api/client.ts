@@ -10,6 +10,8 @@ export function subscribeAccountChange(listener: () => void) { accountListeners.
 export function getAccountGeneration() { return accountEpoch.current(); }
 // The token is changed FIRST and the generation bumped afterwards: a read that started before the change is then always stale, and a read that starts after it already carries the new token.
 function announceAccountChange() { accountEpoch.bump(); accountListeners.forEach(listener => listener()); }
+/** Used when a screen must finish its own setup before the rest of the app is told the account changed. */
+export function announceAccount() { announceAccountChange(); }
 
 const TOKEN_KEY = 'walk.shared-session-token';
 export const API_URL = (process.env.EXPO_PUBLIC_WALK_API_URL ?? '').replace(/\/$/, '');
@@ -20,6 +22,7 @@ export type SharedUser = {
   displayName: string;
   handle: string;
   role: 'user' | 'sponsor';
+  dailyStepGoal?: number | null;
 };
 
 export function isSharedBackendConfigured() {
@@ -30,11 +33,11 @@ export async function getApiToken() {
   return SecureStore.getItemAsync(TOKEN_KEY);
 }
 
-export async function saveApiToken(token: string) {
+export async function saveApiToken(token: string, announce = true) {
   await SecureStore.setItemAsync(TOKEN_KEY, token, {
     keychainAccessible: SecureStore.WHEN_UNLOCKED_THIS_DEVICE_ONLY,
   });
-  announceAccountChange();
+  if (announce) announceAccountChange();
 }
 
 export async function clearApiToken() {
@@ -68,12 +71,14 @@ export async function apiRequest<T>(path: string, options: RequestInit = {}): Pr
   return payload as T;
 }
 
-export async function authenticateSharedAccount(mode: 'register' | 'login', input: Record<string, string>) {
+/** Signs in or registers. `setup` runs after the session is stored but BEFORE the app is told the account changed, so the local profile always exists by the time any screen reacts. */
+export async function authenticateSharedAccount(mode: 'register' | 'login', input: Record<string, string>, setup?: (user: SharedUser) => Promise<void>) {
   const result = await apiRequest<{ token: string; user: SharedUser }>(`/v1/auth/${mode}`, {
     method: 'POST',
     body: JSON.stringify(input),
   });
-  await saveApiToken(result.token);
+  await saveApiToken(result.token, false);
+  try { await setup?.(result.user); } finally { announceAccountChange(); }
   return result.user;
 }
 

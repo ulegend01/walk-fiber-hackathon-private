@@ -277,3 +277,12 @@ test('RESUBMIT: the phone shares everything again; records already reviewed for 
   assert.equal(second.status, 'pending'); approve(w, sponsor, second);
   assert.equal((await w.service.wallet.dashboard(a)).rewards[0].countedSteps, 210, 'the earlier 150 are not counted twice');
 });
+
+test('DAILY GOAL belongs to the account: saved, returned on sign-in, range enforced', () => {
+  const w = openWorld(); const a = w.reg('walker');
+  assert.equal(w.service.authenticate(w.service.createSession(a.id).token).dailyStepGoal, null, 'no goal until the person chooses one');
+  assert.deepEqual(w.service.setDailyStepGoal(a, { dailyStepGoal: 5000 }), { dailyStepGoal: 5000 });
+  assert.equal(w.service.authenticate(w.service.createSession(a.id).token).dailyStepGoal, 5000);
+  assert.throws(() => w.service.setDailyStepGoal(a, { dailyStepGoal: 50 }), /between/);
+  assert.throws(() => w.service.setDailyStepGoal(a, { dailyStepGoal: 'many' }), /between/);
+});

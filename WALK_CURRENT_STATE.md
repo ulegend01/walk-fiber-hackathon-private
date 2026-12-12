@@ -105,3 +105,11 @@ Documents exist (`SUBMISSION_PACKAGE_FINAL.md` and others, some written earlier 
 - Also in this release: Submit activity button under progress, resubmission fix, Send feedback on Profile. Backend: Admin Adoption page (external vs founder vs synthetic, active-days distribution, Fiber payments by type, faucet separate), feedback states New / Under investigation / Planned / Resolved.
 - Reconciliation re-run: channel 33.225, obligations 31.225, gap 2.0 CKB unchanged and explained. See LAUNCH_READINESS.md for liquidity, faucet budget (about 168.7 CKB left of 200) and capacity limits; TESTER_GUIDE.md for onboarding.
 - Still unverified: real 1.4.7 app against new backend (contract test only), any independent user, offline/large-font/permission-recovery/account-switching checks.
+
+## 1.4.9 release candidate (12 Dec 2026) — NOT published
+
+- `artifacts/Walk-1.4.9-arm64.apk`, 54,309,115 bytes, SHA-256 `7b005fd15372f4f6aa647c8b421c6cf64feb2ca8d2ab9729d27452a05fca3b6e`, versionCode 19, same signer as 1.4.8 (`fac61745…3b9c`), permissions identical to 1.4.8. Public download is still 1.4.8.
+- Fixes (from tester feedback): registration now writes the local profile and setup step before the app is told the account changed (the sign-in-again race); new flow Create account → Daily goal → Health Connect → Home, resumable; goal saved on the account (`PUT /v1/me/goal`, `dailyStepGoal` on `/v1/me`) and on the phone; existing users get no setup and no goal overwrite; wording shortened across consumer screens.
+- Backend (additive, deployed 12 Dec 23:13 local): `users.daily_step_goal`, `PUT /v1/me/goal`, `feedback.source` + nullable `user_id`. 153 backend tests pass; app unit tests pass; lint 0 errors.
+- Feedback: three items recorded as New with no reporter (`fdb_ext_148_signin|goal|text`). Resolve only after device verification: `node --no-warnings backend/src/record-external-feedback.mjs --resolve <id> "note"`.
+[PERSONAL ACTIVITY DETAILS REMOVED]

@@ -72,9 +72,15 @@ const loadNow = rel => compile(fs.readFileSync(rel, 'utf8'), `now:${rel}`);
 
   // 4. Startup routing: existing profile -> app, never the welcome screen; a brand-new phone (no profile) -> welcome.
   const entry = fs.readFileSync('app/index.tsx', 'utf8');
-  assert.ok(/profile \? 'app' : 'welcome'/.test(entry), 'a stored profile routes to the app');
+  assert.ok(/profile \? stepRoute\(state\.step\) : '\/welcome'/.test(entry), 'a stored profile routes to the app (or to the setup step it stopped on)');
+  const onboarding = fs.readFileSync('src/data/onboarding.ts', 'utf8');
+  assert.ok(/if \(!raw\) return \{ step: 'done' \}/.test(onboarding), 'nothing stored means setup is done, so people who installed earlier are never sent through setup or asked for a goal again');
   secure.delete('walk.local-session-id');
   const fresh = await newSession.getOrCreateLocalSubjectId();
   assert.equal(await newDb.getProfile(fresh), null, 'a brand-new local id has no profile (fresh install shows the welcome screen)');
+  // Registration: the profile and setup step must exist BEFORE the app is told the account changed (the sign-in-again bug).
+  const api = fs.readFileSync('src/api/client.ts', 'utf8');
+  assert.ok(api.indexOf('await saveApiToken(result.token, false)') < api.indexOf('await setup?.(result.user)') && api.indexOf('await setup?.(result.user)') < api.lastIndexOf('announceAccountChange();'), 'setup runs after the token is stored and before the account change is announced');
+  assert.ok(/authenticateSharedAccount\(mode, \{[^]*?\}, async user =>/.test(fs.readFileSync('app/auth.tsx', 'utf8')), 'auth screen writes the local profile inside the setup hook');
   console.log('Alpha 1 -> current upgrade assertions passed');
 })().catch(e => { console.error(e); process.exit(1); });

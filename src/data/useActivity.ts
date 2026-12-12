@@ -51,6 +51,9 @@ async function load() {
   return local;
 }
 
+/** Re-reads the saved profile so a changed goal shows on every screen immediately. */
+export async function reloadProfile() { await load().catch(() => null); }
+
 /** One sync at a time; it never asks for permission (that is a separate, explicit user action). */
 async function syncOnce() {
   set({ syncing: true, error: '' });

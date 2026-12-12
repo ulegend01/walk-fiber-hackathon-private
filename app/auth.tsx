@@ -9,6 +9,8 @@ import { ACCOUNT_REASONS, safeReturnTo, type AccountReason } from '../src/data/a
 import { getProfile, saveProfile } from '../src/data/database';
 import { getOrCreateLocalSubjectId } from '../src/data/session';
 import { emitDataChanged } from '../src/data/refresh';
+import { getOnboarding, setOnboarding, stepRoute } from '../src/data/onboarding';
+import { apiRequest } from '../src/api/client';
 import { authenticateSharedAccount, isSharedBackendConfigured } from '../src/api/client';
 import { ActionButton } from '../src/components/ui';
 import { colors } from '../src/theme';
@@ -23,22 +25,28 @@ export default function AuthRoute() {
   async function submit() {
     const problem = authProblem(mode, { email, password, displayName, handle });
     if (problem) { setError(problem); return; }
-    try { setBusy(true); setError(''); const user = await authenticateSharedAccount(mode, { email: normalizeEmail(email), password, ...(mode === 'register' ? { displayName: normalizeName(displayName), handle: normalizeHandle(handle) } : {}) });
-      // A person who explored first keeps their local profile, goals and history untouched; a brand-new person gets a profile from their account (default goal) so Home works immediately. Nothing is shared until they turn sharing on.
-      const subject = await getOrCreateLocalSubjectId();
-      if (!(await getProfile(subject))) await saveProfile(subject, { displayName: user.displayName.slice(0, 40), handle: user.handle.slice(0, 20), bio: '', dailyStepGoal: 8000, avatarUri: null });
-      emitDataChanged('account'); router.replace((returnTo ?? '/(tabs)') as never); }
+    try { setBusy(true); setError('');
+      // The local profile and the setup step are written BEFORE the app learns the account changed, so no screen (or the entry route) ever sees a signed-in person without a profile.
+      await authenticateSharedAccount(mode, { email: normalizeEmail(email), password, ...(mode === 'register' ? { displayName: normalizeName(displayName), handle: normalizeHandle(handle) } : {}) }, async user => {
+        const subject = await getOrCreateLocalSubjectId(); const existing = await getProfile(subject);
+        if (!existing) {
+          // New phone or new person: take the goal from the account when there is one, otherwise ask. An existing local profile and goal are never overwritten.
+          await saveProfile(subject, { displayName: user.displayName.slice(0, 40), handle: user.handle.slice(0, 20), bio: '', dailyStepGoal: user.dailyStepGoal ?? 8000, avatarUri: null });
+          await setOnboarding({ step: user.dailyStepGoal ? 'tracking' : 'goal', returnTo: returnTo ?? undefined });
+        } else if (user.dailyStepGoal == null) await apiRequest('/v1/me/goal', { method: 'PUT', body: JSON.stringify({ dailyStepGoal: existing.dailyStepGoal }) }).catch(() => null);
+      });
+      emitDataChanged('account'); const state = await getOnboarding(); router.replace((state.step === 'done' ? (returnTo ?? '/(tabs)') : stepRoute(state.step)) as never); }
     catch (caught) { setError(caught instanceof Error ? caught.message : 'Could not sign in right now.'); }
     finally { setBusy(false); }
   }
   const valid = configured;
   return <SafeAreaView edges={['top']} style={styles.screen}><KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={styles.flex}><ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
-    <Text style={styles.logo}>walk.</Text><Text style={styles.title}>{mode === 'register' ? 'Create your Walk account' : 'Welcome back'}</Text><Text style={styles.intro}>{mode === 'register' ? (reason === 'general' ? 'Connect with friends and communities and join challenges together. Your steps and goals stay yours.' : ACCOUNT_REASONS[reason]) : 'Sign in to pick up where you left off.'}</Text>
+    <Text style={styles.logo}>walk.</Text><Text style={styles.title}>{mode === 'register' ? 'Create your Walk account' : 'Welcome back'}</Text><Text style={styles.intro}>{mode === 'register' ? (reason === 'general' ? 'Join friends, communities and challenges.' : ACCOUNT_REASONS[reason]) : 'Sign in to pick up where you left off.'}</Text>
     <View style={styles.toggle}>{(['register', 'login'] as const).map(value => <Pressable key={value} accessibilityRole="tab" accessibilityState={{ selected: mode === value }} onPress={() => { setMode(value); setError(''); }} style={[styles.toggleButton, mode === value && styles.toggleActive]}><Text style={[styles.toggleText, mode === value && styles.toggleTextActive]}>{value === 'register' ? 'Create account' : 'Sign in'}</Text></Pressable>)}</View>
     {!configured ? <View style={styles.notice}><Text style={styles.noticeTitle}>Accounts aren’t available in this build</Text><Text style={styles.noticeBody}>Your steps, goals and personal challenges still work.</Text></View> : null}
     {mode === 'register' ? <><TextInput accessibilityLabel="Your name" autoCapitalize="words" onChangeText={setDisplayName} placeholder="Your name" placeholderTextColor={colors.muted} style={styles.input} value={displayName}/><TextInput accessibilityLabel="Choose a username" autoCapitalize="none" autoCorrect={false} onChangeText={value => { setHandle(value); setError(''); }} placeholder="Choose a username" placeholderTextColor={colors.muted} style={styles.input} value={handle}/></> : null}
     <TextInput accessibilityLabel="Email address" autoCapitalize="none" autoComplete="email" autoCorrect={false} keyboardType="email-address" onChangeText={value => { setEmail(value); setError(''); }} placeholder="Email address" placeholderTextColor={colors.muted} style={styles.input} value={email}/><View><TextInput accessibilityLabel="Password" autoCapitalize="none" autoComplete={mode === 'register' ? 'new-password' : 'current-password'} onChangeText={setPassword} placeholder="Password (10 or more characters)" placeholderTextColor={colors.muted} secureTextEntry={!showPassword} style={[styles.input, { paddingRight: 72 }]} value={password}/><Pressable accessibilityRole="button" accessibilityLabel={showPassword ? 'Hide password' : 'Show password'} onPress={() => setShowPassword(value => !value)} style={{ position: 'absolute', right: 6, top: 18, minHeight: 44, minWidth: 60, justifyContent: 'center', alignItems: 'center' }}><Text style={{ color: colors.forest, fontSize: 13, fontWeight: '800' }}>{showPassword ? 'Hide' : 'Show'}</Text></Pressable></View>{mode === 'register' && password.length > 0 && password.length < 10 ? <Text style={styles.privacy}>{10 - password.length} more character{10 - password.length === 1 ? '' : 's'} needed.</Text> : null}
-    <Text style={styles.privacy}>Your email and password keep your account secure. Your step history stays on your phone unless you choose to share it.</Text>
+    <Text style={styles.privacy}>Your steps stay on your phone unless you share them.</Text>
     {error ? <Text accessibilityRole="alert" style={styles.error}>{error}</Text> : null}
     <ActionButton busy={busy} disabled={!valid} label={mode === 'register' ? 'Create account' : 'Sign in'} onPress={submit}/>
     <Pressable accessibilityRole="button" onPress={() => router.back()} style={styles.back}><Text style={styles.backText}>{returnTo && reason !== 'general' ? 'Not now' : 'Back'}</Text></Pressable>

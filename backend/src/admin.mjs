@@ -358,7 +358,7 @@ export class AdminService {
   }
   feedbackList(actor) {
     this.requireRole(actor, 'admin');
-    return { items: this.db.prepare(`SELECT f.id,f.category,f.message,f.app_version,f.screen,f.created_at,u.handle,t.kind,COALESCE(t.state,'open') state,t.note FROM feedback f JOIN users u ON u.id=f.user_id LEFT JOIN feedback_triage t ON t.feedback_id=f.id ORDER BY f.created_at DESC LIMIT 200`).all() };
+    return { items: this.db.prepare(`SELECT f.id,f.category,f.message,f.app_version,f.screen,f.created_at,COALESCE(u.handle,'unknown reporter') handle,f.source,t.kind,COALESCE(t.state,'open') state,t.note FROM feedback f LEFT JOIN users u ON u.id=f.user_id LEFT JOIN feedback_triage t ON t.feedback_id=f.id ORDER BY f.created_at DESC LIMIT 200`).all() };
   }
   triageFeedback(actor, feedbackId, input) {
     this.requireRole(actor, 'admin');

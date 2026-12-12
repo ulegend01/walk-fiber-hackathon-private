@@ -8,24 +8,24 @@ import { accountHref } from '../src/data/authPrompt';
 import { colors } from '../src/theme';
 
 const POINTS = [
-  { Icon: Flame, title: 'Build a healthier habit', body: 'See your steps, goals and streaks from your phone’s Health Connect, day by day.' },
-  { Icon: Trophy, title: 'Take on challenges', body: 'Join free challenges and race toward a target, on your own or with others.' },
-  { Icon: UsersRound, title: 'Walk with friends and communities', body: 'Add friends, join a group and move together. You decide what you share.' },
+  { Icon: Flame, title: 'Track your steps', body: 'Daily goals and streaks from Health Connect.' },
+  { Icon: Trophy, title: 'Join challenges', body: 'Free ones, or sponsored for test rewards.' },
+  { Icon: UsersRound, title: 'Walk together', body: 'Add friends and join groups. You choose what you share.' },
 ];
 
 export default function WelcomeRoute() {
   return <SafeAreaView edges={['top', 'bottom']} style={styles.screen}><ScrollView contentContainerStyle={styles.content}>
     <Text style={styles.logo}>walk.</Text>
     <Text style={styles.title}>Move more. Together.</Text>
-    <Text style={styles.intro}>Walk turns your daily steps into goals, challenges and friendly competition.</Text>
+    <Text style={styles.intro}>Your steps, goals and friends in one place.</Text>
     <View style={styles.points}>{POINTS.map(({ Icon, title, body }) => <View key={title} style={styles.point}>
       <View style={styles.icon}><Icon color={colors.forest} size={20} /></View>
       <View style={{ flex: 1 }}><Text style={styles.pointTitle}>{title}</Text><Text style={styles.pointBody}>{body}</Text></View>
     </View>)}</View>
     <View style={styles.actions}>
-      <ActionButton label="Create an account" onPress={() => router.push(accountHref('general', '/(tabs)'))} />
+      <ActionButton label="Create account" onPress={() => router.push(accountHref('general', '/(tabs)'))} />
       <ActionButton label="Sign in" tone="light" onPress={() => router.push(accountHref('general', '/(tabs)', 'login'))} />
-      <Link href="/onboarding" style={styles.explore}>Explore Walk first</Link>
+      <Link href="/onboarding" style={styles.explore}>Look around first</Link>
     </View>
   </ScrollView></SafeAreaView>;
 }

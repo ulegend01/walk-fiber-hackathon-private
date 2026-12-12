@@ -27,3 +27,8 @@ One short list. None of it blocks development; I keep working while you do these
 
 ## Budget
 6.3 of 10 CKB gross counted; 3.7 left. No further payment is made unless it is inside that cap.
+
+## 1.4.9 verification (needs a phone)
+1. Plug the phone in (USB debugging) so 1.4.9 can be installed over 1.4.8 keeping data; check goal, wallet and campaigns are unchanged.
+2. On a second phone (or a friend's), install 1.4.9 fresh: Create account → pick goal → Connect Health Connect (you grant it) → Home. Open Profile: it must show you signed in. Close and reopen Walk: still signed in.
+3. Only then mark the three feedback items resolved and approve publishing 1.4.9.

@@ -14,7 +14,7 @@ import { colors } from '../src/theme';
 type Preview = { amountShannons: string; network: string; destination: string | null; expiresAt: string | null; description: string | null; feeShannons: string; feeNote: string; availableShannons: string; balanceAfterShannons: string; canWithdraw: boolean; problems: string[] };
 type Phase = { phase: 'preparing' | 'sending' | 'confirming' | 'completed' | 'failed' | 'uncertain'; label: string; detail: string; final: boolean };
 type Result = { id: string; payment?: Phase; status: string; amountShannons: string; failureReason: string | null; note?: string; paymentHash: string | null; settledAt: string | null };
-const friendly = (text: string) => /already used/.test(text) ? 'That invoice was already used for a withdrawal. Ask for a new one.' : /too low/.test(text) ? 'Your available balance is lower than this invoice.' : /outbound|do not cover|paused/.test(text) ? 'Withdrawals are paused for a moment while Walk checks its funds. Your balance is untouched. Try again shortly.' : /not valid|read that invoice|could not read/i.test(text) ? text : /confirm/i.test(text) ? text : 'We could not complete that. Nothing was taken from your balance. Please try again.';
+const friendly = (text: string) => /already used/.test(text) ? 'That invoice was already used for a withdrawal. Ask for a new one.' : /too low/.test(text) ? 'Your available balance is lower than this invoice.' : /outbound|do not cover|paused/.test(text) ? 'Withdrawals are paused for a moment while Walk checks its funds. Your balance is untouched. Try again shortly.' : /not valid|read that invoice|could not read/i.test(text) ? text : /confirm/i.test(text) ? text : 'That didn’t work. Nothing was taken. Try again.';
 const short = (text: string | null) => (text ? `${text.slice(0, 8)}…${text.slice(-6)}` : 'Not shown in the invoice');
 
 function Row({ k, v, strong }: { k: string; v: string; strong?: boolean }) { return <View style={styles.line}><Text style={styles.k}>{k}</Text><Text style={[styles.v, strong && { fontSize: 17 }]}>{v}</Text></View>; }
@@ -47,7 +47,7 @@ export default function WalletWithdraw() {
           <Row k="Available now" v={ckb(preview.availableShannons)} /><Row k="Balance after" v={ckb(preview.balanceAfterShannons)} strong />
         </View>
         {preview.problems.map(p => <Text key={p} style={styles.error}>{p}</Text>)}
-        <Text style={styles.k}>This pays the invoice over Fiber and cannot be undone once sent. The amount is reserved first and returned if the payment fails.</Text>
+        <Text style={styles.k}>Sent over Fiber and cannot be undone. The amount is held first and returned if the payment fails.</Text>
         <ActionButton label="Confirm and withdraw" busy={busy} disabled={!preview.canWithdraw} onPress={() => void send()} />
         <ActionButton label="Back" tone="light" onPress={() => setPreview(null)} />
       </> : null}

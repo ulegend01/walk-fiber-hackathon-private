@@ -42,6 +42,8 @@ export default function RootLayout() {
         <Stack.Screen name="index" />
         <Stack.Screen name="welcome" />
         <Stack.Screen name="onboarding" />
+        <Stack.Screen name="setup-goal" />
+        <Stack.Screen name="setup-tracking" />
         <Stack.Screen name="auth" />
         <Stack.Screen name="friends" />
         <Stack.Screen name="feedback" />

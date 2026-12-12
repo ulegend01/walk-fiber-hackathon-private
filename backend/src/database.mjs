@@ -425,6 +425,12 @@ export function openDatabase(path) {
       FOREIGN KEY (community_id) REFERENCES communities(id) ON DELETE CASCADE
     );
   `);
+  // Feedback reported by people outside the app (messages, calls) has no account: the reporter stays unknown rather than being invented.
+  const feedbackUser = database.prepare('PRAGMA table_info(feedback)').all().find(column => column.name === 'user_id');
+  if (feedbackUser?.notnull) {
+    database.exec("ALTER TABLE feedback RENAME TO feedback_old; CREATE TABLE feedback (id TEXT PRIMARY KEY, user_id TEXT, category TEXT NOT NULL CHECK (category IN ('bug','confusing','idea','other')), message TEXT NOT NULL, app_version TEXT, screen TEXT, created_at TEXT NOT NULL, source TEXT NOT NULL DEFAULT 'in-app', FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE); INSERT INTO feedback (id,user_id,category,message,app_version,screen,created_at) SELECT id,user_id,category,message,app_version,screen,created_at FROM feedback_old; DROP TABLE feedback_old;");
+  }
+  if (!database.prepare('PRAGMA table_info(users)').all().some(column => column.name === 'daily_step_goal')) database.exec('ALTER TABLE users ADD COLUMN daily_step_goal INTEGER');
   const challengeColumns = database.prepare('PRAGMA table_info(sponsored_challenges)').all().map(column => column.name);
   if (!challengeColumns.includes('window_minutes')) database.exec('ALTER TABLE sponsored_challenges ADD COLUMN window_minutes INTEGER');
   // Where a campaign may be found: public (Discover and the public list), unlisted (link only), development (link only and clearly marked as a test). Joined people and the sponsor always keep access.

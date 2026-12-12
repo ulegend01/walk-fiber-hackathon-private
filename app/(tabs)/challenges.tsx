@@ -152,7 +152,7 @@ export default function ChallengesRoute() {
       {error ? <StatePanel title="Couldn’t load challenges" body={error} action={<ActionButton label="Try again" onPress={refresh} tone="light" />} /> : null}
       {intent ? <Pressable accessibilityRole="button" onPress={() => router.push({ pathname: '/challenges/[id]', params: { id: intent.id } })} style={styles.notice}><Text style={styles.noticeTitle}>Continue where you left off</Text><Text style={styles.noticeLink}>{intent.title}: view and join</Text></Pressable> : null}
       {!account && publicList.length ? <View><Text style={styles.sectionLabel}>Open campaigns · no account needed to look</Text>{publicList.map(c => <Pressable key={c.id} accessibilityRole="button" accessibilityLabel={`${c.title}. ${c.lifecycle?.label ?? ''}`} onPress={() => router.push({ pathname: '/challenges/[id]', params: { id: c.id } })} style={styles.card}><View style={styles.cardRow}><CoverArt cover={c.cover} size={46} /><View style={styles.cardCopy}><Text style={styles.cardTitle} numberOfLines={2}>{c.title}</Text><Text style={styles.cardMeta}>{c.rewardPool?.known && c.rewardPool.poolShannons ? `${ckbText(c.rewardPool.poolShannons)} total rewards` : ckbText(c.rewardPerUser)} · {c.lifecycle?.label}</Text></View></View></Pressable>)}</View> : null}
-      {!account ? <StatePanel title="Sign in for challenges with others" body="Personal challenges work without an account. Friends, communities and sponsored challenges need one." action={<ActionButton label="Sign in" onPress={() => router.push('/auth')} />} /> : null}
+      {!account ? <StatePanel title="Sign in for challenges with others" body="Friends, communities and sponsored challenges need an account." action={<ActionButton label="Sign in" onPress={() => router.push('/auth')} />} /> : null}
       {loading && !items.length ? <StatePanel title="Finding challenges" body="Refreshing the list." /> : null}
       {categories.map(category => {
         const group = shown.filter(item => item.category === category);
@@ -177,7 +177,7 @@ export default function ChallengesRoute() {
       })}
       {!shown.length && !loading && account ? <StatePanel title={tab === 'mine' ? 'Nothing here yet' : 'No challenges to discover here'} body={tab === 'mine' ? 'Challenges you join show up here with your progress.' : 'Start one for friends or a community, or join with a code.'} action={<ActionButton label="Create a challenge" onPress={() => router.push('/community-challenges/new')} />} /> : null}
       {isSponsor && __DEV__ ? <Pressable accessibilityRole="button" onPress={() => router.push('/test-challenges')} style={styles.devLink}><Text style={styles.devLinkText}>Developer tools: quick test challenges (never counted in achievements or rewards)</Text></Pressable> : null}
-      <Text style={styles.privacy}>Reward progress uses shared activity only after device verification. Steps entered by hand never qualify.</Text>
+      <Text style={styles.privacy}>Only steps your phone recorded count toward rewards. Hand-entered steps never do.</Text>
     </ScrollView>
   </SafeAreaView>;
 }

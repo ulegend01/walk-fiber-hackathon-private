@@ -177,7 +177,7 @@ export default function ActivityRoute() {
 
       <View style={styles.footer}>
         <Text style={styles.footerTitle}>{earliest ? `Walk has your steps from ${fmt(earliest, { day: 'numeric', month: 'short', year: 'numeric' })}.` : 'Walk has no saved steps yet.'}</Text>
-        <Text style={styles.footerBody}>Health Connect shares the last 30 days by default, and Walk keeps what it reads so your history grows. Zero-step days before then stay “no data”.</Text>
+        <Text style={styles.footerBody}>Walk keeps the steps it reads, so your history grows. Earlier days show “no data”.</Text>
         {historyNote ? <Text style={styles.footerNote}>{historyNote}</Text> : null}
         <ActionButton busy={loadingHistory} disabled={!profile || noAccess} label="Load earlier history" onPress={earlier} tone="light" />
       </View>

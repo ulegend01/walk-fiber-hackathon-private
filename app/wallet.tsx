@@ -94,7 +94,7 @@ export default function Wallet() {
         {data.rewards ? <View style={styles.section}>
           <Text style={styles.sectionTitle}>Rewards</Text>
           <Text style={styles.rowSub}>{data.claimableRewardsShannons && data.claimableRewardsShannons !== '0' ? `${ckb(data.claimableRewardsShannons)} ready to claim. ` : ''}Added to your wallet so far: {ckb(data.rewardsToWalletShannons ?? '0')} · paid over Fiber to your own wallet: {ckb(data.rewardsViaFiberShannons ?? '0')}</Text>
-          {data.rewards.length === 0 ? <Text style={styles.muted}>Join a sponsored challenge to start earning test rewards. They appear here with what to do next.</Text> : null}
+          {data.rewards.length === 0 ? <Text style={styles.muted}>Join a sponsored challenge to earn test rewards.</Text> : null}
           {data.rewards.map(r => <RewardRow key={r.challengeId} item={r} busy={busy} mask={mask} onClaim={item => void claim(item.challengeId)} />)}
         </View> : rewardsCount ? <View style={styles.section}>
           <Text style={styles.sectionTitle}>Rewards</Text>

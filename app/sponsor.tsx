@@ -113,7 +113,7 @@ export default function SponsorRoute() {
       <DateField label="Starts" value={startsOn} min={today0} onChange={v => patch({ startsOn: v, ...(endsOn < v ? { endsOn: addDaysTo(v, 7) } : {}) })} presets={[{ label: 'Today', value: today0 }, { label: 'Tomorrow', value: addDaysTo(today0, 1) }]}/>
       <DateField label="Ends" value={endsOn} min={startsOn} onChange={v => patch({ endsOn: v })} presets={[7, 14, 30].map(n => ({ label: `${n} days`, value: addDaysTo(startsOn, n - 1) }))}/>
       {!dateOk ? <Text style={styles.fieldError}>The end date must be on or after the start date.</Text> : <Text style={styles.hint}>{humanDate(startsOn)} to {humanDate(endsOn)}.</Text>}
-      <Text style={styles.hint}>Cover artwork and visibility options are planned. For now, campaigns are visible to signed-in Walk users.</Text>
+      <Text style={styles.hint}>Visible to signed-in Walk users.</Text>
     </View> : null}
 
     {step === 1 ? <View>
@@ -130,7 +130,7 @@ export default function SponsorRoute() {
           <View style={styles.flex}><Text style={styles.small}>Reward (CKB)</Text><TextInput accessibilityLabel={`Milestone ${i + 1} reward in CKB`} keyboardType="decimal-pad" onChangeText={v => setMs(list => list.map((r, j) => j === i ? { ...r, ckb: v } : r))} placeholder="0.1" placeholderTextColor="#5F6E67" style={styles.input} value={row.ckb}/></View>
           <Pressable accessibilityRole="button" accessibilityLabel={`Remove milestone ${i + 1}`} disabled={ms.length <= 1} onPress={() => setMs(list => list.filter((_, j) => j !== i))} style={[styles.remove, ms.length <= 1 && { opacity: 0.35 }]}><Trash2 color={colors.danger} size={20}/></Pressable>
         </View>)}
-        {!msValid ? <Text style={styles.fieldError}>Each target must be a whole number of steps, higher than the one before, with a reward above zero.</Text> : null}
+        {!msValid ? <Text style={styles.fieldError}>Each target is higher than the last, with a reward above zero.</Text> : null}
         <Pressable accessibilityRole="button" disabled={ms.length >= 10} onPress={() => setMs(list => [...list, { steps: String((Number(list[list.length - 1]?.steps) || 0) + 5000), ckb: '0.1' }])} style={styles.add}><Plus color={colors.forest} size={18}/><Text style={styles.addText}>Add milestone</Text></Pressable>
         {msValid ? <View style={styles.summary}>
           {ms.map((row, i) => <Text key={i} style={styles.summaryLine}>{Number(row.steps).toLocaleString()} steps: {row.ckb} CKB</Text>)}
@@ -144,7 +144,7 @@ export default function SponsorRoute() {
         <TextInput accessibilityLabel="Reward per finisher in CKB" keyboardType="decimal-pad" onChangeText={v => patch({ rewardCkb: v })} placeholder="1" placeholderTextColor="#5F6E67" style={styles.input} value={rewardCkb}/>
         {!validCkb(rewardCkb) ? <Text style={styles.fieldError}>Enter an amount above zero, up to 8 decimal places.</Text> : null}
       </View>}
-      <Text style={styles.hint}>Rewards are paid only after a participant’s activity is verified. Walk counts steps recorded after they join.</Text>
+      <Text style={styles.hint}>Paid only after activity is reviewed. Steps count from when someone joins.</Text>
     </View> : null}
 
     {step === 2 ? <View>
@@ -153,7 +153,7 @@ export default function SponsorRoute() {
       {!validCkb(budgetCkb) ? <Text style={styles.fieldError}>Enter an amount above zero.</Text> : null}
       <Text style={styles.label}>Number of guaranteed places <Text style={styles.opt}>(optional)</Text></Text>
       <TextInput accessibilityLabel="Guaranteed rewarded places" keyboardType="number-pad" onChangeText={v => patch({ maxPeople: v })} placeholder="Leave empty to use what the budget funds" placeholderTextColor="#5F6E67" style={styles.input} value={maxPeople}/>
-      <Text style={styles.hint}>Joining reserves a person’s potential reward. They receive it only after completing the activity requirements and passing verification. When every place is taken, joining closes; Walk does not take on extra participants without funding.</Text>
+      <Text style={styles.hint}>Joining reserves a person’s reward, paid only after they finish and pass review. When all places are taken, joining closes.</Text>
       <View style={styles.table}>
         <Row k="Total campaign budget" v={`${ckbText(budgetS)} CKB`}/>
         <Row k={maxLabel === 'Reward per finisher' ? 'Maximum reward per person' : maxLabel} v={perPerson > 0n ? `${ckbText(perPerson)} CKB` : '–'}/>
@@ -187,7 +187,7 @@ export default function SponsorRoute() {
         <Row k="Campaign ends" v={humanDate(endsOn)}/><Row k="Last day to claim" v={humanDate(claimDeadline)}/>
       </Section>
       <DateField label="Claim deadline" value={claimDeadline} min={endsOn} onChange={v => patch({ claimDeadline: v })} presets={[...[3, 7, 14, 30].map(n => ({ label: `+${n} days`, value: addDaysTo(endsOn, n) }))]}/>
-      {!claimOk ? <Text style={styles.fieldError}>The claim deadline can’t be before the campaign ends.</Text> : <Text style={styles.hint}>Recommended: 7 days after the end. This is the latest day anyone can claim; if your review of someone’s evidence is still pending then, their reward stays reserved for them until you decide (see below). Participants see this date before they join.</Text>}
+      {!claimOk ? <Text style={styles.fieldError}>The claim deadline can’t be before the campaign ends.</Text> : <Text style={styles.hint}>Recommended: 7 days after the end. The last day to claim; a reward under review stays reserved until you decide. Participants see this date before joining.</Text>}
       <View style={styles.policy}>
         <Text style={styles.policyTitle}>What happens to the money</Text>
         <Text style={styles.policyLine}>• Each person who joins gets their maximum reward reserved straight away.</Text>
@@ -202,7 +202,7 @@ export default function SponsorRoute() {
       {step > 0 ? <View style={styles.flex}><ActionButton label="Back" tone="light" onPress={() => patch({ step: step - 1 })}/></View> : null}
       <View style={styles.flex}>{step < 3 ? <ActionButton disabled={!stepOk[step]} label="Next" onPress={() => { setError(''); patch({ step: step + 1 }); }}/> : <ActionButton busy={busy} disabled={!valid || !allowanceOk} label={!allowanceOk ? 'Allowance too low' : 'Create and choose payment'} onPress={create}/>}</View>
     </View>
-        <Text style={styles.hint}>Testnet only. Nothing is created and no allowance is used until you tap “Create and choose payment”.</Text>
+        <Text style={styles.hint}>Testnet only. Nothing is created or spent until you tap “Create and choose payment”.</Text>
   </ScrollView></SafeAreaView>;
 }
 

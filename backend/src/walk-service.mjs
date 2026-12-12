@@ -109,6 +109,14 @@ export class WalkService {
     return { token, user: this.publicUser(this.db.prepare('SELECT * FROM users WHERE id = ?').get(userId)) };
   }
 
+  /** The daily step goal belongs to the account, so it follows the person to a new phone. */
+  setDailyStepGoal(user, input) {
+    const goal = Math.round(Number(input?.dailyStepGoal));
+    if (!Number.isFinite(goal) || goal < 1000 || goal > 100000) throw bad('Choose a daily goal between 1,000 and 100,000 steps.');
+    this.db.prepare('UPDATE users SET daily_step_goal=? WHERE id=?').run(goal, user.id);
+    return { dailyStepGoal: goal };
+  }
+
   authenticate(token) {
     if (!token) throw unauthorized('Authentication is required.');
     const row = this.db.prepare(`SELECT u.* FROM sessions s JOIN users u ON u.id=s.user_id
@@ -2098,7 +2106,7 @@ export class WalkService {
     const sponsor = this.admin ? this.admin.access.can(row.id, 'sponsor') : Boolean(row.role === 'sponsor' && sponsorGrant);
     return {
       id: row.id, email: row.email, displayName: row.display_name, handle: row.handle,
-      role: sponsor ? 'sponsor' : 'user',
+      role: sponsor ? 'sponsor' : 'user', dailyStepGoal: row.daily_step_goal ?? null,
     };
   }
 
