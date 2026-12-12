@@ -113,3 +113,5 @@ Documents exist (`SUBMISSION_PACKAGE_FINAL.md` and others, some written earlier 
 - Backend (additive, deployed 12 Dec 23:13 local): `users.daily_step_goal`, `PUT /v1/me/goal`, `feedback.source` + nullable `user_id`. 153 backend tests pass; app unit tests pass; lint 0 errors.
 - Feedback: three items recorded as New with no reporter (`fdb_ext_148_signin|goal|text`). Resolve only after device verification: `node --no-warnings backend/src/record-external-feedback.mjs --resolve <id> "note"`.
 [PERSONAL ACTIVITY DETAILS REMOVED]
+
+[PERSONAL ACTIVITY DETAILS REMOVED]
