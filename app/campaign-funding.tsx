@@ -37,11 +37,11 @@ export default function CampaignFunding() {
     finally { setBusy(false); }
   }
   function confirmWalletFunding() {
-    Alert.alert('Fund this campaign from your wallet?', `${ckb(funding?.amountShannons ?? '0')} moves from your Walk Wallet into this campaign's reserve. This is an internal ledger entry, not a Fiber payment. Unused funds return to your wallet after the campaign ends.`,
+    Alert.alert('Fund this campaign from your wallet?', `${ckb(funding?.amountShannons ?? '0')} moves from your Walk Wallet into this campaign's reserve. Internal wallet entry, not a Fiber payment. Unused funds return to your wallet after the campaign.`,
       [{ text: 'Cancel', style: 'cancel' }, { text: 'Fund campaign', onPress: () => { void payFromWallet(); } }]);
   }
   function confirmCancel() {
-    Alert.alert('Cancel this unfunded campaign?', 'Nothing has been paid, so nothing is lost. The campaign is cancelled and its testnet allowance becomes available again. Do not pay its invoice afterwards: a payment made after cancelling would not be matched to any campaign.',
+    Alert.alert('Cancel this unfunded campaign?', 'Nothing was paid. The campaign is cancelled and your allowance is free again. Do not pay its invoice now: it would not be matched.',
       [{ text: 'Keep it', style: 'cancel' }, { text: 'Cancel campaign', style: 'destructive', onPress: () => { void (async () => { setBusy(true); try { await apiRequest(`/v1/challenges/${id}/cancel-unfunded`, { method: 'POST', body: '{}' }); emitDataChanged('challenges'); router.replace('/(tabs)/challenges'); } catch (caught) { setError(caught instanceof Error ? caught.message : 'Could not cancel. If the invoice was paid, verify the funding instead.'); } finally { setBusy(false); } })(); } }]);
   }
   const enough = Boolean(wallet?.enabled && BigInt(wallet.availableShannons ?? '0') >= BigInt(funding?.amountShannons ?? '1'));
@@ -56,7 +56,7 @@ export default function CampaignFunding() {
         <Text style={styles.summaryNote}>{funded ? 'Funding confirmed.' : funding.status === 'expired' ? 'The funding invoice expired.' : 'The campaign activates only after this exact amount is confirmed.'}</Text>
       </View>
       {funded ? <FundedNext id={String(id)} funding={funding} detail={detail} /> 
-        : funding.status === 'expired' ? <Text style={styles.error}>The funding invoice expired. Create a new campaign to get a fresh invoice.</Text>
+        : funding.status === 'expired' ? <Text style={styles.error}>Invoice expired. Create a new campaign for a fresh one.</Text>
         : mode === 'choose' ? <>
           <View style={styles.card}><View style={styles.row}><View style={styles.icon}><WalletIcon color={colors.forest} size={18} /></View><View style={{ flex: 1 }}><Text style={styles.label}>Pay from Walk Wallet</Text><Text style={styles.body}>{wallet?.enabled ? `Available ${ckb(wallet.availableShannons)}. Internal ledger entry, not a Fiber payment.` : 'The wallet is limited to authorised demonstration accounts.'}</Text></View></View>
             <ActionButton label={enough ? 'Pay from wallet' : wallet?.enabled ? 'Not enough in wallet' : 'Wallet unavailable'} busy={busy} disabled={!enough} onPress={confirmWalletFunding} /></View>

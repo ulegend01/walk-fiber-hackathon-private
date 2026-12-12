@@ -38,7 +38,7 @@ export default function Wallet() {
     return groupByDay(items);
   }, [data, filter]);
   function dismissDeposit(id: string) {
-    Alert.alert('Remove this deposit request?', 'It has not been paid, so no funds are involved. If someone still pays this invoice before it expires, the funds are credited and appear in your history.',
+    Alert.alert('Remove this deposit request?', 'Not paid yet. If it is still paid before it expires, the funds are credited.',
       [{ text: 'Keep', style: 'cancel' }, { text: 'Remove', style: 'destructive', onPress: () => { void apiRequest(`/v1/wallet/deposits/${id}/dismiss`, { method: 'POST', body: '{}' }).then(() => load()).catch(caught => setError(caught instanceof Error ? caught.message : 'Could not remove the request.')); } }]);
   }
   async function claim(challengeId: string) {

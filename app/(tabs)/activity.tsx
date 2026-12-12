@@ -49,7 +49,7 @@ export default function ActivityRoute() {
   const previousRange = periodRange(kind, shiftPeriod(kind, anchor, -1));
   const previousDays = useMemo(() => daysInRange(totals, previousRange.from, previousRange.to, today), [totals, previousRange.from, previousRange.to, today]);
   const summary = summarize(days.filter(day => !day.future), goal);
-  // A period still in progress is compared with the same number of days of the previous period, not the whole of it.
+  // Compared with the same days of the previous period.
   const elapsedDays = days.filter(day => !day.future).length;
   const comparable = isCurrent ? previousDays.slice(0, elapsedDays) : previousDays;
   const previousSummary = summarize(comparable.filter(day => !day.future), goal);
@@ -144,19 +144,19 @@ export default function ActivityRoute() {
 
       {kind === 'year' ? <View style={styles.chartCard}>
         <YearChart months={months} goalPerDay={goal} selected={null} onSelect={month => { setKind('month'); setAnchor(`${anchor.slice(0, 4)}-${String(month).padStart(2, '0')}-01`); setSelected(null); }} />
-        <Text style={styles.legendNote}>Bars show the average steps per recorded day each month. Tap a month to open it.</Text>
+        <Text style={styles.legendNote}>Average steps per day. Tap a month to open it.</Text>
       </View> : null}
 
       {(kind === 'week' || kind === 'month') && selectedDay ? <View style={styles.selected}>
         <Text style={styles.selectedDate}>{fmt(selectedDay.localDate, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })}</Text>
         {selectedDay.recorded
           ? <><Text style={styles.selectedSteps}>{formatSteps(selectedDay.steps)} <Text style={styles.selectedUnit}>steps</Text></Text><Text style={styles.selectedNote}>{selectedDay.steps >= (selectedDay.goal ?? goal) ? 'Goal reached' : `${formatSteps((selectedDay.goal ?? goal) - selectedDay.steps)} short of the ${formatSteps(selectedDay.goal ?? goal)} goal`} · ≈ {estimateDistanceKm(selectedDay.steps).toLocaleString(undefined, { maximumFractionDigits: 1 })} km (est.)</Text><Pressable accessibilityRole="button" onPress={() => { setKind('day'); setAnchor(selectedDay.localDate); }}><Text style={styles.link}>See this day hour by hour</Text></Pressable></>
-          : <Text style={styles.selectedNote}>No data is stored for this day. Walk never fills gaps with made-up steps.</Text>}
+          : <Text style={styles.selectedNote}>No data for this day.</Text>}
       </View> : null}
 
       {kind !== 'day' ? <>
         <SectionTitle>{kind === 'year' ? 'This year' : kind === 'week' ? 'This week' : 'This month'}</SectionTitle>
-        {summary.knownDays === 0 ? <StatePanel title="No steps stored for this period" body={isCurrent ? 'Pull down to refresh from Health Connect.' : 'Nothing was saved for these dates. Walk only shows steps it has actually read.'} /> : <View style={styles.stats}>
+        {summary.knownDays === 0 ? <StatePanel title="No steps stored for this period" body={isCurrent ? 'Pull down to refresh from Health Connect.' : 'No data for these dates.'} /> : <View style={styles.stats}>
           <Stat label="Total" value={formatSteps(summary.total)} />
           <Stat label="Daily average" value={formatSteps(summary.average)} />
           <Stat label={kind === 'month' ? 'Most active' : 'Best day'} value={summary.best ? formatSteps(summary.best.steps) : '—'} sub={summary.best ? fmt(summary.best.localDate, { day: 'numeric', month: 'short' }) : undefined} />

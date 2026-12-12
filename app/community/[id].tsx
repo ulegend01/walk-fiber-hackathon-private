@@ -54,7 +54,7 @@ export default function CommunityDetailRoute() {
   }
   function leave() {
     if (!community) return;
-    Alert.alert('Leave this community?', 'You will stop appearing in its totals and rankings. You can rejoin if it is public or if someone invites you again.', [{ text: 'Stay', style: 'cancel' }, { text: 'Leave', style: 'destructive', onPress: async () => {
+    Alert.alert('Leave this community?', 'You will leave its totals and rankings. You can rejoin later.', [{ text: 'Stay', style: 'cancel' }, { text: 'Leave', style: 'destructive', onPress: async () => {
       try { setBusy(true); setError(''); await apiRequest(`/v1/communities/${community.id}/membership`, { method: 'DELETE' }); emitDataChanged('community'); router.back(); }
       catch (caught) { setError(caught instanceof Error ? caught.message : 'Could not leave this community.'); }
       finally { setBusy(false); }
@@ -62,7 +62,7 @@ export default function CommunityDetailRoute() {
   }
   function removeMember(member: Member) {
     if (!community) return;
-    Alert.alert(`Remove ${member.display_name}?`, 'They will leave this community and stop appearing in its totals and rankings. Their own step history and any rewards they have earned are not erased. They can rejoin if the community is public or they are invited again.', [{ text: 'Cancel', style: 'cancel' }, { text: 'Remove', style: 'destructive', onPress: async () => {
+    Alert.alert(`Remove ${member.display_name}?`, 'They will leave the community. Their step history and rewards are not erased.', [{ text: 'Cancel', style: 'cancel' }, { text: 'Remove', style: 'destructive', onPress: async () => {
       try { setBusy(true); setError(''); await apiRequest(`/v1/communities/${community.id}/members/${member.user_id}`, { method: 'DELETE' }); emitDataChanged('community'); await refresh(); }
       catch (caught) { setError(caught instanceof Error ? caught.message : 'Could not remove this member.'); }
       finally { setBusy(false); }

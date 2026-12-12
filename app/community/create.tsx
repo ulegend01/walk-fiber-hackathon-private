@@ -18,7 +18,7 @@ export default function CommunityCreateRoute() {
     try {
       setBusy(true); setError('');
       const account = await getSharedUser();
-      // Communities are shared, so they need an account (the server enforces this too). Ask for one, then come back here.
+      // Communities need an account.
       if (!account) { router.push(accountHref('community', '/community/create')); return; }
       const community = await apiRequest<{ id: string }>('/v1/communities', { method: 'POST', body: JSON.stringify({ name, description, visibility }) });
       const communityId = community.id;
@@ -33,7 +33,7 @@ export default function CommunityCreateRoute() {
     <Text style={styles.label}>What brings everyone together?</Text><TextInput accessibilityLabel="Community description" multiline maxLength={300} onChangeText={setDescription} placeholder="A little movement and good company." placeholderTextColor={colors.muted} style={[styles.input, styles.multiline]} value={description}/>
     <Text style={styles.label}>Who can find this group?</Text>
     {(['private', 'public'] as const).map(value => <Pressable key={value} accessibilityRole="radio" accessibilityState={{ selected: visibility === value }} onPress={() => setVisibility(value)} style={[styles.option, visibility === value && styles.optionSelected]}><View style={[styles.radio, visibility === value && styles.radioSelected]}/><View style={styles.optionCopy}><Text style={styles.optionTitle}>{value === 'private' ? 'Private' : 'Public'}</Text><Text style={styles.optionBody}>{value === 'private' ? 'Only invited members can see this group.' : 'Walk members can discover and join this group.'}</Text></View></Pressable>)}
-    <Text style={styles.privacy}>No step activity is shared just by creating a community. Shared rankings include only activity accepted by Walk’s verification checks.</Text>
+    <Text style={styles.privacy}>Creating a community shares no steps.</Text>
     {error ? <Text accessibilityRole="alert" style={styles.error}>{error}</Text> : null}
     <ActionButton busy={busy} disabled={name.trim().length < 3} label="Create community" onPress={create}/>
   </ScrollView></SafeAreaView>;
