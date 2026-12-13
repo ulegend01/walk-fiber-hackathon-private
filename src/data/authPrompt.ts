@@ -2,12 +2,12 @@ import type { Href } from 'expo-router';
 
 /** Why an account is needed, in words an ordinary user understands. Used by the contextual account prompt. */
 export const ACCOUNT_REASONS = {
-  friends: 'Create your Walk account to add friends and compare your week with them.',
-  community: 'Create your Walk account to join communities, see shared totals and take part in group challenges.',
-  campaign: 'Create your Walk account to join this campaign. You will come straight back to it.',
-  invitation: 'Create your Walk account to use an invitation and join the community.',
-  sharing: 'Create your Walk account to share your daily steps with friends and communities. You choose what is shared.',
-  general: 'Create your Walk account to connect with friends and communities.',
+  friends: 'Sign up to add friends.',
+  community: 'Sign up to join communities.',
+  campaign: 'Sign up to join this campaign.',
+  invitation: 'Sign up to join this community.',
+  sharing: 'Sign up to share steps. You choose what is shared.',
+  general: 'Sign up to connect with friends.',
 } as const;
 export type AccountReason = keyof typeof ACCOUNT_REASONS;
 

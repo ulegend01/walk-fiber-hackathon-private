@@ -24,9 +24,9 @@ export default function WalletDeposit() {
   const [busy, setBusy] = useState(false); const [error, setError] = useState(''); const [now, setNow] = useState(() => Date.now());
   useEffect(() => { const t = setInterval(() => setNow(Date.now()), 30000); return () => clearInterval(t); }, []);
   // Reopening a pending request shows the ORIGINAL invoice: it is loaded from the server, never regenerated.
-  useEffect(() => { if (!openId) return; let live = true; apiRequest<Deposit>(`/v1/wallet/deposits/${openId}`).then(d => { if (live) setDeposit(d); }).catch(() => { if (live) setError('We could not load this request. Check your connection and try again.'); }); return () => { live = false; }; }, [openId]);
+  useEffect(() => { if (!openId) return; let live = true; apiRequest<Deposit>(`/v1/wallet/deposits/${openId}`).then(d => { if (live) setDeposit(d); }).catch(() => { if (live) setError('Couldn’t load. Try again.'); }); return () => { live = false; }; }, [openId]);
   async function recheck() { if (!deposit) return; setChecking(true); setError(''); try { setDeposit(await apiRequest<Deposit>(`/v1/wallet/deposits/${deposit.id}`)); } catch { setError('We could not check the payment right now. Try again in a moment.'); } finally { setChecking(false); } }
-  function removeFromList() { if (!deposit) return; Alert.alert('Remove from your wallet?', 'Only hides the request. If the invoice is still paid before it expires, the funds are credited.', [{ text: 'Keep', style: 'cancel' }, { text: 'Remove', style: 'destructive', onPress: () => { void apiRequest(`/v1/wallet/deposits/${deposit.id}/dismiss`, { method: 'POST', body: '{}' }).then(() => router.back()).catch(() => setError('Could not remove the request.')); } }]); }
+  function removeFromList() { if (!deposit) return; Alert.alert('Remove from your wallet?', 'Hides it only. If the invoice is still paid, funds are credited.', [{ text: 'Keep', style: 'cancel' }, { text: 'Remove', style: 'destructive', onPress: () => { void apiRequest(`/v1/wallet/deposits/${deposit.id}/dismiss`, { method: 'POST', body: '{}' }).then(() => router.back()).catch(() => setError('Could not remove the request.')); } }]); }
   // The ticket proves the request comes from this signed-in account; it travels in the URL fragment, which is never sent to a server.
   async function openFaucet() {
     if (!deposit?.invoice) return;
@@ -38,7 +38,7 @@ export default function WalletDeposit() {
     const shannons = toShannons(amount); if (!shannons) { setError('Enter an amount like 2 or 1.5.'); return; }
     setBusy(true); setError('');
     try { setDeposit(await apiRequest<Deposit>('/v1/wallet/deposits', { method: 'POST', body: JSON.stringify({ amountShannons: shannons }) })); }
-    catch (caught) { const text = caught instanceof Error ? caught.message : ''; setError(/3 open deposit/.test(text) ? 'You already have three unpaid deposit requests. Pay one or wait for it to expire.' : 'We could not create the payment request. Please try again in a moment.'); } finally { setBusy(false); }
+    catch (caught) { const text = caught instanceof Error ? caught.message : ''; setError(/3 open deposit/.test(text) ? 'You already have three unpaid deposit requests. Pay one or wait for it to expire.' : 'Couldn’t create the request. Try again.'); } finally { setBusy(false); }
   }
   // Settlement is read from Fiber on the server; this screen only asks and shows the answer.
   useEffect(() => {
@@ -68,8 +68,8 @@ export default function WalletDeposit() {
         {deposit.status === 'pending' ? <>
           <ActionButton label={checking ? 'Checking…' : 'Check payment status'} tone="light" busy={checking} onPress={() => void recheck()} />
           {deposit.invoice ? <ActionButton label="Get testnet CKB (Walk faucet)" onPress={() => void openFaucet()} /> : null}
-          <Text style={styles.small}>Opens the faucet in your browser with this invoice filled in. You press Request. Test CKB has no real-world value.</Text>
-          {deposit.returnOfOriginalReward ? null : <Pressable accessibilityRole="button" onPress={removeFromList} hitSlop={10}><Text style={[styles.small, { textDecorationLine: 'underline' }]}>Remove from my wallet (does not cancel the invoice)</Text></Pressable>}
+          <Text style={styles.small}>Opens the faucet with this invoice. Test CKB has no real value.</Text>
+          {deposit.returnOfOriginalReward ? null : <Pressable accessibilityRole="button" onPress={removeFromList} hitSlop={10}><Text style={[styles.small, { textDecorationLine: 'underline' }]}>Remove request</Text></Pressable>}
         </> : null}
         {deposit.status === 'expired' ? <ActionButton label="Generate a new invoice" onPress={() => { setDeposit(null); router.setParams({ id: undefined }); }} /> : null}
       </>}
@@ -82,15 +82,15 @@ function HowToPay() {
   const [open, setOpen] = useState(false);
   const link = (label: string, url: string) => <Text accessibilityRole="link" onPress={() => void Linking.openURL(url)} style={helpStyles.link}>{label}</Text>;
   return <View style={helpStyles.box}>
-    <Pressable accessibilityRole="button" accessibilityState={{ expanded: open }} onPress={() => setOpen(value => !value)}><Text style={helpStyles.title}>{open ? 'Hide: how do I pay this?' : 'How do I pay this request?'}</Text></Pressable>
+    <Pressable accessibilityRole="button" accessibilityState={{ expanded: open }} onPress={() => setOpen(value => !value)}><Text style={helpStyles.title}>{open ? 'Hide' : 'How to pay'}</Text></Pressable>
     {open ? <View style={{ gap: 8 }}>
-      <Text style={helpStyles.body}><Text style={helpStyles.bold}>This is a Fiber payment request, not a wallet address.</Text> It starts with “fibt”. Sending ordinary CKB from a normal wallet to it does not work, and a normal CKB wallet cannot scan and pay it.</Text>
-      <Text style={helpStyles.body}><Text style={helpStyles.bold}>What pays it:</Text> a Fiber testnet node that has an open payment channel with spendable balance. Fiber payments travel over channels, so the money must already be inside one. Opening a channel on the public testnet needs a few hundred test CKB per the Fiber documentation.</Text>
-      <Text style={helpStyles.body}><Text style={helpStyles.bold}>Ways to get one:</Text> run your own Fiber node (developers), or try the experimental in-browser Fiber node. Test CKB comes from the Nervos testnet faucet, but faucet CKB lands on-chain and still has to be put into a channel. We have not tested these tools with Walk, so treat them as starting points.</Text>
-      <Text style={helpStyles.body}><Text style={helpStyles.bold}>You may not need to deposit.</Text> Rewards you earn are credited to this wallet directly. Deposits are mainly for sponsors who fund campaigns, and this wallet is a limited testnet experiment with no real-world value.</Text>
-      <Text style={helpStyles.body}><Text style={helpStyles.bold}>After you pay:</Text> your balance changes only once Fiber confirms the payment, usually within seconds. An unpaid or expired request never changes your balance.</Text>
+      <Text style={helpStyles.body}><Text style={helpStyles.bold}>A Fiber invoice, not an address.</Text> Ordinary CKB wallets can’t pay it.</Text>
+      <Text style={helpStyles.body}><Text style={helpStyles.bold}>Needs:</Text> a Fiber testnet node with an open channel and spendable balance.</Text>
+      <Text style={helpStyles.body}><Text style={helpStyles.bold}>Get one:</Text> run a Fiber node or try the browser node. Faucet CKB must still be put into a channel. Untested with Walk.</Text>
+      <Text style={helpStyles.body}><Text style={helpStyles.bold}>You may not need this.</Text> Rewards are credited directly; deposits are for sponsors. Testnet only, no real value.</Text>
+      <Text style={helpStyles.body}><Text style={helpStyles.bold}>After paying:</Text> your balance updates once Fiber confirms. Unpaid requests change nothing.</Text>
       <View style={{ gap: 6 }}>{link('Fiber documentation', 'https://www.fiber.world/docs/')}{link('Experimental browser node', 'https://www.fiber.world/labs/browser-node')}{link('Nervos testnet faucet', 'https://faucet.nervos.org/')}</View>
-    </View> : <Text style={helpStyles.body}>Fiber payments are not ordinary CKB transfers. Tap to see what you need.</Text>}
+    </View> : null}
   </View>;
 }
 const helpStyles = StyleSheet.create({

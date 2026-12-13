@@ -6,10 +6,10 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { colors } from '../src/theme';
 
 const ITEMS = [
-  { Icon: Coins, title: 'Test tokens only', body: 'Everything here is CKB testnet. It has no real-world monetary value and cannot be bought or sold.' },
-  { Icon: KeyRound, title: 'Custodial', body: 'Walk holds the funds and the keys. Your balance is a claim recorded in Walk’s ledger, so there is no private key or recovery phrase to keep.' },
-  { Icon: Waypoints, title: 'Real Fiber payments where it counts', body: 'Deposits and withdrawals are genuine Fiber payments. Rewards credited to the wallet and campaign funding from the wallet are internal ledger entries with no Fiber payment, and the app says which is which.' },
-  { Icon: ShieldCheck, title: 'Limited preview', body: 'Open to authorised demonstration accounts. Withdrawals are limited to 100 CKB. Walk pays routing fees. On-chain deposits and withdrawals are coming later.' },
+  { Icon: Coins, title: 'Test tokens only', body: 'Testnet CKB. No real-world value.' },
+  { Icon: KeyRound, title: 'Custodial', body: 'Walk holds the funds and keys. Your balance is a ledger entry; no recovery phrase.' },
+  { Icon: Waypoints, title: 'Real Fiber payments where it counts', body: 'Deposits and withdrawals are real Fiber payments. Wallet credits and campaign funding are internal ledger entries.' },
+  { Icon: ShieldCheck, title: 'Limited preview', body: 'Withdrawals up to 100 CKB. Walk pays routing fees.' },
 ];
 
 export default function WalletInfo() {

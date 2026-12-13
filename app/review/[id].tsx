@@ -64,7 +64,7 @@ export default function EvidenceReview() {
       <StatusPill label="TESTNET HUMAN REVIEW · TEST FUNDS" tone="warning" />
       <Text style={styles.title}>Evidence review</Text>
       {error ? <Text accessibilityRole="alert" style={styles.error}>{error}</Text> : null}
-      {!data && !error ? <StatePanel title="Loading evidence" body="Fetching the stored activity and running policy checks…" /> : null}
+      {!data && !error ? <StatePanel title="Loading evidence" body="Loading…" /> : null}
 
       {data ? <>
         <Text style={styles.sub}>{data.participant.displayName} · @{data.participant.handle}</Text>
@@ -89,8 +89,8 @@ export default function EvidenceReview() {
         {data.hardChecks.map(check => <View key={check.id} style={styles.checkRow}>{check.pass ? <Check color={colors.moss} size={18} /> : <X color={colors.danger} size={18} />}<View style={{ flex: 1 }}><Text style={styles.checkLabel}>{check.label}</Text><Text style={styles.detail}>{check.detail}</Text></View></View>)}
 
         <SectionTitle>Risk indicators (not proof)</SectionTitle>
-        {data.flags.length === 0 ? <Text style={styles.detail}>No unusual patterns were found. That does not mean none exist.</Text> : data.flags.map((flag, index) => <View key={`${flag.id}-${index}`} style={styles.checkRow}><TriangleAlert color={flag.severity === 'review' ? '#B7791F' : colors.muted} size={18} /><View style={{ flex: 1 }}><Text style={styles.checkLabel}>{flag.severity === 'review' ? 'Check this' : 'Note'}</Text><Text style={styles.detail}>{flag.detail}</Text></View></View>)}
-        <Text style={styles.detail}>Indicators describe patterns, not accusations. Ordinary walking can trigger some of them.</Text>
+        {data.flags.length === 0 ? <Text style={styles.detail}>No unusual patterns found</Text> : data.flags.map((flag, index) => <View key={`${flag.id}-${index}`} style={styles.checkRow}><TriangleAlert color={flag.severity === 'review' ? '#B7791F' : colors.muted} size={18} /><View style={{ flex: 1 }}><Text style={styles.checkLabel}>{flag.severity === 'review' ? 'Check this' : 'Note'}</Text><Text style={styles.detail}>{flag.detail}</Text></View></View>)}
+        <Text style={styles.detail}>Indicators are patterns, not accusations.</Text>
 
         <SectionTitle>Totals</SectionTitle>
         <Text style={styles.big}>{data.totalSteps.toLocaleString()} <Text style={styles.sub}>steps across {data.intervals?.length ?? data.daily.reduce((t, d) => t + d.recordCount, 0)} records (summed, not de-duplicated by Health Connect)</Text></Text>
@@ -98,7 +98,7 @@ export default function EvidenceReview() {
         {data.daily.map((day, index) => <Text key={index} style={styles.detail}>{day.localDate} · {day.steps.toLocaleString()} steps · {day.recordingMethod} · {day.recordCount} records · {new Date(day.windowStart).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}–{new Date(day.windowEnd).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</Text>)}
 
         <SectionTitle>Qualifying intervals</SectionTitle>
-        {data.intervals ? data.intervals.map(interval => <View key={interval.recordRef} style={styles.intervalRow}><Text style={styles.checkLabel}>{time(interval.startMs)} → {time(interval.endMs)}</Text><Text style={[styles.detail, interval.stepsPerMinute > 160 && styles.bad]}>{interval.steps.toLocaleString()} steps · {interval.minutes} min · {interval.stepsPerMinute}/min · ref {interval.recordRef}</Text></View>) : <Text style={styles.detail}>Individual intervals are released once an evidence submission is rejected, so only the daily summary remains.</Text>}
+        {data.intervals ? data.intervals.map(interval => <View key={interval.recordRef} style={styles.intervalRow}><Text style={styles.checkLabel}>{time(interval.startMs)} → {time(interval.endMs)}</Text><Text style={[styles.detail, interval.stepsPerMinute > 160 && styles.bad]}>{interval.steps.toLocaleString()} steps · {interval.minutes} min · {interval.stepsPerMinute}/min · ref {interval.recordRef}</Text></View>) : <Text style={styles.detail}>Rejected evidence keeps only the daily summary.</Text>}
         <Text style={styles.detail}>{data.excluded}</Text>
 
         <SectionTitle>What this review cannot establish</SectionTitle>
@@ -110,9 +110,9 @@ export default function EvidenceReview() {
         {data.status === 'pending' ? <>
           <SectionTitle>Your decision</SectionTitle>
           <TextInput accessibilityLabel="Reviewer note" multiline onChangeText={setNote} placeholder="Note (required): what you weighed and why" placeholderTextColor={colors.muted} style={styles.input} value={note} />
-          <Text style={styles.detail}>Your decision is a judgement on the evidence above. Write what you weighed; it is saved with your name in the audit trail.</Text>
+          <Text style={styles.detail}>Say what you weighed. Saved in the audit trail.</Text>
           {reviewFlags.length ? <View style={styles.switchRow}><Text style={styles.switchLabel}>I have read every “Check this” item above</Text><Switch value={flagsSeen} onValueChange={setFlagsSeen} trackColor={{ true: colors.moss, false: '#C9D0C8' }} /></View> : null}
-          {!data.canApprove ? <Text style={styles.bad}>Approval is blocked because a rule above failed. You can still reject, hold or ask for more evidence.</Text> : null}
+          {!data.canApprove ? <Text style={styles.bad}>Approval blocked by a failed rule. You can reject, hold or ask for more.</Text> : null}
           <View style={styles.buttons}>
             <ActionButton label="Approve" busy={busy} disabled={!approveReady} onPress={() => send('', { decision: 'approve', acknowledgedFlags: flagsSeen, note }, 'approved')} />
             <ActionButton label="Reject" tone="light" busy={busy} disabled={note.trim().length < 3} onPress={() => send('', { decision: 'reject', note }, 'rejected')} />

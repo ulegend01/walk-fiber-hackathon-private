@@ -14,7 +14,7 @@ import { colors } from '../src/theme';
 type Preview = { amountShannons: string; network: string; destination: string | null; expiresAt: string | null; description: string | null; feeShannons: string; feeNote: string; availableShannons: string; balanceAfterShannons: string; canWithdraw: boolean; problems: string[] };
 type Phase = { phase: 'preparing' | 'sending' | 'confirming' | 'completed' | 'failed' | 'uncertain'; label: string; detail: string; final: boolean };
 type Result = { id: string; payment?: Phase; status: string; amountShannons: string; failureReason: string | null; note?: string; paymentHash: string | null; settledAt: string | null };
-const friendly = (text: string) => /already used/.test(text) ? 'That invoice was already used for a withdrawal. Ask for a new one.' : /too low/.test(text) ? 'Your available balance is lower than this invoice.' : /outbound|do not cover|paused/.test(text) ? 'Withdrawals are paused for a moment while Walk checks its funds. Your balance is untouched. Try again shortly.' : /not valid|read that invoice|could not read/i.test(text) ? text : /confirm/i.test(text) ? text : 'That didn’t work. Nothing was taken. Try again.';
+const friendly = (text: string) => /already used/.test(text) ? 'Invoice already used' : /too low/.test(text) ? 'Your available balance is lower than this invoice.' : /outbound|do not cover|paused/.test(text) ? 'Paused briefly. Balance untouched. Try again.' : /not valid|read that invoice|could not read/i.test(text) ? text : /confirm/i.test(text) ? text : 'Didn’t work. Nothing taken.';
 const short = (text: string | null) => (text ? `${text.slice(0, 8)}…${text.slice(-6)}` : 'Not shown in the invoice');
 
 function Row({ k, v, strong }: { k: string; v: string; strong?: boolean }) { return <View style={styles.line}><Text style={styles.k}>{k}</Text><Text style={[styles.v, strong && { fontSize: 17 }]}>{v}</Text></View>; }
@@ -35,7 +35,7 @@ export default function WalletWithdraw() {
       {step === 1 ? <>
         <Text style={styles.h}>Where should it go?</Text>
         <View style={styles.methods}><View style={[styles.method, styles.methodOn]}><Text style={styles.methodTitle}>Fiber invoice</Text><Text style={styles.methodSub}>Testnet, instant</Text></View><View style={[styles.method, { opacity: 0.55 }]}><Text style={styles.methodTitle}>On-chain CKB</Text><Pill text="COMING SOON" /></View></View>
-        <Text style={styles.k}>Paste or scan an invoice for the exact amount you want to receive.</Text>
+        <Text style={styles.k}>Paste or scan an invoice</Text>
         <InvoiceInput value={invoice} onChange={setInvoice} />
         <ActionButton label="Review" busy={busy} disabled={invoice.length < 40} onPress={() => void review()} />
       </> : null}
@@ -47,7 +47,7 @@ export default function WalletWithdraw() {
           <Row k="Available now" v={ckb(preview.availableShannons)} /><Row k="Balance after" v={ckb(preview.balanceAfterShannons)} strong />
         </View>
         {preview.problems.map(p => <Text key={p} style={styles.error}>{p}</Text>)}
-        <Text style={styles.k}>Sent over Fiber and cannot be undone. The amount is held first and returned if the payment fails.</Text>
+        <Text style={styles.k}>Sent over Fiber, can’t be undone. Returned if it fails.</Text>
         <ActionButton label="Confirm and withdraw" busy={busy} disabled={!preview.canWithdraw} onPress={() => void send()} />
         <ActionButton label="Back" tone="light" onPress={() => setPreview(null)} />
       </> : null}
@@ -55,7 +55,7 @@ export default function WalletWithdraw() {
         {result.status === 'paid' ? <CheckCircle2 color={colors.moss} size={46} /> : result.status === 'failed' ? <XCircle color="#9B2C2C" size={46} /> : <Clock color="#8A5D12" size={46} />}
         <Text style={styles.h}>{result.payment?.label ?? (result.status === 'paid' ? 'Payment completed' : result.status === 'failed' ? 'Payment failed' : 'Confirming payment')}</Text>
         <Text style={styles.big}>{ckb(result.amountShannons)}</Text>
-        <Text style={styles.k}>{result.status === 'paid' ? 'Paid over Fiber. This receipt is a genuine network payment.' : (result.payment?.detail ?? 'Held in reserve until Fiber confirms the result. You do not need to do anything.')}</Text>
+        <Text style={styles.k}>{result.status === 'paid' ? 'Paid over Fiber' : (result.payment?.detail ?? 'Waiting for Fiber to confirm')}</Text>
         {result.paymentHash ? <Text selectable style={styles.mono}>Fiber payment hash{'\n'}{result.paymentHash}</Text> : null}
         <ActionButton label="Back to wallet" onPress={() => router.replace('/wallet')} />
       </View> : null}

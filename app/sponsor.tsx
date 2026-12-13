@@ -92,7 +92,7 @@ export default function SponsorRoute() {
   return <SafeAreaView edges={['top']} style={styles.screen}><ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
     <Pressable accessibilityRole="button" onPress={() => router.back()} style={styles.back}><Text style={styles.backText}>‹  Back</Text></Pressable>
     <Text style={styles.pageTitle}>Sponsor a walk</Text>
-    {draftSaved ? <View style={styles.draftRow}><Text style={styles.draftText}>Saved draft · stays on this phone, uses no allowance</Text><Pressable accessibilityRole="button" onPress={() => { if (owner) void deleteSponsorDraft(owner); setForm(freshForm()); setDraftSaved(null); }} style={styles.edit}><Text style={styles.editText}>Discard</Text></Pressable></View> : null}
+    {draftSaved ? <View style={styles.draftRow}><Text style={styles.draftText}>Draft saved on this phone</Text><Pressable accessibilityRole="button" onPress={() => { if (owner) void deleteSponsorDraft(owner); setForm(freshForm()); setDraftSaved(null); }} style={styles.edit}><Text style={styles.editText}>Discard</Text></Pressable></View> : null}
     <View style={styles.steps} accessibilityLabel={`Step ${step + 1} of 4: ${STEP_NAMES[step]}`}>
       {STEP_NAMES.map((name, i) => <Pressable key={name} accessibilityRole="button" disabled={i > step} onPress={() => patch({ step: i })} style={styles.stepCell}>
         <View style={[styles.stepBar, i <= step && styles.stepBarOn]} /><Text style={[styles.stepName, i === step && styles.stepNameOn]}>{i < step ? '✓ ' : ''}{name}</Text>
@@ -100,7 +100,7 @@ export default function SponsorRoute() {
     </View>
 
     <Text style={styles.allowanceLine}>{grant === undefined ? 'Checking your testnet allowance…' : grant === null ? 'No sponsor allowance on this account.' : (grant.availableShannons === null || grant.capShannons === null ? 'No sponsor limit on this account. Each campaign must be fully funded with testnet CKB.' : `Testnet allowance: ${ckbText(BigInt(grant.availableShannons))} of ${ckbText(BigInt(grant.capShannons))} CKB left`)}{wallet.availableShannons !== null ? ` · Wallet: ${ckbText(BigInt(wallet.availableShannons))} CKB` : ''}</Text>
-    {step === 3 && !allowanceOk ? <View style={styles.allowanceBad}><Text style={styles.allowanceWarn}>{allowanceLeft !== null && allowanceLeft === 0n ? 'Your testnet sponsorship allowance has been fully used. You can prepare a draft, but funding is unavailable until additional allowance is authorized.' : `This budget is above your remaining testnet allowance of ${ckbText(allowanceLeft ?? 0n)} CKB. Lower the budget to ${ckbText(allowanceLeft ?? 0n)} CKB or less, or ask the host to authorize more.`}</Text></View> : null}
+    {step === 3 && !allowanceOk ? <View style={styles.allowanceBad}><Text style={styles.allowanceWarn}>{allowanceLeft !== null && allowanceLeft === 0n ? 'Allowance used up. You can draft, but not fund.' : `This budget is above your remaining testnet allowance of ${ckbText(allowanceLeft ?? 0n)} CKB. Lower the budget to ${ckbText(allowanceLeft ?? 0n)} CKB or less, or ask the host to authorize more.`}</Text></View> : null}
 
     <Text style={styles.stepHeading}>{['1. Campaign details', '2. Activity and rewards', '3. Participants and budget', '4. Review and fund'][step]}</Text>
 
@@ -112,25 +112,25 @@ export default function SponsorRoute() {
       <TextInput accessibilityLabel="Challenge description" multiline maxLength={500} onChangeText={v => patch({ description: v })} placeholder="Invite people to build a steady walking habit." placeholderTextColor="#5F6E67" style={[styles.input, styles.multiline]} value={description}/>
       <DateField label="Starts" value={startsOn} min={today0} onChange={v => patch({ startsOn: v, ...(endsOn < v ? { endsOn: addDaysTo(v, 7) } : {}) })} presets={[{ label: 'Today', value: today0 }, { label: 'Tomorrow', value: addDaysTo(today0, 1) }]}/>
       <DateField label="Ends" value={endsOn} min={startsOn} onChange={v => patch({ endsOn: v })} presets={[7, 14, 30].map(n => ({ label: `${n} days`, value: addDaysTo(startsOn, n - 1) }))}/>
-      {!dateOk ? <Text style={styles.fieldError}>The end date must be on or after the start date.</Text> : <Text style={styles.hint}>{humanDate(startsOn)} to {humanDate(endsOn)}.</Text>}
+      {!dateOk ? <Text style={styles.fieldError}>End must be after start</Text> : <Text style={styles.hint}>{humanDate(startsOn)} to {humanDate(endsOn)}.</Text>}
       <Text style={styles.hint}>Visible to signed-in Walk users.</Text>
     </View> : null}
 
     {step === 1 ? <View>
       <Text style={styles.label}>How are people rewarded?</Text>
-      <Option selected={!useMilestones} title="One reward per finisher" body="Everyone who reaches the step goal earns the same fixed reward." onPress={() => patch({ useMilestones: false })}/>
-      <Option selected={useMilestones} title="Milestone rewards" body="People earn rewards at several step targets as they go." onPress={() => patch({ useMilestones: true })}/>
+      <Option selected={!useMilestones} title="One reward per finisher" body="One goal, one reward" onPress={() => patch({ useMilestones: false })}/>
+      <Option selected={useMilestones} title="Milestone rewards" body="Several targets" onPress={() => patch({ useMilestones: true })}/>
       {useMilestones ? <View>
         <Text style={styles.label}>If someone passes several milestones</Text>
-        <Option selected={cumulative} title="Pay every milestone reached (cumulative)" body="Example: 0.1 + 0.2 + 0.3 CKB = up to 0.6 CKB per person." onPress={() => patch({ cumulative: true })}/>
-        <Option selected={!cumulative} title="Pay only the highest milestone (highest only)" body="Example: reaching all three pays 0.3 CKB, the top one only." onPress={() => patch({ cumulative: false })}/>
+        <Option selected={cumulative} title="Pay every milestone reached (cumulative)" body="e.g. 0.1 + 0.2 + 0.3 = 0.6 CKB" onPress={() => patch({ cumulative: true })}/>
+        <Option selected={!cumulative} title="Pay only the highest milestone (highest only)" body="e.g. all three pay 0.3 CKB" onPress={() => patch({ cumulative: false })}/>
         <Text style={styles.label}>Milestones</Text>
         {ms.map((row, i) => <View key={i} style={styles.msRow}>
           <View style={styles.flex}><Text style={styles.small}>Step target</Text><TextInput accessibilityLabel={`Milestone ${i + 1} step target`} keyboardType="number-pad" onChangeText={v => setMs(list => list.map((r, j) => j === i ? { ...r, steps: v } : r))} placeholder="5000" placeholderTextColor="#5F6E67" style={styles.input} value={row.steps}/></View>
           <View style={styles.flex}><Text style={styles.small}>Reward (CKB)</Text><TextInput accessibilityLabel={`Milestone ${i + 1} reward in CKB`} keyboardType="decimal-pad" onChangeText={v => setMs(list => list.map((r, j) => j === i ? { ...r, ckb: v } : r))} placeholder="0.1" placeholderTextColor="#5F6E67" style={styles.input} value={row.ckb}/></View>
           <Pressable accessibilityRole="button" accessibilityLabel={`Remove milestone ${i + 1}`} disabled={ms.length <= 1} onPress={() => setMs(list => list.filter((_, j) => j !== i))} style={[styles.remove, ms.length <= 1 && { opacity: 0.35 }]}><Trash2 color={colors.danger} size={20}/></Pressable>
         </View>)}
-        {!msValid ? <Text style={styles.fieldError}>Each target is higher than the last, with a reward above zero.</Text> : null}
+        {!msValid ? <Text style={styles.fieldError}>Each target higher than the last</Text> : null}
         <Pressable accessibilityRole="button" disabled={ms.length >= 10} onPress={() => setMs(list => [...list, { steps: String((Number(list[list.length - 1]?.steps) || 0) + 5000), ckb: '0.1' }])} style={styles.add}><Plus color={colors.forest} size={18}/><Text style={styles.addText}>Add milestone</Text></Pressable>
         {msValid ? <View style={styles.summary}>
           {ms.map((row, i) => <Text key={i} style={styles.summaryLine}>{Number(row.steps).toLocaleString()} steps: {row.ckb} CKB</Text>)}
@@ -139,12 +139,12 @@ export default function SponsorRoute() {
       </View> : <View>
         <Text style={styles.label}>Step goal <Text style={styles.req}>(required)</Text></Text>
         <TextInput accessibilityLabel="Step goal per participant" keyboardType="number-pad" onChangeText={v => patch({ target: v })} placeholder="50000" placeholderTextColor="#5F6E67" style={styles.input} value={target}/>
-        {!goalOk ? <Text style={styles.fieldError}>Enter a whole number of steps above zero.</Text> : null}
+        {!goalOk ? <Text style={styles.fieldError}>Whole steps above zero</Text> : null}
         <Text style={styles.label}>Reward per finisher (CKB) <Text style={styles.req}>(required)</Text></Text>
         <TextInput accessibilityLabel="Reward per finisher in CKB" keyboardType="decimal-pad" onChangeText={v => patch({ rewardCkb: v })} placeholder="1" placeholderTextColor="#5F6E67" style={styles.input} value={rewardCkb}/>
-        {!validCkb(rewardCkb) ? <Text style={styles.fieldError}>Enter an amount above zero, up to 8 decimal places.</Text> : null}
+        {!validCkb(rewardCkb) ? <Text style={styles.fieldError}>Amount above zero</Text> : null}
       </View>}
-      <Text style={styles.hint}>Paid only after activity is reviewed. Steps count from when someone joins.</Text>
+      <Text style={styles.hint}>Paid after review</Text>
     </View> : null}
 
     {step === 2 ? <View>
@@ -153,7 +153,7 @@ export default function SponsorRoute() {
       {!validCkb(budgetCkb) ? <Text style={styles.fieldError}>Enter an amount above zero.</Text> : null}
       <Text style={styles.label}>Number of guaranteed places <Text style={styles.opt}>(optional)</Text></Text>
       <TextInput accessibilityLabel="Guaranteed rewarded places" keyboardType="number-pad" onChangeText={v => patch({ maxPeople: v })} placeholder="Leave empty to use what the budget funds" placeholderTextColor="#5F6E67" style={styles.input} value={maxPeople}/>
-      <Text style={styles.hint}>Joining reserves a person’s reward, paid only after they finish and pass review. When all places are taken, joining closes.</Text>
+      <Text style={styles.hint}>Joining reserves a reward. Full = closed.</Text>
       <View style={styles.table}>
         <Row k="Total campaign budget" v={`${ckbText(budgetS)} CKB`}/>
         <Row k={maxLabel === 'Reward per finisher' ? 'Maximum reward per person' : maxLabel} v={perPerson > 0n ? `${ckbText(perPerson)} CKB` : '–'}/>
@@ -165,7 +165,7 @@ export default function SponsorRoute() {
       </View>
       {budgetCovers && unusedS > 0n ? <View><Text style={styles.hint}>The unallocated {ckbText(unusedS)} CKB is not reserved for anyone. It stays in the campaign and returns to your Walk Wallet when you close the campaign after it ends.</Text>
         <Pressable accessibilityRole="button" onPress={() => patch({ budgetCkb: ckbText(liability) })} style={styles.add}><Text style={styles.addText}>Fund only {ckbText(liability)} CKB instead</Text></Pressable></View> : null}
-      {perPerson > 0n && budgetS > 0n && !budgetCovers ? <Text style={styles.fieldError}>{typedPeople !== null && !peopleValid ? `${typedPeople.toString()} places would cost ${ckbText(liability)} CKB, which is ${ckbText(shortfallS)} CKB more than your budget. Lower the places or raise the budget.` : 'The budget does not fund even one person’s maximum reward.'}</Text> : null}
+      {perPerson > 0n && budgetS > 0n && !budgetCovers ? <Text style={styles.fieldError}>{typedPeople !== null && !peopleValid ? `${typedPeople.toString()} places would cost ${ckbText(liability)} CKB, which is ${ckbText(shortfallS)} CKB more than your budget. Lower the places or raise the budget.` : 'Budget too low for one person'}</Text> : null}
     </View> : null}
 
     {step === 3 ? <View>
@@ -187,22 +187,22 @@ export default function SponsorRoute() {
         <Row k="Campaign ends" v={humanDate(endsOn)}/><Row k="Last day to claim" v={humanDate(claimDeadline)}/>
       </Section>
       <DateField label="Claim deadline" value={claimDeadline} min={endsOn} onChange={v => patch({ claimDeadline: v })} presets={[...[3, 7, 14, 30].map(n => ({ label: `+${n} days`, value: addDaysTo(endsOn, n) }))]}/>
-      {!claimOk ? <Text style={styles.fieldError}>The claim deadline can’t be before the campaign ends.</Text> : <Text style={styles.hint}>Recommended: 7 days after the end. The last day to claim; a reward under review stays reserved until you decide. Participants see this date before joining.</Text>}
+      {!claimOk ? <Text style={styles.fieldError}>Deadline must follow the end date</Text> : <Text style={styles.hint}>Last day to claim. Shown to participants.</Text>}
       <View style={styles.policy}>
-        <Text style={styles.policyTitle}>What happens to the money</Text>
-        <Text style={styles.policyLine}>• Each person who joins gets their maximum reward reserved straight away.</Text>
-        <Text style={styles.policyLine}>• Earned rewards stay claimable until the claim deadline. If evidence is still waiting for your review, that person’s reward stays reserved until it is decided, so a late review can’t cost them their reward.</Text>
-        <Text style={styles.policyLine}>• You can close the campaign once the deadline has passed and no evidence is pending. Expired and unreserved funds then return to your Walk Wallet. Funds tied to a payment that is still uncertain are held.</Text>
-        <Text style={styles.policyLine}>• Next you choose how to pay: from your Walk Wallet, or from an external Fiber wallet. The campaign opens only once the payment is received.</Text>
+        <Text style={styles.policyTitle}>Money</Text>
+        <Text style={styles.policyLine}>• Each joiner’s maximum reward is reserved at once.</Text>
+        <Text style={styles.policyLine}>• Claimable until the deadline. Pending reviews keep their reward reserved.</Text>
+        <Text style={styles.policyLine}>• After the deadline, closing returns unused funds to your Walk Wallet (uncertain payments are held).</Text>
+        <Text style={styles.policyLine}>• Next: pay from your wallet or over Fiber. The campaign opens once paid.</Text>
       </View>
     </View> : null}
 
     {error ? <Text accessibilityRole="alert" style={styles.fieldError}>{error}</Text> : null}
     <View style={styles.navRow}>
       {step > 0 ? <View style={styles.flex}><ActionButton label="Back" tone="light" onPress={() => patch({ step: step - 1 })}/></View> : null}
-      <View style={styles.flex}>{step < 3 ? <ActionButton disabled={!stepOk[step]} label="Next" onPress={() => { setError(''); patch({ step: step + 1 }); }}/> : <ActionButton busy={busy} disabled={!valid || !allowanceOk} label={!allowanceOk ? 'Allowance too low' : 'Create and choose payment'} onPress={create}/>}</View>
+      <View style={styles.flex}>{step < 3 ? <ActionButton disabled={!stepOk[step]} label="Next" onPress={() => { setError(''); patch({ step: step + 1 }); }}/> : <ActionButton busy={busy} disabled={!valid || !allowanceOk} label={!allowanceOk ? 'Allowance too low' : 'Create and pay'} onPress={create}/>}</View>
     </View>
-        <Text style={styles.hint}>Testnet only. Nothing is created or spent until you tap “Create and choose payment”.</Text>
+        <Text style={styles.hint}>Testnet. Nothing is spent until you create.</Text>
   </ScrollView></SafeAreaView>;
 }
 

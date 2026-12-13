@@ -41,7 +41,7 @@ export default function CampaignFunding() {
       [{ text: 'Cancel', style: 'cancel' }, { text: 'Fund campaign', onPress: () => { void payFromWallet(); } }]);
   }
   function confirmCancel() {
-    Alert.alert('Cancel this unfunded campaign?', 'Nothing was paid. The campaign is cancelled and your allowance is free again. Do not pay its invoice now: it would not be matched.',
+    Alert.alert('Cancel this unfunded campaign?', 'Cancelled, nothing paid. Don’t pay its invoice.',
       [{ text: 'Keep it', style: 'cancel' }, { text: 'Cancel campaign', style: 'destructive', onPress: () => { void (async () => { setBusy(true); try { await apiRequest(`/v1/challenges/${id}/cancel-unfunded`, { method: 'POST', body: '{}' }); emitDataChanged('challenges'); router.replace('/(tabs)/challenges'); } catch (caught) { setError(caught instanceof Error ? caught.message : 'Could not cancel. If the invoice was paid, verify the funding instead.'); } finally { setBusy(false); } })(); } }]);
   }
   const enough = Boolean(wallet?.enabled && BigInt(wallet.availableShannons ?? '0') >= BigInt(funding?.amountShannons ?? '1'));
@@ -53,22 +53,22 @@ export default function CampaignFunding() {
       <View style={styles.summary}>
         <View style={styles.summaryTop}><Text style={styles.summaryTitle} numberOfLines={2}>{funding.title}</Text><View style={styles.pill}><Text style={styles.pillText}>TESTNET</Text></View></View>
         <Text style={styles.amount}>{ckb(funding.amountShannons).replace(' CKB', '')}<Text style={styles.unit}> CKB</Text></Text>
-        <Text style={styles.summaryNote}>{funded ? 'Funding confirmed.' : funding.status === 'expired' ? 'The funding invoice expired.' : 'The campaign activates only after this exact amount is confirmed.'}</Text>
+        <Text style={styles.summaryNote}>{funded ? 'Funding confirmed.' : funding.status === 'expired' ? 'The funding invoice expired.' : 'Opens once this amount is confirmed'}</Text>
       </View>
       {funded ? <FundedNext id={String(id)} funding={funding} detail={detail} /> 
-        : funding.status === 'expired' ? <Text style={styles.error}>Invoice expired. Create a new campaign for a fresh one.</Text>
+        : funding.status === 'expired' ? <Text style={styles.error}>Invoice expired</Text>
         : mode === 'choose' ? <>
-          <View style={styles.card}><View style={styles.row}><View style={styles.icon}><WalletIcon color={colors.forest} size={18} /></View><View style={{ flex: 1 }}><Text style={styles.label}>Pay from Walk Wallet</Text><Text style={styles.body}>{wallet?.enabled ? `Available ${ckb(wallet.availableShannons)}. Internal ledger entry, not a Fiber payment.` : 'The wallet is limited to authorised demonstration accounts.'}</Text></View></View>
+          <View style={styles.card}><View style={styles.row}><View style={styles.icon}><WalletIcon color={colors.forest} size={18} /></View><View style={{ flex: 1 }}><Text style={styles.label}>Pay from Walk Wallet</Text><Text style={styles.body}>{wallet?.enabled ? `Available ${ckb(wallet.availableShannons)}. Internal ledger entry, not a Fiber payment.` : 'Wallet unavailable'}</Text></View></View>
             <ActionButton label={enough ? 'Pay from wallet' : wallet?.enabled ? 'Not enough in wallet' : 'Wallet unavailable'} busy={busy} disabled={!enough} onPress={confirmWalletFunding} /></View>
-          <View style={styles.card}><View style={styles.row}><View style={styles.icon}><QrCode color={colors.forest} size={18} /></View><View style={{ flex: 1 }}><Text style={styles.label}>Pay from an external wallet</Text><Text style={styles.body}>Pay this invoice over Fiber. Scan the QR code or copy it.</Text></View></View><ActionButton label="Show invoice" tone="light" onPress={() => setMode('external')} /></View>
+          <View style={styles.card}><View style={styles.row}><View style={styles.icon}><QrCode color={colors.forest} size={18} /></View><View style={{ flex: 1 }}><Text style={styles.label}>Pay from an external wallet</Text><Text style={styles.body}>Pay over Fiber: scan or copy</Text></View></View><ActionButton label="Show invoice" tone="light" onPress={() => setMode('external')} /></View>
         </> : <>
           <InvoiceReceive invoice={funding.invoice ?? ''} amountShannons={funding.amountShannons} expiresAt={funding.expiresAt} status={funding.status} network={funding.network} />
           {funding.invoice ? <ActionButton label="Get testnet CKB (Walk faucet)" tone="light" onPress={() => { void (async () => { let ticket = ''; try { ticket = (await apiRequest<{ ticket: string }>(`/v1/wallet/campaigns/${id}/faucet-link`, { method: 'POST', body: '{}' })).ticket; } catch { /* pasted invoices still work */ } void Linking.openURL(`${API_URL}/faucet#invoice=${encodeURIComponent(funding.invoice ?? '')}${ticket ? `&ticket=${encodeURIComponent(ticket)}` : ''}&back=${encodeURIComponent(`campaign-funding:${id}`)}`); })(); }} /> : null}
-          <Text style={styles.summaryNote}>Reopening never creates a new invoice. The faucet opens in your browser; you press Request. Test CKB has no real-world value.</Text>
+          <Text style={styles.summaryNote}>Opens the faucet. Test CKB has no real value.</Text>
           <Text style={styles.note}>Receiving liquidity on Walk’s node: {funding.receivingLiquidity}. {funding.note}</Text>
           <Pressable accessibilityRole="button" onPress={() => setMode('choose')}><Text style={styles.link}>Back to funding options</Text></Pressable>
         </>}
-      {!funded && funding.status !== 'expired' ? <Pressable accessibilityRole="button" disabled={busy} onPress={confirmCancel} style={{ minHeight: 48, justifyContent: 'center' }}><Text style={styles.cancelLink}>Cancel this campaign and free its allowance</Text></Pressable> : null}
+      {!funded && funding.status !== 'expired' ? <Pressable accessibilityRole="button" disabled={busy} onPress={confirmCancel} style={{ minHeight: 48, justifyContent: 'center' }}><Text style={styles.cancelLink}>Cancel campaign</Text></Pressable> : null}
     </> : error ? null : <Text style={styles.body}>Loading…</Text>}
   </KeyboardAwareScrollView></SafeAreaView>;
 }

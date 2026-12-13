@@ -77,11 +77,11 @@ export default function CampaignManage() {
   async function apply() {
     setBusy(true); setError('');
     try { await apiRequest(`/v1/campaigns/${id}/amend`, { method: 'POST', body: JSON.stringify({ changes: changes(), confirm: true }) }); emitDataChanged('wallet', 'challenges'); setPreview(null); setEditing(false); setDone('Changes saved. Everyone now sees the updated campaign.'); await load(); }
-    catch (caught) { setError(caught instanceof Error ? caught.message : 'Changes were not applied. Nothing moved.'); } finally { setBusy(false); }
+    catch (caught) { setError(caught instanceof Error ? caught.message : 'Not applied. Nothing moved.'); } finally { setBusy(false); }
   }
   function confirmCancel() {
     Alert.alert('Cancel this campaign?', `Nobody has joined, so the full ${ckbText(manage?.escrowShannons)} returns to your wallet. This cannot be undone.`, [{ text: 'Keep it', style: 'cancel' }, { text: 'Cancel campaign', style: 'destructive', onPress: () => { void (async () => {
-      setBusy(true); try { await apiRequest(`/v1/campaigns/${id}/cancel`, { method: 'POST', body: JSON.stringify({ confirm: true }) }); emitDataChanged('wallet', 'challenges'); setDone('Campaign cancelled. The funding is back in your wallet.'); await load(); } catch (caught) { setError(caught instanceof Error ? caught.message : 'Could not cancel.'); } finally { setBusy(false); }
+      setBusy(true); try { await apiRequest(`/v1/campaigns/${id}/cancel`, { method: 'POST', body: JSON.stringify({ confirm: true }) }); emitDataChanged('wallet', 'challenges'); setDone('Cancelled. Funds returned.'); await load(); } catch (caught) { setError(caught instanceof Error ? caught.message : 'Could not cancel.'); } finally { setBusy(false); }
     })(); } }]);
   }
   const life = manage?.lifecycle; const fl = manage?.fields;
@@ -119,7 +119,7 @@ export default function CampaignManage() {
 
       {!['cancelled', 'closed', 'completed'].includes(life.state) ? <View style={styles.card}>
         <View style={styles.rowBetween}><Text style={styles.section}>Edit campaign</Text><Pressable accessibilityRole="button" onPress={() => { setEditing(v => !v); setPreview(null); setDone(''); }}><Text style={styles.link}>{editing ? 'Close editor' : 'Edit'}</Text></Pressable></View>
-        {!editing ? <Text style={styles.hint}>{manage.counts.joined > 0 ? 'People have joined: you can add time or places, lower the goal and edit text.' : life.state === 'upcoming' ? 'Nobody has joined yet, so nearly everything can still change.' : 'Started: you can extend dates, add places and edit text.'}</Text> : <>
+        {!editing ? <Text style={styles.hint}>{manage.counts.joined > 0 ? 'Joined: extend, add places, lower goal' : life.state === 'upcoming' ? 'Nobody joined: edit anything' : 'Started: extend, add places'}</Text> : <>
           {input('Name', f.title, v => setF(p => ({ ...p, title: v })), fl?.title, { maxLength: 80 })}
           {input('Description', f.description, v => setF(p => ({ ...p, description: v })), fl?.description, { multiline: true, maxLength: 500 })}
           {dateInput('Starts', 'startsOn', fl?.startsOn)}{dateInput('Ends', 'endsOn', fl?.endsOn)}{dateInput('Claim deadline', 'claimDeadline', fl?.claimDeadline)}
@@ -131,8 +131,8 @@ export default function CampaignManage() {
             : <>{input('Step goal', f.target, v => setF(p => ({ ...p, target: v })), fl?.targetSteps, { keyboardType: 'number-pad' })}{input('Reward per finisher (CKB)', f.reward, v => setF(p => ({ ...p, reward: v })), fl?.rewards, { keyboardType: 'decimal-pad' })}</>}
           {input('Reward places', f.places, v => setF(p => ({ ...p, places: v })), fl?.places, { keyboardType: 'number-pad' })}
           {input('Total budget (CKB)', f.budget, v => setF(p => ({ ...p, budget: v })), fl?.budget, { keyboardType: 'decimal-pad' })}
-          <View style={styles.field}><Text style={styles.fieldLabel}>Cover artwork</Text><CoverPicker value={cover} onChange={v => { setCover(v); setPreview(null); }} /><Text style={styles.why}>Artwork only. Rewards and funding never change.</Text></View>
-          <Text style={styles.hint}>Visibility and invitation settings are not available yet.</Text>
+          <View style={styles.field}><Text style={styles.fieldLabel}>Cover artwork</Text><CoverPicker value={cover} onChange={v => { setCover(v); setPreview(null); }} /><Text style={styles.why}>Artwork only</Text></View>
+          <Text style={styles.hint}>Visibility: coming later</Text>
           {!preview ? <ActionButton label="Review changes" busy={busy} onPress={review} /> : <View style={styles.review}>
             <Text style={styles.section}>Review</Text>
             {preview.problems.map(p => <Text key={p} accessibilityRole="alert" style={styles.error}>{p}</Text>)}

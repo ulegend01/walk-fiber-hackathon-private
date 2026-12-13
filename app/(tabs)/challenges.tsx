@@ -130,7 +130,7 @@ export default function ChallengesRoute() {
   return <SafeAreaView edges={['top']} style={styles.screen}>
     <ScrollView contentContainerStyle={styles.content} refreshControl={<RefreshControl refreshing={loading} onRefresh={() => void refresh()} tintColor={colors.forest} colors={[colors.forest]} />}>
       <ActivityAccessNotice />
-      <PageHeader eyebrow="MOVE WITH PURPOSE" title="Challenges" intro="Find something to join, or start your own." />
+      <PageHeader title="Challenges" />
       <View style={styles.actions}>
         <Pressable accessibilityRole="button" accessibilityLabel="Create a challenge" onPress={() => router.push(account ? '/community-challenges/new' : '/auth')} style={[styles.action, styles.actionPrimary]}><Plus color="#FFFFFF" size={18} /><Text style={styles.actionPrimaryText}>Create</Text></Pressable>
         <Pressable accessibilityRole="button" accessibilityLabel="Join with an invite code" onPress={() => setCodeOpen(open => !open)} style={styles.action}><Ticket color={colors.forest} size={18} /><Text style={styles.actionText}>Join with code</Text></Pressable>
@@ -148,12 +148,12 @@ export default function ChallengesRoute() {
       </View>
 
       <StepSourceNotice />
-      {pendingFunding.length ? <View style={styles.notice}><Text style={styles.noticeTitle}>Needs funding</Text>{pendingFunding.map(c => <Pressable key={c.id} accessibilityRole="button" onPress={() => router.push({ pathname: '/campaign-funding', params: { id: c.id } })}><Text style={styles.noticeLink}>{c.title}: finish funding</Text></Pressable>)}</View> : null}
+      {pendingFunding.length ? <View style={styles.notice}><Text style={styles.noticeTitle}>Needs funding</Text>{pendingFunding.map(c => <Pressable key={c.id} accessibilityRole="button" onPress={() => router.push({ pathname: '/campaign-funding', params: { id: c.id } })}><Text style={styles.noticeLink}>{c.title} · fund</Text></Pressable>)}</View> : null}
       {error ? <StatePanel title="Couldn’t load challenges" body={error} action={<ActionButton label="Try again" onPress={refresh} tone="light" />} /> : null}
-      {intent ? <Pressable accessibilityRole="button" onPress={() => router.push({ pathname: '/challenges/[id]', params: { id: intent.id } })} style={styles.notice}><Text style={styles.noticeTitle}>Continue where you left off</Text><Text style={styles.noticeLink}>{intent.title}: view and join</Text></Pressable> : null}
-      {!account && publicList.length ? <View><Text style={styles.sectionLabel}>Open campaigns · no account needed to look</Text>{publicList.map(c => <Pressable key={c.id} accessibilityRole="button" accessibilityLabel={`${c.title}. ${c.lifecycle?.label ?? ''}`} onPress={() => router.push({ pathname: '/challenges/[id]', params: { id: c.id } })} style={styles.card}><View style={styles.cardRow}><CoverArt cover={c.cover} size={46} /><View style={styles.cardCopy}><Text style={styles.cardTitle} numberOfLines={2}>{c.title}</Text><Text style={styles.cardMeta}>{c.rewardPool?.known && c.rewardPool.poolShannons ? `${ckbText(c.rewardPool.poolShannons)} total rewards` : ckbText(c.rewardPerUser)} · {c.lifecycle?.label}</Text></View></View></Pressable>)}</View> : null}
+      {intent ? <Pressable accessibilityRole="button" onPress={() => router.push({ pathname: '/challenges/[id]', params: { id: intent.id } })} style={styles.notice}><Text style={styles.noticeTitle}>Continue</Text><Text style={styles.noticeLink}>{intent.title}</Text></Pressable> : null}
+      {!account && publicList.length ? <View><Text style={styles.sectionLabel}>Open campaigns</Text>{publicList.map(c => <Pressable key={c.id} accessibilityRole="button" accessibilityLabel={`${c.title}. ${c.lifecycle?.label ?? ''}`} onPress={() => router.push({ pathname: '/challenges/[id]', params: { id: c.id } })} style={styles.card}><View style={styles.cardRow}><CoverArt cover={c.cover} size={46} /><View style={styles.cardCopy}><Text style={styles.cardTitle} numberOfLines={2}>{c.title}</Text><Text style={styles.cardMeta}>{c.rewardPool?.known && c.rewardPool.poolShannons ? `${ckbText(c.rewardPool.poolShannons)} total rewards` : ckbText(c.rewardPerUser)} · {c.lifecycle?.label}</Text></View></View></Pressable>)}</View> : null}
       {!account ? <StatePanel title="Sign in for challenges with others" body="Friends, communities and sponsored challenges need an account." action={<ActionButton label="Sign in" onPress={() => router.push('/auth')} />} /> : null}
-      {loading && !items.length ? <StatePanel title="Finding challenges" body="Refreshing the list." /> : null}
+      {loading && !items.length ? <StatePanel title="Loading…" body="" /> : null}
       {categories.map(category => {
         const group = shown.filter(item => item.category === category);
         if (!group.length) return null;
@@ -161,10 +161,10 @@ export default function ChallengesRoute() {
           <Text style={styles.sectionLabel}>{CATEGORY_LABEL[category]}</Text>
           {group.map(item => <Pressable key={item.key} accessibilityRole="button" accessibilityLabel={`${item.title}. ${item.pill}. ${item.meta}`} onPress={item.onPress} style={styles.card}>
             {item.rich ? <View>
-              <View style={styles.cardRow}><CoverArt cover={item.rich.cover} size={46} /><View style={styles.cardCopy}><Text style={styles.cardTitle} numberOfLines={2}>{item.title}</Text><Text style={styles.cardMeta} numberOfLines={1}>by {item.rich.organizer} · test network</Text></View><StatusPill label={item.pill} tone={item.tone} /></View>
-              {item.rich.pool ? <View style={styles.poolRow}><Text style={styles.poolBig}>{item.rich.pool}</Text><Text style={styles.poolCap}>total rewards</Text></View> : null}
+              <View style={styles.cardRow}><CoverArt cover={item.rich.cover} size={46} /><View style={styles.cardCopy}><Text style={styles.cardTitle} numberOfLines={2}>{item.title}</Text><Text style={styles.cardMeta} numberOfLines={1}>by {item.rich.organizer}</Text></View><StatusPill label={item.pill} tone={item.tone} /></View>
+              {item.rich.pool ? <View style={styles.poolRow}><Text style={styles.poolBig}>{item.rich.pool}</Text><Text style={styles.poolCap}>rewards</Text></View> : null}
               <View style={styles.chipsRow}><View style={styles.infoChip}><Heart color={colors.forest} size={13} /><Text style={styles.infoChipText}>{item.rich.earn}</Text></View>{item.rich.places ? <View style={styles.infoChip}><Users color={colors.forest} size={13} /><Text style={styles.infoChipText}>{item.rich.places}</Text></View> : null}</View>
-              <Text style={styles.cardMeta}>{item.rich.goal}</Text><Text style={styles.cardMeta}>{item.rich.dates}{item.people !== undefined ? ` · ${item.people} joined` : ''}</Text>
+              <Text style={styles.cardMeta}>{item.rich.goal} · {item.rich.dates}{item.people !== undefined ? ` · ${item.people} joined` : ''}</Text>
             </View> : <View style={styles.cardRow}>
               {item.category === 'personal' ? <View style={styles.personalIcon}><Footprints color={colors.forest} size={22} /></View> : <ChallengeArt template={item.art} size={46} />}
               <View style={styles.cardCopy}><Text style={styles.cardTitle} numberOfLines={2}>{item.title}</Text><Text style={styles.cardMeta}>{item.meta}</Text></View>
@@ -175,9 +175,8 @@ export default function ChallengesRoute() {
           </Pressable>)}
         </View>;
       })}
-      {!shown.length && !loading && account ? <StatePanel title={tab === 'mine' ? 'Nothing here yet' : 'No challenges to discover here'} body={tab === 'mine' ? 'Challenges you join show up here with your progress.' : 'Start one for friends or a community, or join with a code.'} action={<ActionButton label="Create a challenge" onPress={() => router.push('/community-challenges/new')} />} /> : null}
-      {isSponsor && __DEV__ ? <Pressable accessibilityRole="button" onPress={() => router.push('/test-challenges')} style={styles.devLink}><Text style={styles.devLinkText}>Developer tools: quick test challenges (never counted in achievements or rewards)</Text></Pressable> : null}
-      <Text style={styles.privacy}>Only steps your phone recorded count toward rewards. Hand-entered steps never do.</Text>
+      {!shown.length && !loading && account ? <StatePanel title={tab === 'mine' ? 'No challenges yet' : 'Nothing to discover yet'} body="" action={<ActionButton label="Create a challenge" onPress={() => router.push('/community-challenges/new')} />} /> : null}
+      {isSponsor && __DEV__ ? <Pressable accessibilityRole="button" onPress={() => router.push('/test-challenges')} style={styles.devLink}><Text style={styles.devLinkText}>Test challenges</Text></Pressable> : null}
     </ScrollView>
   </SafeAreaView>;
 }

@@ -56,11 +56,11 @@ export default function Friends() {
       <Pressable accessibilityRole="button" accessibilityLabel="Back" onPress={() => router.back()} style={styles.back}><ArrowLeft color={colors.forest} size={22} /></Pressable>
       <Text style={styles.eyebrow}>WALK TOGETHER</Text>
       <Text style={styles.heading}>Friends</Text>
-      {signedIn === false ? <StatePanel title="Add friends with a Walk account" body={ACCOUNT_REASONS.friends} action={<View style={{ gap: 10 }}><ActionButton label="Create account" onPress={() => router.push(accountHref('friends', '/friends'))} /><ActionButton label="Sign in" tone="light" onPress={() => router.push(accountHref('friends', '/friends', 'login'))} /></View>} /> : null}
+      {signedIn === false ? <StatePanel title="Add friends" body={ACCOUNT_REASONS.friends} action={<View style={{ gap: 10 }}><ActionButton label="Create account" onPress={() => router.push(accountHref('friends', '/friends'))} /><ActionButton label="Sign in" tone="light" onPress={() => router.push(accountHref('friends', '/friends', 'login'))} /></View>} /> : null}
       {signedIn ? <>
         <Text style={styles.label}>Find a friend by handle</Text>
         <View style={styles.searchRow}><TextInput accessibilityLabel="Friend handle" value={query} onChangeText={value => { setQuery(value); setResults(null); }} autoCapitalize="none" autoCorrect={false} placeholder="@handle (3+ letters)" placeholderTextColor={colors.muted} style={styles.input} returnKeyType="search" onSubmitEditing={search} /><ActionButton label="Search" disabled={query.trim().replace('@', '').length < 3} onPress={search} /></View>
-        {results && results.length === 0 ? <Text style={styles.small}>No one found. Hidden people need their exact handle.</Text> : null}
+        {results && results.length === 0 ? <Text style={styles.small}>No one found</Text> : null}
         {results?.map(person => <View key={person.userId} style={styles.row}><Avatar name={person.displayName} size={38} /><View style={{ flex: 1 }}><Text style={styles.name}>{person.displayName}</Text><Text style={styles.small}>@{person.handle}</Text></View>
           {person.relation === 'none' || person.relation === 'incoming' ? <ActionButton label={person.relation === 'incoming' ? 'Accept' : 'Add'} onPress={() => run(async () => { await apiRequest('/v1/friends/requests', { method: 'POST', body: JSON.stringify({ handle: person.handle }) }); setResults(null); }, person.relation === 'incoming' ? 'You are now friends.' : 'Request sent.')} /> : <Text style={styles.small}>{person.relation === 'friends' ? 'Friends' : person.relation === 'requested' ? 'Requested' : 'Not accepted'}</Text>}</View>)}
         {message ? <Text accessibilityRole="alert" style={styles.ok}>{message}</Text> : null}
@@ -72,7 +72,7 @@ export default function Friends() {
         {state?.outgoing.length ? <Text style={styles.small}>Waiting for a reply from {state.outgoing.map(p => `@${p.handle}`).join(', ')}.</Text> : null}
 
         <Text style={styles.section}>This week with friends</Text>
-        {board && board.friendCount === 0 ? <StatePanel title="No friends yet" body="Add a friend by handle to compare weekly steps and invite each other." /> : null}
+        {board && board.friendCount === 0 ? <StatePanel title="No friends yet" body="" /> : null}
         {board && board.friendCount > 0 ? <>
           {board.entries.map(entry => <View key={entry.userId} style={[styles.row, entry.isYou && styles.rowYou]} accessible accessibilityLabel={`Rank ${entry.rank}, ${entry.displayName}, ${formatSteps(entry.steps)} steps`}>
             <Text style={styles.rank}>{entry.hasData ? entry.rank : '–'}</Text><Avatar name={entry.displayName} size={34} /><View style={{ flex: 1 }}><Text style={styles.name}>{entry.displayName}{entry.isYou ? ' (you)' : ''}</Text><Text style={styles.small}>@{entry.handle} · {entry.hasData ? `${entry.days} day${entry.days === 1 ? '' : 's'} shared` : 'no data yet'}</Text></View><Text style={styles.value}>{entry.hasData ? formatSteps(entry.steps) : '—'}</Text></View>)}
@@ -83,8 +83,8 @@ export default function Friends() {
           <ActionButton label="Remove" tone="light" onPress={() => run(() => apiRequest(`/v1/friends/${person.userId}`, { method: 'DELETE' }), 'Friend removed.')} /></View>)}</> : null}
 
         {state ? <><Text style={styles.section}>Privacy</Text>
-          <View style={styles.switchRow}><View style={{ flex: 1 }}><Text style={styles.name}>Let people find me by handle</Text><Text style={styles.small}>Off: only someone who types your full handle can find you.</Text></View><Switch accessibilityLabel="Let people find me by handle" trackColor={{ true: colors.forest, false: '#C9D0C8' }} thumbColor={state.settings.discoverable ? colors.lime : '#F4F3EC'} value={state.settings.discoverable} onValueChange={value => run(() => apiRequest('/v1/friends/settings', { method: 'PUT', body: JSON.stringify({ discoverable: value }) }))} /></View>
-          <View style={styles.switchRow}><View style={{ flex: 1 }}><Text style={styles.name}>Friends can see my steps</Text><Text style={styles.small}>Applies only if step sharing is on. Friends see weekly totals, never locations.</Text></View><Switch accessibilityLabel="Friends can see my steps" trackColor={{ true: colors.forest, false: '#C9D0C8' }} thumbColor={state.settings.friendsSeeSteps ? colors.lime : '#F4F3EC'} value={state.settings.friendsSeeSteps} onValueChange={value => run(() => apiRequest('/v1/friends/settings', { method: 'PUT', body: JSON.stringify({ friendsSeeSteps: value }) }))} /></View></> : null}
+          <View style={styles.switchRow}><View style={{ flex: 1 }}><Text style={styles.name}>Let people find me by handle</Text><Text style={styles.small}>Off: exact handle only</Text></View><Switch accessibilityLabel="Let people find me by handle" trackColor={{ true: colors.forest, false: '#C9D0C8' }} thumbColor={state.settings.discoverable ? colors.lime : '#F4F3EC'} value={state.settings.discoverable} onValueChange={value => run(() => apiRequest('/v1/friends/settings', { method: 'PUT', body: JSON.stringify({ discoverable: value }) }))} /></View>
+          <View style={styles.switchRow}><View style={{ flex: 1 }}><Text style={styles.name}>Friends can see my steps</Text><Text style={styles.small}>Weekly totals only, never location</Text></View><Switch accessibilityLabel="Friends can see my steps" trackColor={{ true: colors.forest, false: '#C9D0C8' }} thumbColor={state.settings.friendsSeeSteps ? colors.lime : '#F4F3EC'} value={state.settings.friendsSeeSteps} onValueChange={value => run(() => apiRequest('/v1/friends/settings', { method: 'PUT', body: JSON.stringify({ friendsSeeSteps: value }) }))} /></View></> : null}
       </> : null}
     </KeyboardAwareScrollView>
   </SafeAreaView>;

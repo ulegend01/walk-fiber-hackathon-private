@@ -33,14 +33,14 @@ export function SharingPanel({ activity, onChange, onState }: { activity: Activi
   return <View style={styles.panel}>
     <View style={styles.panelRow}>
       <View style={styles.panelCopy}>
-        <Text style={styles.panelTitle}>Share my daily steps</Text>
-        <Text style={styles.panelBody}>{blocked ? 'Paused on this account: this phone’s steps belong to another Walk account.' : paused ? 'Paused: Walk cannot read your steps, so nothing new is shared. Your earlier shared totals stay. Allow step access, then turn sharing back on.' : active ? 'On: members of your communities see your daily totals. Social only, never used for rewards.' : 'Off: nobody sees your steps, so you are not counted in community totals or rankings. Turning it on shares only daily totals; turning it off deletes them.'}</Text>
+        <Text style={styles.panelTitle}>Share my steps</Text>
+        <Text style={styles.panelBody}>{blocked ? 'Paused: this phone belongs to another account.' : paused ? 'Paused: allow step access to resume.' : active ? 'On: your daily totals are visible to your communities.' : 'Off: only daily totals are shared if you turn this on. Turning it off deletes them.'}</Text>
       </View>
       <Switch accessibilityLabel="Share my daily steps with my communities" disabled={busy || state === null || Boolean(blocked)} value={active} onValueChange={value => { if (value && !canRead) { setAskAccess(true); return; } void run(() => setSharing(value, activity.totals, activity.today)); }} trackColor={{ true: colors.forest, false: '#C9D0C8' }} thumbColor={active ? colors.lime : '#F4F3EC'} />
     </View>
     {askAccess && !blocked && !canRead ? <View style={styles.notice}>
       <Text style={styles.noticeTitleText}>Connect your activity</Text>
-      <Text style={styles.noticeText}>{activity.access === 'unavailable' ? 'Health Connect is not available on this phone, so Walk cannot read your steps to share them.' : 'Allow Walk to read your steps so you can contribute to community goals, join challenges and share your progress with friends. You stay in control of what is shared.'}</Text>
+      <Text style={styles.noticeText}>{activity.access === 'unavailable' ? 'Health Connect is not available on this phone.' : 'Allow step access to share. You control what is shared.'}</Text>
       {activity.access !== 'unavailable' ? <Pressable accessibilityRole="button" disabled={activity.requesting} onPress={() => void (activity.requestDenied ? activity.openSettings() : activity.refresh(true))} style={styles.noticeButton}><Text style={styles.noticeButtonText}>{activity.requestDenied ? 'Open Health Connect settings' : 'Connect Health Connect'}</Text></Pressable> : null}
       {activity.permissionError ? <Text style={styles.noticeText}>{activity.permissionError}</Text> : null}
       <Pressable accessibilityRole="button" onPress={() => setAskAccess(false)} style={styles.noticeLink}><Text style={styles.noticeLinkText}>Not now</Text></Pressable>
@@ -55,7 +55,7 @@ export function SharingPanel({ activity, onChange, onState }: { activity: Activi
         <Text style={styles.noticeText}>{'• Untouched either way: your fitness history on this phone, each account’s wallet, rewards, reward evidence, challenges and achievements.'}</Text>
         <Text style={styles.noticeText}>{'• New or replacement phone: it starts from its own Health Connect data and you can connect it to your account here. Automatic recovery for a lost or replaced phone is not built yet: the old phone’s link is not removed for you, and nothing is deleted.'}</Text>
         <Text style={styles.noticeText}>{'• Only do this if the phone really belongs to this account. Moving history that was already shared to another account is not possible in the app.'}</Text>
-        <Pressable accessibilityRole="button" onPress={() => void run(async () => { await relinkToCurrentAccount(); })} style={styles.noticeButton}><Text style={styles.noticeButtonText}>Connect this phone’s activity to this account</Text></Pressable>
+        <Pressable accessibilityRole="button" onPress={() => void run(async () => { await relinkToCurrentAccount(); })} style={styles.noticeButton}><Text style={styles.noticeButtonText}>Connect this phone</Text></Pressable>
       </View> : null}
     </View> : state?.device === 'linked-to-you' && state.firstDate ? <Text style={styles.panelBody}>This phone’s steps are linked to this account{state.firstDate > new Date().toISOString().slice(0, 10) ? `, starting ${state.firstDate}` : ''}.</Text> : null}
     {error ? <Text accessibilityRole="alert" style={styles.error}>{error}</Text> : null}
@@ -69,12 +69,12 @@ export function GoalEditor({ communityId }: { communityId: string }) {
   async function save(clear: boolean) {
     setMessage('');
     const steps = clear ? null : Number(value.replace(/[, ]/g, ''));
-    try { await apiRequest(`/v1/communities/${communityId}/goal`, { method: 'PUT', body: JSON.stringify({ weeklySteps: steps }) }); setMessage(clear ? 'Goal removed.' : 'Weekly goal saved.'); if (clear) setValue(''); }
+    try { await apiRequest(`/v1/communities/${communityId}/goal`, { method: 'PUT', body: JSON.stringify({ weeklySteps: steps }) }); setMessage(clear ? 'Removed' : 'Saved'); if (clear) setValue(''); }
     catch (caught) { setMessage(caught instanceof Error ? caught.message : 'Could not save the goal.'); }
   }
   return <View style={styles.panel}>
-    <Text style={styles.panelTitle}>Weekly community goal</Text>
-    <Text style={styles.panelBody}>The milestone your community works toward each week: combined steps from members who share, counted Monday to Sunday.</Text>
+    <Text style={styles.panelTitle}>Weekly goal</Text>
+    <Text style={styles.panelBody}>Combined weekly steps, Monday to Sunday.</Text>
     <TextInput accessibilityLabel="Weekly community goal in steps" keyboardType="number-pad" onChangeText={setValue} placeholder="e.g. 100000" placeholderTextColor={colors.muted} style={styles.input} value={value} />
     <View style={{ flexDirection: 'row', gap: 8, marginTop: 10 }}>
       <Pressable accessibilityRole="button" onPress={() => void save(false)} style={[styles.noticeButton, { flex: 1, marginTop: 0 }]}><Text style={styles.noticeButtonText}>Save goal</Text></Pressable>
@@ -127,24 +127,24 @@ export function CommunityMovement({ communityId, today, canSetGoal }: { communit
         <Text style={styles.heroLabel}>combined steps · {data.sharingCount} of {data.memberCount} member{data.memberCount === 1 ? '' : 's'} with steps{data.noDataCount ? ` (${data.noDataCount} sharing, none yet)` : ''}</Text>
         {data.changePercent !== null && data.previousTotal !== null
           ? <Text style={styles.heroNote}>{data.changePercent >= 0 ? '+' : ''}{data.changePercent}% vs {data.weekComplete ? 'the week before' : `the same ${data.elapsedDays} day${data.elapsedDays === 1 ? '' : 's'} last week`} ({formatSteps(data.previousTotal)})</Text>
-          : <Text style={styles.heroNote}>No shared steps from last week to compare with.</Text>}
+          : <Text style={styles.heroNote}>No data last week</Text>}
         {goalFraction !== null ? <><View style={styles.heroTrack}><View style={[styles.heroFill, { width: `${Math.round(goalFraction * 100)}%` }]} /></View><Text style={styles.heroNote}>Weekly goal: {formatSteps(data.total)} of {formatSteps(data.goalSteps!)} steps ({Math.round(goalFraction * 100)}%)</Text></> : null}
       </View>
-      {data.dataState === 'nobody-sharing' ? <StatePanel title="Nobody is sharing steps yet" body="Nothing is hidden or zero here: no member has turned on step sharing. Members can do it in the Social tab." /> : null}
-      {data.dataState === 'sharing-but-no-data-yet' ? <StatePanel title="Sharing is on, but no steps have arrived for this week" body="Open Walk on a phone with step access so it can sync. This is missing data, not zero steps." /> : null}
-      {data.myEntry && data.myEntry.state === 'recorded' ? <Text style={styles.mine}>Your contribution: {formatSteps(data.myEntry.steps)} steps · rank {data.myEntry.rank}</Text> : data.myEntry ? <Text style={styles.sub}>{mine?.device === 'linked-elsewhere' ? `Your sharing is paused: this phone’s activity is connected to ${mine.linkedHandle ? '@' + mine.linkedHandle : 'another account'}, so you aren’t ranked.` : mine && !mine.enabled ? 'You’re not sharing, so you aren’t ranked.' : 'Sharing is on, but no steps have arrived for this week, so you aren’t ranked.'}</Text> : <Text style={styles.sub}>You’re not counted yet. Turn on step sharing in the Social tab to contribute.</Text>}
+      {data.dataState === 'nobody-sharing' ? <StatePanel title="Nobody is sharing steps yet" body="No one is sharing steps yet" /> : null}
+      {data.dataState === 'sharing-but-no-data-yet' ? <StatePanel title="Sharing is on, but no steps have arrived for this week" body="Waiting for synced steps" /> : null}
+      {data.myEntry && data.myEntry.state === 'recorded' ? <Text style={styles.mine}>Your contribution: {formatSteps(data.myEntry.steps)} steps · rank {data.myEntry.rank}</Text> : data.myEntry ? <Text style={styles.sub}>{mine?.device === 'linked-elsewhere' ? `Your sharing is paused: this phone’s activity is connected to ${mine.linkedHandle ? '@' + mine.linkedHandle : 'another account'}, so you aren’t ranked.` : mine && !mine.enabled ? 'You’re not sharing, so you aren’t ranked.' : 'Sharing is on, but no steps have arrived for this week, so you aren’t ranked.'}</Text> : <Text style={styles.sub}>Turn on sharing to join in</Text>}
       {data.entries.map(entry => <View key={entry.user_id} style={[styles.row, entry.is_you && styles.rowYou]} accessible accessibilityLabel={`Rank ${entry.rank}, ${entry.display_name}, ${entry.state === 'recorded' ? `${formatSteps(entry.steps)} steps` : 'no data yet'}`}>
         <Text style={styles.rank}>{entry.state === 'recorded' ? entry.rank : '–'}</Text><Avatar name={entry.display_name} size={34} />
         <View style={styles.rowCopy}><Text style={styles.name}>{entry.display_name}{entry.is_you ? ' (you)' : ''}</Text><Text style={styles.sub}>@{entry.handle} · {entry.state === 'recorded' ? `${entry.active_days} day${entry.active_days === 1 ? '' : 's'} shared` : 'no data yet this week'}</Text></View>
         <Text style={styles.steps}>{entry.state === 'recorded' ? formatSteps(entry.steps) : '—'}</Text>
       </View>)}
       {data.notSharing > 0 ? <Text style={styles.sub}>{data.notSharing} member{data.notSharing === 1 ? ' has' : 's have'} not turned on sharing and {data.notSharing === 1 ? 'is' : 'are'} not counted.</Text> : null}
-      <Text style={styles.sub}>Self-reported daily totals from members’ phones, week boundaries Monday to Sunday. Not verified and never used for rewards.</Text>
+      <Text style={styles.sub}>Self-reported totals. Not verified; never used for rewards.</Text>
       <Text style={[styles.panelTitle, { marginTop: 18 }]}>Community milestones</Text>
       <View style={styles.panel}>
         <Text style={styles.panelBody}>{formatSteps(data.milestones.lifetimeSteps)} steps together since members joined{data.milestones.next ? `. Next milestone: ${formatSteps(data.milestones.next)} (${formatSteps(data.milestones.next - data.milestones.lifetimeSteps)} to go).` : '.'}</Text>
-        {data.milestones.reached.length ? <Text style={styles.panelBody}>Reached: {data.milestones.reached.map(formatSteps).join(' · ')}</Text> : <Text style={styles.panelBody}>No step milestone reached yet. The first is 100k.</Text>}
-        {data.milestones.goalReachedThisWeek ? <Text style={styles.panelBody}>Weekly goal reached this week.</Text> : null}
+        {data.milestones.reached.length ? <Text style={styles.panelBody}>Reached: {data.milestones.reached.map(formatSteps).join(' · ')}</Text> : <Text style={styles.panelBody}>First milestone: 100k</Text>}
+        {data.milestones.goalReachedThisWeek ? <Text style={styles.panelBody}>Weekly goal reached</Text> : null}
         {data.milestones.completedChallenges.map(c => <Text key={c.id} style={styles.panelBody}>Challenge completed: {c.title}</Text>)}
       </View>
       {data.testChallenges.length ? <>
@@ -154,7 +154,7 @@ export function CommunityMovement({ communityId, today, canSetGoal }: { communit
           <Text style={styles.panelBody}>{race.kind === 'team' ? `Team · ${formatSteps(race.teamSteps ?? 0)} of ${formatSteps(race.targetSteps)} steps` : `Race · first to ${formatSteps(race.targetSteps)}`} · {race.participantCount} joined · {race.state} · development only</Text>
         </Pressable>)}
       </> : null}
-    </> : !error ? <StatePanel title="Loading this week" body="Fetching shared totals…" /> : null}
+    </> : !error ? <StatePanel title="Loading this week" body="" /> : null}
     {canSetGoal ? <GoalEditor communityId={communityId} /> : null}
   </View>;
 }

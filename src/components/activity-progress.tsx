@@ -24,10 +24,10 @@ export function ActivityProgress({ activity, phoneNew, target, milestones, cumul
   const rows: { label: string; value: string; tone?: 'good' | 'wait' | 'bad' | 'new' }[] = [{ label: 'Counts toward rewards', value: `${counted.toLocaleString()} steps`, tone: 'good' }];
   if (activity?.pendingSteps) rows.push({ label: 'Waiting for the sponsor to review', value: `${activity.pendingSteps.toLocaleString()} steps`, tone: 'wait' });
   if (activity?.rejectedSteps) rows.push({ label: 'Not accepted', value: `${activity.rejectedSteps.toLocaleString()} steps (${activity.rejectedCount} ${activity.rejectedCount === 1 ? 'submission' : 'submissions'})`, tone: 'bad' });
-  if (phoneNew && phoneNew > 0 && activity?.canSubmitMore !== false) rows.push({ label: 'New on this phone, not shared yet', value: `about ${phoneNew.toLocaleString()} steps`, tone: 'new' });
+  if (phoneNew && phoneNew > 0 && activity?.canSubmitMore !== false) rows.push({ label: 'New on this phone, not shared yet', value: `~${phoneNew.toLocaleString()} steps`, tone: 'new' });
   const palette = { good: colors.forest, wait: '#B7791F', bad: '#B42318', new: colors.muted } as const;
   return <View style={styles.card}>
-    <Text style={styles.head}>YOUR ACTIVITY IN THIS CAMPAIGN</Text>
+    <Text style={styles.head}>YOUR ACTIVITY</Text>
     <Text style={styles.headline}>{headline}</Text>
     {rows.map(row => <View key={row.label} style={styles.row}><Text style={styles.label}>{row.label}</Text><Text style={[styles.value, { color: palette[row.tone ?? 'good'] }]}>{row.value}</Text></View>)}
     <Text style={styles.note}>{cumulative === false ? 'Only the highest milestone is paid. ' : ''}Steps count once the sponsor approves them. Sharing again sends only new activity; steps already shared are never counted twice.</Text>

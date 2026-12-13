@@ -32,8 +32,8 @@ export default function Feedback() {
       <Pressable accessibilityRole="button" accessibilityLabel="Back" onPress={() => router.back()} style={styles.back}><ArrowLeft color={colors.forest} size={22} /></Pressable>
       <Text style={styles.eyebrow}>EARLY TEST VERSION</Text>
       <Text style={styles.heading}>Send feedback</Text>
-      <Text style={styles.intro}>What broke, confused you or is missing? We get your message and app version, never your steps, location or contacts.</Text>
-      {signedIn === false ? <StatePanel title="Sign in to send feedback" body="Feedback is tied to your Walk account so we can follow up and limit spam." action={<ActionButton label="Sign in" onPress={() => router.push('/auth')} />} /> : null}
+      <Text style={styles.intro}>We get your message and app version, never your steps, location or contacts.</Text>
+      {signedIn === false ? <StatePanel title="Sign in to send feedback" body="Linked to your account." action={<ActionButton label="Sign in" onPress={() => router.push('/auth')} />} /> : null}
       {signedIn ? done ? <StatePanel title="Thank you" body="Your feedback was received." action={<ActionButton label="Done" onPress={() => router.back()} />} /> : <>
         <View style={styles.chips}>{CATEGORIES.map(item => <Pressable key={item.id} accessibilityRole="button" accessibilityState={{ selected: category === item.id }} onPress={() => setCategory(item.id)} style={[styles.chip, category === item.id && styles.chipOn]}><Text style={[styles.chipText, category === item.id && styles.chipTextOn]}>{item.label}</Text></Pressable>)}</View>
         <TextInput accessibilityLabel="Your feedback" value={message} onChangeText={setMessage} multiline maxLength={1500} placeholder="What happened? What did you expect?" placeholderTextColor={colors.muted} style={styles.input} />

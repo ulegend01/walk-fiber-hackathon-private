@@ -38,7 +38,7 @@ export default function Wallet() {
     return groupByDay(items);
   }, [data, filter]);
   function dismissDeposit(id: string) {
-    Alert.alert('Remove this deposit request?', 'Not paid yet. If it is still paid before it expires, the funds are credited.',
+    Alert.alert('Remove this request?', 'If it is paid before it expires, the funds are still credited.',
       [{ text: 'Keep', style: 'cancel' }, { text: 'Remove', style: 'destructive', onPress: () => { void apiRequest(`/v1/wallet/deposits/${id}/dismiss`, { method: 'POST', body: '{}' }).then(() => load()).catch(caught => setError(caught instanceof Error ? caught.message : 'Could not remove the request.')); } }]);
   }
   async function claim(challengeId: string) {
@@ -93,8 +93,8 @@ export default function Wallet() {
 
         {data.rewards ? <View style={styles.section}>
           <Text style={styles.sectionTitle}>Rewards</Text>
-          <Text style={styles.rowSub}>{data.claimableRewardsShannons && data.claimableRewardsShannons !== '0' ? `${ckb(data.claimableRewardsShannons)} ready to claim. ` : ''}Added to your wallet so far: {ckb(data.rewardsToWalletShannons ?? '0')} · paid over Fiber to your own wallet: {ckb(data.rewardsViaFiberShannons ?? '0')}</Text>
-          {data.rewards.length === 0 ? <Text style={styles.muted}>Join a sponsored challenge to earn test rewards.</Text> : null}
+          <Text style={styles.rowSub}>{data.claimableRewardsShannons && data.claimableRewardsShannons !== '0' ? `${ckb(data.claimableRewardsShannons)} to claim · ` : ''}Wallet {ckb(data.rewardsToWalletShannons ?? '0')} · Fiber {ckb(data.rewardsViaFiberShannons ?? '0')}</Text>
+          {data.rewards.length === 0 ? <Text style={styles.muted}>No rewards yet</Text> : null}
           {data.rewards.map(r => <RewardRow key={r.challengeId} item={r} busy={busy} mask={mask} onClaim={item => void claim(item.challengeId)} />)}
         </View> : rewardsCount ? <View style={styles.section}>
           <Text style={styles.sectionTitle}>Rewards</Text>
@@ -110,9 +110,9 @@ export default function Wallet() {
             {group.items.map(t => { const delta = BigInt(t.deltaShannons); return <Pressable key={t.id} style={styles.row} onPress={() => router.push({ pathname: '/wallet-transaction', params: { id: t.id } })}>
               <TxIcon kind={t.kind} /><View style={{ flex: 1 }}><Text style={styles.rowTitle}>{kindLabel(t.kind)}</Text><Text style={styles.rowSub} numberOfLines={1}>{t.title ? `${t.title} · ` : ''}{new Date(t.at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</Text></View>
               <View style={{ alignItems: 'flex-end' }}><Text style={[styles.rowAmount, { color: delta < 0n ? '#9B2C2C' : colors.moss }]}>{mask(`${delta > 0n ? '+' : ''}${ckb(delta)}`)}</Text><Text style={styles.rowSub}>{t.status === 'pending' ? 'In progress' : t.status === 'returned' ? 'Returned' : 'Completed'}</Text></View><ChevronRight color={colors.muted} size={16} /></Pressable>; })}</View>)
-            : <View style={styles.empty}><Text style={styles.emptyTitle}>{filter === 'all' ? 'No transactions yet' : 'Nothing here yet'}</Text><Text style={styles.muted}>{filter === 'all' ? 'Deposits, rewards and withdrawals will appear here.' : 'Try another filter.'}</Text></View>}
+            : <View style={styles.empty}><Text style={styles.emptyTitle}>{filter === 'all' ? 'No transactions yet' : 'Nothing here'}</Text></View>}
         </View>
-        <Pressable onPress={() => router.push('/wallet-info')} style={styles.footer}><Text style={styles.footerText}>Custodial testnet wallet · no real-world value</Text><Text style={styles.footerLink}>Learn more</Text></Pressable>
+        <Pressable onPress={() => router.push('/wallet-info')} style={styles.footer}><Text style={styles.footerText}>Testnet wallet · no real value</Text><Text style={styles.footerLink}>Details</Text></Pressable>
       </>}
     </ScrollView>
   </SafeAreaView>;

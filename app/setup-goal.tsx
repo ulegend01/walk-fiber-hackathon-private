@@ -28,7 +28,7 @@ export default function SetupGoal() {
     <Text style={styles.logo}>walk.</Text>
     <View style={styles.dots}>{[0, 1, 2].map(i => <View key={i} style={[styles.dot, i <= 1 && styles.dotOn]} />)}</View>
     <Text style={styles.title}>Your daily goal</Text>
-    <Text style={styles.sub}>How many steps a day? You can change it any time.</Text>
+    <Text style={styles.sub}>Daily step goal</Text>
     <GoalPicker initial={initial} onChange={setGoal} />
     {error ? <Text accessibilityRole="alert" style={styles.error}>{error}</Text> : null}
     <View style={styles.cta}><ActionButton busy={busy} disabled={!goal} label="Continue" onPress={next} /></View>

@@ -65,42 +65,42 @@ export default function Home() {
           <Ring fraction={fraction} />
           <View style={styles.ringCenter} accessible accessibilityLabel={`${formatSteps(steps)} steps today, ${Math.round(fraction * 100)} percent of your ${formatSteps(goal)} goal`}>
             <Text style={styles.steps}>{todayRow ? formatSteps(steps) : '—'}</Text>
-            <Text style={styles.stepsLabel}>steps today</Text>
+            <Text style={styles.stepsLabel}>steps</Text>
           </View>
         </View>
-        <Text style={styles.goalLine}>{!todayRow ? (noAccess ? 'Walk cannot read your steps right now' : access === 'granted' ? 'Health Connect has no steps for today yet' : 'Waiting for your first sync') : steps >= goal ? `Goal reached${steps > goal ? ` · ${formatSteps(steps - goal)} over` : ''}` : `${formatSteps(goal - steps)} to go · ${Math.round(fraction * 100)}% of ${formatSteps(goal)}`}</Text>
-        {todayRow && yesterday ? <Text style={styles.compare}>{steps >= yesterday.steps ? `${formatSteps(steps - yesterday.steps)} more than all of yesterday (${formatSteps(yesterday.steps)})` : `Yesterday you took ${formatSteps(yesterday.steps)} steps in total`}</Text> : null}
+        <Text style={styles.goalLine}>{!todayRow ? (noAccess ? 'Steps unavailable' : access === 'granted' ? 'No steps yet' : 'Waiting for sync') : steps >= goal ? 'Goal reached' : `${formatSteps(goal - steps)} to go`}</Text>
+        {todayRow && yesterday ? <Text style={styles.compare}>{steps >= yesterday.steps ? `+${formatSteps(steps - yesterday.steps)} vs yesterday` : `Yesterday ${formatSteps(yesterday.steps)}`}</Text> : null}
       </View>
 
       <View style={styles.tiles}>
-        <Tile label="Day streak" value={String(streak)} sub={streak ? 'meeting your goal' : 'meet your goal today'} />
-        <Tile label="Distance" value={todayRow ? `≈ ${estimateDistanceKm(steps).toLocaleString(undefined, { maximumFractionDigits: 1 })} km` : '—'} sub="estimated from steps" />
-        <Tile label="Energy" value={todayRow ? `≈ ${estimateKcal(steps)}` : '—'} sub="kcal, estimated" />
+        <Tile label="Streak" value={String(streak)} />
+        <Tile label="Distance" value={todayRow ? `${estimateDistanceKm(steps).toLocaleString(undefined, { maximumFractionDigits: 1 })} km` : '—'} />
+        <Tile label="kcal" value={todayRow ? String(estimateKcal(steps)) : '—'} />
       </View>
 
-      <SectionTitle aside={<Link href="/activity" style={styles.link}>See all</Link>}>Last 7 days</SectionTitle>
+      <SectionTitle aside={<Link href="/activity" style={styles.link}>All</Link>}>This week</SectionTitle>
       <View style={styles.card}>
         <BarChart height={110} goal={goal} selected={today} bars={week.map(day => ({ key: day.localDate, label: new Date(`${day.localDate}T12:00:00`).toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'short' }), sublabel: new Date(`${day.localDate}T12:00:00`).toLocaleDateString(undefined, { weekday: 'narrow' }), value: day.steps, recorded: day.recorded, goalMet: day.recorded && day.steps >= (day.goal ?? goal) }))} />
-        <Text style={styles.cardNote}>{weekSummary.knownDays ? `${formatSteps(weekSummary.total)} steps · avg ${formatSteps(weekSummary.average)}/day · goal reached ${weekSummary.goalDays} of ${weekSummary.knownDays} days` : 'No steps stored yet this week.'}</Text>
+        <Text style={styles.cardNote}>{weekSummary.knownDays ? `Avg ${formatSteps(weekSummary.average)} · goal ${weekSummary.goalDays}/${weekSummary.knownDays} days` : 'No steps yet'}</Text>
       </View>
 
-      <SectionTitle aside={<Link href="/challenges" style={styles.link}>Browse</Link>}>Your challenges</SectionTitle>
+      <SectionTitle aside={<Link href="/challenges" style={styles.link}>Find</Link>}>Challenges</SectionTitle>
       {active.length ? active.map(({ challenge, template, progress }) => <View key={challenge.id} style={styles.card}>
         <Text style={styles.cardTitle}>{challenge.title}</Text>
         <View style={styles.track}><View style={[styles.fill, { width: `${Math.round(progress.fraction * 100)}%` }]} /></View>
-        <Text style={styles.cardNote}>{progress.done ? 'Completed' : progress.expired ? 'Ended without reaching the target' : `${formatSteps(progress.value)} of ${formatSteps(progress.target)} ${template.unit} · ${progress.daysLeft} day${progress.daysLeft === 1 ? '' : 's'} left`}</Text>
-      </View>) : <StatePanel title="No active challenge" body="Pick a free challenge or join a sponsored one." action={<Link href="/challenges" style={styles.link}>Find a challenge</Link>} />}
+        <Text style={styles.cardNote}>{progress.done ? 'Completed' : progress.expired ? 'Ended' : `${formatSteps(progress.value)} / ${formatSteps(progress.target)} · ${progress.daysLeft}d left`}</Text>
+      </View>) : <StatePanel title="No challenge yet" body="" action={<Link href="/challenges" style={styles.link}>Find a challenge</Link>} />}
 
       {nextAchievement ? <>
-        <SectionTitle aside={<Link href="/profile" style={styles.link}>All</Link>}>Next achievement</SectionTitle>
-        <View style={styles.card}><Text style={styles.cardTitle}>{nextAchievement.title}</Text><Text style={styles.cardNote}>{nextAchievement.body} · {nextAchievement.hint}</Text><View style={styles.track}><View style={[styles.fill, { width: `${Math.round(nextAchievement.progress * 100)}%` }]} /></View></View>
+        <SectionTitle aside={<Link href="/profile" style={styles.link}>All</Link>}>Next badge</SectionTitle>
+        <View style={styles.card}><Text style={styles.cardTitle}>{nextAchievement.title}</Text><Text style={styles.cardNote}>{nextAchievement.hint}</Text><View style={styles.track}><View style={[styles.fill, { width: `${Math.round(nextAchievement.progress * 100)}%` }]} /></View></View>
       </> : null}
     </ScrollView>
   </SafeAreaView>;
 }
 
-function Tile({ label, value, sub }: { label: string; value: string; sub: string }) {
-  return <View style={styles.tile}><Text style={styles.tileValue}>{value}</Text><Text style={styles.tileLabel}>{label}</Text><Text style={styles.tileSub}>{sub}</Text></View>;
+function Tile({ label, value }: { label: string; value: string }) {
+  return <View style={styles.tile}><Text style={styles.tileValue}>{value}</Text><Text style={styles.tileLabel}>{label}</Text></View>;
 }
 
 const styles = StyleSheet.create({
@@ -115,7 +115,7 @@ const styles = StyleSheet.create({
   steps: { color: '#FFFFFF', fontSize: 40, fontWeight: '900', letterSpacing: -1.5 }, stepsLabel: { color: colors.lime, fontSize: 12, fontWeight: '800' },
   goalLine: { color: '#FFFFFF', fontSize: 14, fontWeight: '800', marginTop: 14 }, compare: { color: '#BCD0C4', fontSize: 12, marginTop: 4 },
   tiles: { flexDirection: 'row', gap: 8, marginTop: 12 }, tile: { backgroundColor: '#FFFEFA', borderColor: colors.border, borderRadius: 14, borderWidth: 1, flex: 1, padding: 12 },
-  tileValue: { color: colors.ink, fontSize: 16, fontWeight: '900' }, tileLabel: { color: colors.ink, fontSize: 11, fontWeight: '800', marginTop: 2 }, tileSub: { color: colors.muted, fontSize: 9, marginTop: 2 },
+  tileValue: { color: colors.ink, fontSize: 16, fontWeight: '900' }, tileLabel: { color: colors.muted, fontSize: 12, fontWeight: '800', marginTop: 2 }, tileSub: { color: colors.muted, fontSize: 9, marginTop: 2 },
   card: { backgroundColor: '#FFFEFA', borderColor: colors.border, borderRadius: 16, borderWidth: 1, marginBottom: 10, padding: 14 }, cardTitle: { color: colors.ink, fontSize: 15, fontWeight: '900' }, cardNote: { color: colors.muted, fontSize: 12, lineHeight: 17, marginTop: 8 },
   track: { backgroundColor: '#E3E8DD', borderRadius: 4, height: 7, marginTop: 10, overflow: 'hidden' }, fill: { backgroundColor: colors.moss, height: '100%' },
   link: { color: colors.forest, fontSize: 13, fontWeight: '900', textDecorationLine: 'underline' },

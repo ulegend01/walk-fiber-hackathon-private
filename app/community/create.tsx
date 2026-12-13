@@ -28,12 +28,12 @@ export default function CommunityCreateRoute() {
   }
   return <SafeAreaView edges={['top']} style={styles.screen}><ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
     <Pressable accessibilityRole="button" onPress={() => router.back()} style={styles.back}><Text style={styles.backText}>‹  Community</Text></Pressable>
-    <Text style={styles.eyebrow}>A PLACE TO MOVE TOGETHER</Text><Text style={styles.title}>Create your circle</Text><Text style={styles.intro}>Choose the people who can find it. You can change the details later.</Text>
+    <Text style={styles.eyebrow}>A PLACE TO MOVE TOGETHER</Text><Text style={styles.title}>Create your circle</Text><Text style={styles.intro}>Who can find it?</Text>
     <Text style={styles.label}>Community name</Text><TextInput accessibilityLabel="Community name" autoCapitalize="words" maxLength={60} onChangeText={setName} placeholder="Weekend walkers" placeholderTextColor={colors.muted} style={styles.input} value={name}/>
-    <Text style={styles.label}>What brings everyone together?</Text><TextInput accessibilityLabel="Community description" multiline maxLength={300} onChangeText={setDescription} placeholder="A little movement and good company." placeholderTextColor={colors.muted} style={[styles.input, styles.multiline]} value={description}/>
+    <Text style={styles.label}>About</Text><TextInput accessibilityLabel="Community description" multiline maxLength={300} onChangeText={setDescription} placeholder="A little movement and good company." placeholderTextColor={colors.muted} style={[styles.input, styles.multiline]} value={description}/>
     <Text style={styles.label}>Who can find this group?</Text>
-    {(['private', 'public'] as const).map(value => <Pressable key={value} accessibilityRole="radio" accessibilityState={{ selected: visibility === value }} onPress={() => setVisibility(value)} style={[styles.option, visibility === value && styles.optionSelected]}><View style={[styles.radio, visibility === value && styles.radioSelected]}/><View style={styles.optionCopy}><Text style={styles.optionTitle}>{value === 'private' ? 'Private' : 'Public'}</Text><Text style={styles.optionBody}>{value === 'private' ? 'Only invited members can see this group.' : 'Walk members can discover and join this group.'}</Text></View></Pressable>)}
-    <Text style={styles.privacy}>Creating a community shares no steps.</Text>
+    {(['private', 'public'] as const).map(value => <Pressable key={value} accessibilityRole="radio" accessibilityState={{ selected: visibility === value }} onPress={() => setVisibility(value)} style={[styles.option, visibility === value && styles.optionSelected]}><View style={[styles.radio, visibility === value && styles.radioSelected]}/><View style={styles.optionCopy}><Text style={styles.optionTitle}>{value === 'private' ? 'Private' : 'Public'}</Text><Text style={styles.optionBody}>{value === 'private' ? 'Invite only' : 'Anyone on Walk can join'}</Text></View></Pressable>)}
+    <Text style={styles.privacy}>Creating shares no steps</Text>
     {error ? <Text accessibilityRole="alert" style={styles.error}>{error}</Text> : null}
     <ActionButton busy={busy} disabled={name.trim().length < 3} label="Create community" onPress={create}/>
   </ScrollView></SafeAreaView>;

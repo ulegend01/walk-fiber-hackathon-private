@@ -11,7 +11,7 @@ export function EventSummary({ detail, joined, organizer = false }: { detail: De
   const p = detail.reward_pool; const life = detail.lifecycle; const sum = detail.reward_summary;
   const pool = p?.known && p.poolShannons ? ckbText(p.poolShannons) : null;
   const left = p?.known && p.places ? `${p.placesLeft ?? 0} of ${p.places} places left` : null;
-  const joinLine = organizer ? 'You organise this campaign, so you cannot earn its rewards. Participation, funding and reviews are summarised below.' : joined ? 'You are in. Your progress and next milestone are below.' : life?.canJoin ? (left ? `Joining is open · ${left}` : 'Joining is open') : (life?.joinNote ?? '');
+  const joinLine = organizer ? 'Your campaign. Organisers can’t earn its rewards.' : joined ? 'You’re in' : life?.canJoin ? (left ? `Joining is open · ${left}` : 'Joining is open') : (life?.joinNote ?? '');
   return <View style={s.wrap}>
     <View style={s.poolRow}>
       <View style={{ flexGrow: 1, flexShrink: 1 }}><Text style={s.label}>TOTAL REWARDS TO WIN</Text><Text adjustsFontSizeToFit numberOfLines={1} style={s.pool}>{pool ?? ckbText(detail.reward_per_user ?? '0')}</Text></View>

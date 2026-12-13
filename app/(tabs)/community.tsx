@@ -81,10 +81,10 @@ export default function SocialRoute() {
         </View>
       </View>
 
-      {account === undefined && !loading && offline ? <StatePanel title="Can’t reach Walk" body="Friends and communities need a connection. You are still signed in, and your steps and goals keep working." action={<ActionButton label="Try again" onPress={() => void load(period)} />} /> : account === undefined ? <StatePanel title="Loading your communities" body="Checking your account…" /> : !account ? <StatePanel title="Walk together" body={ACCOUNT_REASONS.community} action={<View style={{ gap: 10 }}><ActionButton label="Create account" onPress={() => router.push(accountHref('community', '/(tabs)/community'))} /><ActionButton label="Sign in" tone="light" onPress={() => router.push(accountHref('community', '/(tabs)/community', 'login'))} /></View>} /> : <>
+      {account === undefined && !loading && offline ? <StatePanel title="Can’t reach Walk" body="Check your connection." action={<ActionButton label="Try again" onPress={() => void load(period)} />} /> : account === undefined ? <StatePanel title="Loading…" body="" /> : !account ? <StatePanel title="Walk together" body={ACCOUNT_REASONS.community} action={<View style={{ gap: 10 }}><ActionButton label="Create account" onPress={() => router.push(accountHref('community', '/(tabs)/community'))} /><ActionButton label="Sign in" tone="light" onPress={() => router.push(accountHref('community', '/(tabs)/community', 'login'))} /></View>} /> : <>
         <Pressable accessibilityRole="button" accessibilityLabel={friendsInfo?.incoming ? `Friends, ${friendsInfo.incoming} requests waiting` : 'Friends'} onPress={() => router.push('/friends')} style={styles.friendsRow}>
           <View style={styles.friendsIcon}><UserRoundPlus color={colors.forest} size={20} /></View>
-          <View style={{ flex: 1 }}><Text style={styles.friendsTitle}>Friends</Text><Text style={styles.friendsSub}>{friendsInfo ? `${friendsInfo.friends} friend${friendsInfo.friends === 1 ? '' : 's'} · find people by username` : 'Find people by username'}</Text></View>
+          <View style={{ flex: 1 }}><Text style={styles.friendsTitle}>Friends</Text><Text style={styles.friendsSub}>{friendsInfo ? `${friendsInfo.friends} friend${friendsInfo.friends === 1 ? '' : 's'}` : 'Find people'}</Text></View>
           {friendsInfo?.incoming ? <View style={styles.friendsBadge}><Text style={styles.friendsBadgeText}>{friendsInfo.incoming} request{friendsInfo.incoming === 1 ? '' : 's'}</Text></View> : null}
           <ChevronRight color={colors.muted} size={20} />
         </Pressable>
@@ -95,34 +95,34 @@ export default function SocialRoute() {
 
         {cards.length ? <View style={styles.summary}>
           <Text style={styles.summaryNumber}>{formatSteps(combined)}</Text>
-          <Text style={styles.summaryLabel}>steps from members who share, across your communities {periodLabel} (each person counted once)</Text>
+          <Text style={styles.summaryLabel}>steps {periodLabel}</Text>
         </View> : null}
         {error ? <StatePanel title="Couldn’t update" body={error} /> : null}
 
         <SectionTitle>My communities</SectionTitle>
-        {cards.length === 0 && !loading ? <StatePanel title="No communities yet" body="Create one, join with an invitation, or find an open group below." /> : null}
+        {cards.length === 0 && !loading ? <StatePanel title="No communities yet" body="" /> : null}
         {cards.map(card => {
           const goalFraction = card.goal_steps ? Math.min(card.total_steps / card.goal_steps, 1) : null;
           return <Link key={card.id} href={{ pathname: '/community/[id]', params: { id: card.id } }} asChild>
             <Pressable accessibilityRole="button" style={styles.card}>
-              <View style={styles.cardTop}><Avatar name={card.name} size={42} /><View style={styles.cardCopy}><Text style={styles.cardName}>{card.name}</Text><Text style={styles.cardSub}>{card.member_count} member{card.member_count === 1 ? '' : 's'} · {card.sharing_count} with steps this period{card.no_data_count ? ` · ${card.no_data_count} sharing, no steps yet` : ''}</Text></View>{card.my_rank ? <StatusPill label={`YOU’RE #${card.my_rank}`} tone="success" /> : null}</View>
-              {card.sharing_count === 0 ? <Text style={styles.empty}>{card.consenting_count ? 'No shared steps yet this period.' : 'Nobody is sharing steps here yet, so there are no totals to show.'}</Text> : <View style={styles.numbers}>
+              <View style={styles.cardTop}><Avatar name={card.name} size={42} /><View style={styles.cardCopy}><Text style={styles.cardName}>{card.name}</Text><Text style={styles.cardSub}>{card.member_count} member{card.member_count === 1 ? '' : 's'} · {card.sharing_count} sharing</Text></View>{card.my_rank ? <StatusPill label={`YOU’RE #${card.my_rank}`} tone="success" /> : null}</View>
+              {card.sharing_count === 0 ? <Text style={styles.empty}>{card.consenting_count ? 'No steps yet' : 'Nobody sharing yet'}</Text> : <View style={styles.numbers}>
                 <View style={{ flex: 1, flexShrink: 1 }}><Text style={styles.big}>{formatSteps(card.total_steps)}</Text><Text style={styles.label}>combined steps</Text></View>
                 <View style={{ flex: 1, flexShrink: 1 }}><Text style={styles.big}>{card.my_steps === null ? '—' : formatSteps(card.my_steps)}</Text><Text style={styles.label}>{card.my_steps !== null ? 'your contribution' : shareState?.device === 'linked-elsewhere' ? 'your sharing is paused on this phone' : shareState && !shareState.enabled ? 'you’re not sharing' : card.my_state === 'no-data' ? 'sharing on, no steps arrived yet' : 'you’re not sharing'}</Text></View>
               </View>}
               {goalFraction !== null && period === 'week' ? <><View style={styles.track}><View style={[styles.fill, { width: `${Math.round(goalFraction * 100)}%` }]} /></View><Text style={styles.label}>{card.total_steps >= card.goal_steps! ? 'Goal reached: ' + formatSteps(card.total_steps) + ' steps this week, ' + formatSteps(card.total_steps - card.goal_steps!) + ' above the ' + formatSteps(card.goal_steps!) + ' goal' : 'Community goal: ' + formatSteps(card.total_steps) + ' of ' + formatSteps(card.goal_steps!) + ' steps this week'}</Text></> : null}
-              {card.test_challenges.map(race => <Pressable key={race.id} accessibilityRole="button" onPress={() => router.push({ pathname: '/test-races/[id]', params: { id: race.id } })}><Text style={styles.challengeLine}>Test challenge · {race.title} · {race.participantCount} joined{race.joined ? ' · you’re in' : ''}</Text></Pressable>)}
-              {card.active_challenges.map(challenge => <Text key={challenge.id} style={styles.challengeLine}>Challenge · {challenge.title} · {challenge.participant_count} joined · ends {challenge.ends_on}</Text>)}
+              {card.test_challenges.map(race => <Pressable key={race.id} accessibilityRole="button" onPress={() => router.push({ pathname: '/test-races/[id]', params: { id: race.id } })}><Text style={styles.challengeLine}>{race.title} · {race.participantCount} joined{race.joined ? ' ✓' : ''}</Text></Pressable>)}
+              {card.active_challenges.map(challenge => <Text key={challenge.id} style={styles.challengeLine}>{challenge.title} · {challenge.participant_count} joined</Text>)}
             </Pressable>
           </Link>;
         })}
 
         <SectionTitle aside={<Compass color={colors.moss} size={17} />}>Discover</SectionTitle>
-        {discover.length ? discover.map(item => <Link key={item.id} href={{ pathname: '/community/[id]', params: { id: item.id } }} asChild><Pressable accessibilityRole="button" style={styles.card}><View style={styles.cardTop}><Avatar name={item.name} size={38} /><View style={styles.cardCopy}><Text style={styles.cardName}>{item.name}</Text><Text style={styles.cardSub}>{item.member_count} members · open to join</Text></View></View>{item.description ? <Text style={styles.empty}>{item.description}</Text> : null}</Pressable></Link>) : <StatePanel title="No open groups yet" body="Public communities appear here when they exist." />}
+        {discover.length ? discover.map(item => <Link key={item.id} href={{ pathname: '/community/[id]', params: { id: item.id } }} asChild><Pressable accessibilityRole="button" style={styles.card}><View style={styles.cardTop}><Avatar name={item.name} size={38} /><View style={styles.cardCopy}><Text style={styles.cardName}>{item.name}</Text><Text style={styles.cardSub}>{item.member_count} members</Text></View></View>{item.description ? <Text style={styles.empty}>{item.description}</Text> : null}</Pressable></Link>) : <StatePanel title="No open groups yet" body="" />}
 
       </>}
 
-      {account === null && local.length ? <><SectionTitle>On this phone</SectionTitle>{local.map(item => <View key={item.id} style={styles.card}><Text style={styles.cardName}>{item.name}</Text><Text style={styles.cardSub}>{item.memberCount} member{item.memberCount === 1 ? '' : 's'} · local only</Text></View>)}</> : null}
+      {account === null && local.length ? <><SectionTitle>On this phone</SectionTitle>{local.map(item => <View key={item.id} style={styles.card}><Text style={styles.cardName}>{item.name}</Text><Text style={styles.cardSub}>{item.memberCount} member{item.memberCount === 1 ? '' : 's'}</Text></View>)}</> : null}
     </ScrollView>
   </SafeAreaView>;
 }

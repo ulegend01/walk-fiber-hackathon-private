@@ -17,14 +17,14 @@ export function healthStatus(activity: Pick<ActivityState, 'access' | 'error' | 
 }
 
 const COPY: Record<HealthStatus, { title: string; body: string }> = {
-  requesting: { title: 'Waiting for Android…', body: 'Choose Allow in the Android permission window.' },
-  checking: { title: 'Checking step access…', body: 'One moment.' },
-  connected: { title: 'Connected', body: 'Walk is reading your steps from Health Connect. Distance and calories are estimated from steps.' },
-  'no-activity': { title: 'Connected, no steps recorded yet today', body: 'Health Connect has no step records for today yet. Days without records show as "no data", not zero.' },
-  'permission-required': { title: 'Allow step access', body: 'Walk needs to read your steps from Health Connect to show your day, goals and streaks. It reads step totals only, and your steps stay on this phone unless you choose to share them.' },
-  'access-revoked': { title: 'Step access was turned off', body: 'Walk can no longer read new steps, so recent days are unknown, not zero. Your saved history is kept. Turn step access back on to continue.' },
-  unavailable: { title: 'Health Connect is not available', body: 'This phone needs Health Connect to read steps. On Android 13 and older install "Health Connect" from the Play Store, then come back and pull down to refresh.' },
-  'sync-failed': { title: 'Could not refresh', body: 'Walk could not read Health Connect just now. Your saved history is untouched. Try again in a moment.' },
+  requesting: { title: 'Waiting for Android…', body: 'Tap Allow' },
+  checking: { title: 'Checking…', body: '' },
+  connected: { title: 'Connected', body: '' },
+  'no-activity': { title: 'No steps yet today', body: '' },
+  'permission-required': { title: 'Allow step access', body: 'Walk reads step totals only. They stay on your phone unless you share them.' },
+  'access-revoked': { title: 'Step access is off', body: 'New steps can’t be read. Your history is kept.' },
+  unavailable: { title: 'Health Connect needed', body: 'Install it from the Play Store, then pull down to refresh.' },
+  'sync-failed': { title: 'Couldn’t refresh', body: 'Your history is safe.' },
 };
 
 export function HealthAccessPanel({ activity, compact = false }: { activity: ActivityState; compact?: boolean }) {
@@ -43,7 +43,7 @@ export function HealthAccessPanel({ activity, compact = false }: { activity: Act
     : status === 'unavailable' ? <ActionButton label="Check again" tone="light" onPress={() => activity.refresh(false)} />
     : undefined;
   return <View>
-    <StatePanel title={title} body={activity.permissionError || (activity.requestDenied && needsAccess ? 'Step access is still off. Open Health Connect, choose App permissions, then Walk, and allow Steps. Then return here.' : body)} action={action} />
+    <StatePanel title={title} body={activity.permissionError || (activity.requestDenied && needsAccess ? 'Still off. In Health Connect: App permissions → Walk → Steps.' : body)} action={action} />
     {!compact && activity.lastSync ? <Text style={styles.updated}>Last updated {new Date(activity.lastSync).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}</Text> : null}
   </View>;
 }

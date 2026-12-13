@@ -21,7 +21,7 @@ export function GoalPicker({ initial, onChange }: { initial: number; onChange: (
       <Text style={[s.number, custom && s.onText]}>Custom</Text>
       {custom ? <TextInput accessibilityLabel="Custom daily steps" autoFocus keyboardType="number-pad" maxLength={6} onChangeText={type} placeholder="e.g. 6,500" placeholderTextColor={colors.muted} style={s.input} value={value} /> : <Text style={s.hint}>Your own number</Text>}
     </Pressable>
-    {custom && (Number(value) < 1000 || Number(value) > 100000) ? <Text style={s.error}>Pick between 1,000 and 100,000 steps.</Text> : null}
+    {custom && (Number(value) < 1000 || Number(value) > 100000) ? <Text style={s.error}>1,000 – 100,000</Text> : null}
   </View>;
 }
 

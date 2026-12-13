@@ -155,3 +155,6 @@ Public release is still **1.4.9 alpha 8 (versionCode 19)**. Nothing below change
 
 ## Drive mirror updated to 1.4.10 (13 Dec 2026)
 Drive file `1k-x2HJS522vStGqEQweLBab3dPfuA3X7` downloaded anonymously: 54,314,783 bytes, SHA-256 `520ea5b6…ffc7d` (matches the APK on the laptop). The landing page's "Get Walk for Android" now goes through `/go/drive` (click logged, not a download) to Drive; the laptop-hosted `/download/android` is the stated alternative.
+
+## 1.4.11 UX declutter candidate (13 Dec 2026) — NOT published, awaiting owner's visual review
+Public release remains 1.4.10. Candidate APK `artifacts/candidates/Walk-1.4.11-candidate-arm64.apk` (versionCode 21, same signer and permissions). First pass: shared header/state components stripped of eyebrows and intros; collapsible `Disclosure` for secondary explanations; Home, Activity, Challenges, campaign detail, Wallet, claims, deposit/withdraw, sponsor flow, Social/sharing, Friends, Profile, Settings, auth/onboarding and health-access copy rewritten; minimum text size raised on Profile. Financial, testnet, consent and sharing disclosures kept at decision points. **Not yet done:** before/after screenshots on a phone, large-font and small-screen checks (phone was disconnected). The excessive-text feedback stays open until the owner reviews the visuals.

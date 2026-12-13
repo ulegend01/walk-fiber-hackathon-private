@@ -67,8 +67,8 @@ export default function NewChallenge() {
       <Pressable accessibilityRole="button" accessibilityLabel="Back" onPress={() => router.back()} style={styles.back}><ArrowLeft color={colors.forest} size={22} /></Pressable>
       <Text style={styles.eyebrow}>FREE CHALLENGE</Text>
       <Text style={styles.heading}>Create a challenge</Text>
-      <Text style={styles.intro}>For you and your friends or a community. It is free and social: progress comes from the daily totals people choose to share, and there are no money rewards.</Text>
-      {signedIn === false ? <StatePanel title="Sign in to create a challenge" body="Challenges with other people need a Walk account." action={<ActionButton label="Sign in" onPress={() => router.push('/auth')} />} /> : <>
+      <Text style={styles.intro}>Free and social. No rewards.</Text>
+      {signedIn === false ? <StatePanel title="Sign in to create a challenge" body="Sign up to challenge others." action={<ActionButton label="Sign in" onPress={() => router.push('/auth')} />} /> : <>
         <Text style={styles.label}>Name</Text>
         <TextInput accessibilityLabel="Challenge name" value={title} onChangeText={setTitle} maxLength={60} placeholder="Weekend 50k" placeholderTextColor={colors.muted} style={styles.input} returnKeyType="next" />
         <Text style={styles.label}>Description (optional)</Text>
@@ -88,8 +88,8 @@ export default function NewChallenge() {
         <Chips value={visibility} onChange={setVisibility} options={[{ id: 'public', label: 'Anyone' }, { id: 'private', label: 'Invite code only' }]} />
         <Text style={styles.label}>Who takes part</Text>
         <Chips value={participation} onChange={value => { setParticipation(value); if (value === 'community') setKind('total'); }} options={[{ id: 'individual', label: 'Each person alone' }, { id: 'community', label: 'A community together' }]} />
-        {participation === 'community' ? orgs.length ? <><Text style={styles.label}>Community (you organise)</Text><Chips value={communityId} onChange={setCommunityId} options={orgs.map(org => ({ id: org.id, label: org.name }))} /></> : <Text style={styles.note}>You need to own or moderate a community to start a community challenge.</Text> : null}
-        <View style={styles.rule}><Text style={styles.ruleTitle}>The rule people will see</Text><Text style={styles.ruleBody}>{rule}</Text><Text style={styles.ruleBody}>Challenges count whole days: the day someone joins counts in full, including steps taken earlier that day, and days before they join do not count. People who have not turned on step sharing show no progress. Self-reported, not verified.</Text></View>
+        {participation === 'community' ? orgs.length ? <><Text style={styles.label}>Community (you organise)</Text><Chips value={communityId} onChange={setCommunityId} options={orgs.map(org => ({ id: org.id, label: org.name }))} /></> : <Text style={styles.note}>Owners and moderators only</Text> : null}
+        <View style={styles.rule}><Text style={styles.ruleTitle}>The rule people will see</Text><Text style={styles.ruleBody}>{rule}</Text><Text style={styles.ruleBody}>Counts whole days from the day someone joins. Shared, self-reported steps only.</Text></View>
         {error ? <Text accessibilityRole="alert" style={styles.error}>{error}</Text> : null}
         <ActionButton label="Create challenge" busy={busy} disabled={title.trim().length < 3 || (participation === 'community' && !communityId)} onPress={create} />
       </>}

@@ -8,16 +8,16 @@ import { accountHref } from '../src/data/authPrompt';
 import { colors } from '../src/theme';
 
 const POINTS = [
-  { Icon: Flame, title: 'Track your steps', body: 'Daily goals and streaks from Health Connect.' },
-  { Icon: Trophy, title: 'Join challenges', body: 'Free ones, or sponsored for test rewards.' },
-  { Icon: UsersRound, title: 'Walk together', body: 'Add friends and join groups. You choose what you share.' },
+  { Icon: Flame, title: 'Track your steps', body: 'Daily goals and streaks' },
+  { Icon: Trophy, title: 'Join challenges', body: 'Free or sponsored' },
+  { Icon: UsersRound, title: 'Walk together', body: 'Friends and groups' },
 ];
 
 export default function WelcomeRoute() {
   return <SafeAreaView edges={['top', 'bottom']} style={styles.screen}><ScrollView contentContainerStyle={styles.content}>
     <Text style={styles.logo}>walk.</Text>
     <Text style={styles.title}>Move more. Together.</Text>
-    <Text style={styles.intro}>Your steps, goals and friends in one place.</Text>
+    <Text style={styles.intro}>Steps, goals, friends.</Text>
     <View style={styles.points}>{POINTS.map(({ Icon, title, body }) => <View key={title} style={styles.point}>
       <View style={styles.icon}><Icon color={colors.forest} size={20} /></View>
       <View style={{ flex: 1 }}><Text style={styles.pointTitle}>{title}</Text><Text style={styles.pointBody}>{body}</Text></View>

@@ -36,13 +36,13 @@ export function GuestCampaign({ card }: { card: PublicCampaign }) {
       <View style={s.fact}><Text style={s.factLabel}>DATES</Text><Text style={s.factValue}>{niceDay(card.startsOn)} – {niceDay(card.endsOn)}</Text></View>
       {places ? <View style={s.fact}><Text style={s.factLabel}>PLACES</Text><Text style={s.factValue}>{places}</Text></View> : null}
     </View>
-    {card.milestones.length ? <View style={s.card}><Text style={s.factLabel}>MILESTONE REWARDS</Text>{card.milestones.map((m, i) => <View key={i} style={s.ms}><View style={s.dot}><Text style={s.dotText}>{i + 1}</Text></View><Text style={s.msText}>{Number(m.target_steps).toLocaleString('en-US')} steps</Text><Text style={s.msReward}>{ckbText(m.reward_shannons)}</Text></View>)}<Text style={s.note}>{card.milestoneMode === 'cumulative' ? 'Every milestone you reach pays its own reward, once.' : 'Only the highest milestone you reach is paid.'}</Text></View> : null}
+    {card.milestones.length ? <View style={s.card}><Text style={s.factLabel}>MILESTONE REWARDS</Text>{card.milestones.map((m, i) => <View key={i} style={s.ms}><View style={s.dot}><Text style={s.dotText}>{i + 1}</Text></View><Text style={s.msText}>{Number(m.target_steps).toLocaleString('en-US')} steps</Text><Text style={s.msReward}>{ckbText(m.reward_shannons)}</Text></View>)}<Text style={s.note}>{card.milestoneMode === 'cumulative' ? 'Each milestone pays once' : 'Highest milestone pays'}</Text></View> : null}
     {life && !canJoin ? <View style={s.banner}><Text style={s.bannerText}>{life.joinNote || life.label}</Text></View> : null}
     <View style={s.actions}>
       {canJoin ? <ActionButton label="Create an account to join" onPress={() => go('register')} /> : life?.state === 'upcoming' ? <ActionButton label="Create an account to be ready" onPress={() => go('register')} /> : null}
       <ActionButton label="I already have an account" tone="light" onPress={() => go('login')} />
     </View>
-    <Text style={s.fine}>Test network rewards with no real-world value. You can look around without an account; one is needed only to join.</Text>
+    <Text style={s.fine}>Testnet rewards, no real value. Sign up to join.</Text>
   </ScrollView></SafeAreaView>;
 }
 

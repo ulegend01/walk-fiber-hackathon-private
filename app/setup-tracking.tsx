@@ -25,7 +25,7 @@ export default function SetupTracking() {
     <View style={styles.dots}>{[0, 1, 2].map(i => <View key={i} style={[styles.dot, styles.dotOn]} />)}</View>
     <View style={styles.icon}><Footprints color={colors.forest} size={34} /></View>
     <Text style={styles.title}>Count your steps</Text>
-    <Text style={styles.sub}>Allow Walk to read steps from Health Connect. Steps stay on your phone unless you choose to share them.</Text>
+    <Text style={styles.sub}>Walk reads step totals from Health Connect. They stay on your phone unless you share them.</Text>
     {activity.permissionError ? <Text accessibilityRole="alert" style={styles.error}>{activity.permissionError}</Text> : null}
     <View style={styles.cta}>
       <ActionButton busy={busy || activity.requesting} label="Connect Health Connect" onPress={connect} />

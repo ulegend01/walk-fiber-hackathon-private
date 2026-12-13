@@ -63,9 +63,9 @@ export default function CommunityChallenge() {
         <View style={styles.progress}>
           <Text style={styles.big}>{formatSteps(challenge.progress)} <Text style={styles.bigUnit}>of {formatSteps(challenge.target)} {unit(challenge)}{challenge.participation === 'community' ? ' together' : ''}</Text></Text>
           <View style={styles.track}><View style={[styles.fill, { width: `${Math.round(fraction * 100)}%` }]} /></View>
-          <Text style={styles.small}>{challenge.completed ? (challenge.state === 'ended' ? 'Completed. Nicely done.' : 'Target reached.') : challenge.state === 'ended' ? 'This challenge has ended without reaching the target.' : challenge.state === 'upcoming' ? `Starts ${challenge.startsOn}.` : `${Math.round(fraction * 100)}% there. Ends ${challenge.endsOn}.`}</Text>
+          <Text style={styles.small}>{challenge.completed ? (challenge.state === 'ended' ? 'Completed. Nicely done.' : 'Target reached.') : challenge.state === 'ended' ? 'Ended' : challenge.state === 'upcoming' ? `Starts ${challenge.startsOn}.` : `${Math.round(fraction * 100)}% there. Ends ${challenge.endsOn}.`}</Text>
         </View>
-        {challenge.joined && sharing === false ? <View style={styles.notice}><Text style={styles.noticeText}>Your steps are not being shared, so they cannot count here. Turn on step sharing in the Social tab to take part.</Text><ActionButton label="Open Social" tone="light" onPress={() => router.push('/community')} /></View> : null}
+        {challenge.joined && sharing === false ? <View style={styles.notice}><Text style={styles.noticeText}>Turn on step sharing to take part</Text><ActionButton label="Open Social" tone="light" onPress={() => router.push('/community')} /></View> : null}
         {error ? <Text accessibilityRole="alert" style={styles.error}>{error}</Text> : null}
         {!challenge.joined && (challenge.state === 'active' || challenge.state === 'upcoming') ? <ActionButton label="Join this challenge" busy={busy} onPress={() => act('join')} /> : null}
         {challenge.inviteCode ? <View style={styles.invite}><Text style={styles.label}>Invite code</Text><Text selectable style={styles.code}>{challenge.inviteCode}</Text>
@@ -73,11 +73,11 @@ export default function CommunityChallenge() {
         {challenge.joined && (challenge.state === 'active' || challenge.state === 'upcoming') ? <View style={styles.invite}><Text style={styles.label}>Invite a friend</Text>
           {friends.length ? friends.map(friend => <View key={friend.userId} style={styles.friendRow}><Text style={styles.name}>{friend.displayName} <Text style={styles.small}>@{friend.handle}</Text></Text>
             <ActionButton label={invited.includes(friend.userId) ? 'Invited' : 'Invite'} tone="light" disabled={invited.includes(friend.userId)} onPress={async () => { try { await apiRequest(`/v1/free-challenges/${id}/invite`, { method: 'POST', body: JSON.stringify({ userId: friend.userId }) }); setInvited(list => [...list, friend.userId]); } catch (caught) { setError(caught instanceof Error ? caught.message : 'Could not invite.'); } }} /></View>)
-            : <><Text style={styles.small}>Add friends to invite them directly.</Text><ActionButton label="Find friends" tone="light" onPress={() => router.push('/friends')} /></>}</View> : null}
+            : <><Text style={styles.small}>Add friends to invite them</Text><ActionButton label="Find friends" tone="light" onPress={() => router.push('/friends')} /></>}</View> : null}
         <Text style={styles.section}>{challenge.participantCount} taking part</Text>
         {challenge.entries.length ? challenge.entries.map(entry => <View key={entry.user_id} style={[styles.row, entry.is_you && styles.rowYou]} accessible accessibilityLabel={entry.rank === null ? `${entry.display_name}, no steps shared yet` : `Rank ${entry.rank}, ${entry.display_name}, ${entry.value} ${unit(challenge)}`}>
           <Text style={styles.rank}>{entry.rank ?? '–'}</Text><Avatar name={entry.display_name} size={34} /><View style={{ flex: 1 }}><Text style={styles.name}>{entry.display_name}{entry.is_you ? ' (you)' : ''}</Text><Text style={styles.small}>@{entry.handle}</Text></View><Text style={styles.value}>{entry.rank === null ? 'no steps yet' : formatSteps(entry.value)}</Text></View>)
-          : <Text style={styles.small}>Nobody taking part has shared steps yet. That is missing data, not zero steps.</Text>}
+          : <Text style={styles.small}>No shared steps yet</Text>}
         {challenge.notSharing ? <Text style={styles.small}>{challenge.notSharing} participant{challenge.notSharing === 1 ? ' is' : 's are'} not sharing steps and not shown.</Text> : null}
         <Text style={styles.small}>Rule: whole days count. A person’s join day counts in full (including steps earlier that day); days before joining do not. {challenge.source}.</Text>
         <View style={{ height: 16 }} />

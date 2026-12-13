@@ -110,11 +110,11 @@ export default function ActivityRoute() {
       {kind === 'day' ? <View>
         <View style={styles.hero}>
           <Text style={styles.heroNumber}>{dayToday?.recorded ? formatSteps(dayToday.steps) : '—'}</Text>
-          <Text style={styles.heroUnit}>{dayToday?.recorded ? `steps · ${percent(dayToday.steps, dayToday.goal ?? goal)}% of ${formatSteps(dayToday.goal ?? goal)}` : 'No data stored for this day'}</Text>
+          <Text style={styles.heroUnit}>{dayToday?.recorded ? `steps · ${percent(dayToday.steps, dayToday.goal ?? goal)}%` : 'No data'}</Text>
           {dayToday?.recorded ? <View style={styles.track}><View style={[styles.fill, { width: `${Math.min(percent(dayToday.steps, dayToday.goal ?? goal), 100)}%` }]} /></View> : null}
-          {dayToday?.recorded ? <Text style={styles.heroNote}>{dayToday.steps >= (dayToday.goal ?? goal) ? `Goal reached${dayToday.steps > (dayToday.goal ?? goal) ? ` · ${formatSteps(dayToday.steps - (dayToday.goal ?? goal))} over` : ''}` : `${formatSteps((dayToday.goal ?? goal) - dayToday.steps)} to go`}{dayPrev ? ` · ${dayToday.steps >= dayPrev.steps ? '+' : '−'}${formatSteps(Math.abs(dayToday.steps - dayPrev.steps))} vs the day before` : ''}</Text> : null}
+          {dayToday?.recorded ? <Text style={styles.heroNote}>{dayToday.steps >= (dayToday.goal ?? goal) ? 'Goal reached' : `${formatSteps((dayToday.goal ?? goal) - dayToday.steps)} to go`}{dayPrev ? ` · ${dayToday.steps >= dayPrev.steps ? '+' : '−'}${formatSteps(Math.abs(dayToday.steps - dayPrev.steps))}` : ''}</Text> : null}
         </View>
-        {dayToday?.recorded ? <Text style={styles.estimate}>≈ {estimateDistanceKm(dayToday.steps).toLocaleString(undefined, { maximumFractionDigits: 1 })} km · ≈ {estimateKcal(dayToday.steps)} kcal (estimates from steps)</Text> : null}
+        {dayToday?.recorded ? <Text style={styles.estimate}>{estimateDistanceKm(dayToday.steps).toLocaleString(undefined, { maximumFractionDigits: 1 })} km · {estimateKcal(dayToday.steps)} kcal</Text> : null}
         {(() => {
           const stats = personalStats(totals, today, goal); const d = dayToday?.recorded ? dayToday : null; const day = (k: string) => fmt(k, { day: 'numeric', month: 'short', year: 'numeric' });
           if (!d && !stats) return null;
@@ -129,8 +129,8 @@ export default function ActivityRoute() {
         <SectionTitle>Through the day</SectionTitle>
         {hourly ? <>
           <HourlyChart hours={hourly} selected={hour} onSelect={value => setHour({ key: anchor, hour: value })} />
-          <Text style={styles.detailLine}>{hour === null ? 'Tap a bar for that hour’s exact steps.' : `${String(hour).padStart(2, '0')}:00 – ${String((hour + 1) % 24).padStart(2, '0')}:00 · ${formatSteps(hourly[hour].steps)} steps`}</Text>
-        </> : <StatePanel title="No hourly detail" body="Health Connect did not return an hourly breakdown for this day." />}
+          <Text style={styles.detailLine}>{hour === null ? 'Tap a bar' : `${String(hour).padStart(2, '0')}:00 – ${String((hour + 1) % 24).padStart(2, '0')}:00 · ${formatSteps(hourly[hour].steps)} steps`}</Text>
+        </> : <StatePanel title="No hourly detail" body="" />}
       </View> : null}
 
       {kind === 'week' ? <View>
@@ -139,31 +139,31 @@ export default function ActivityRoute() {
 
       {kind === 'month' ? <View style={styles.chartCard}>
         {(() => { const grid = monthGrid(totals, anchor, today); return <MonthCalendar leading={grid.leading} cells={grid.cells} goal={goal} selected={selectedKey} onSelect={setSelected} />; })()}
-        <Text style={styles.legendNote}>Darker means closer to or past your goal. Dashed days have no data.</Text>
+        <Text style={styles.legendNote}>Darker = closer to goal</Text>
       </View> : null}
 
       {kind === 'year' ? <View style={styles.chartCard}>
         <YearChart months={months} goalPerDay={goal} selected={null} onSelect={month => { setKind('month'); setAnchor(`${anchor.slice(0, 4)}-${String(month).padStart(2, '0')}-01`); setSelected(null); }} />
-        <Text style={styles.legendNote}>Average steps per day. Tap a month to open it.</Text>
+        <Text style={styles.legendNote}>Daily average</Text>
       </View> : null}
 
       {(kind === 'week' || kind === 'month') && selectedDay ? <View style={styles.selected}>
         <Text style={styles.selectedDate}>{fmt(selectedDay.localDate, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })}</Text>
         {selectedDay.recorded
-          ? <><Text style={styles.selectedSteps}>{formatSteps(selectedDay.steps)} <Text style={styles.selectedUnit}>steps</Text></Text><Text style={styles.selectedNote}>{selectedDay.steps >= (selectedDay.goal ?? goal) ? 'Goal reached' : `${formatSteps((selectedDay.goal ?? goal) - selectedDay.steps)} short of the ${formatSteps(selectedDay.goal ?? goal)} goal`} · ≈ {estimateDistanceKm(selectedDay.steps).toLocaleString(undefined, { maximumFractionDigits: 1 })} km (est.)</Text><Pressable accessibilityRole="button" onPress={() => { setKind('day'); setAnchor(selectedDay.localDate); }}><Text style={styles.link}>See this day hour by hour</Text></Pressable></>
-          : <Text style={styles.selectedNote}>No data for this day.</Text>}
+          ? <><Text style={styles.selectedSteps}>{formatSteps(selectedDay.steps)} <Text style={styles.selectedUnit}>steps</Text></Text><Text style={styles.selectedNote}>{selectedDay.steps >= (selectedDay.goal ?? goal) ? 'Goal reached' : `${formatSteps((selectedDay.goal ?? goal) - selectedDay.steps)} to go`} · {estimateDistanceKm(selectedDay.steps).toLocaleString(undefined, { maximumFractionDigits: 1 })} km</Text><Pressable accessibilityRole="button" onPress={() => { setKind('day'); setAnchor(selectedDay.localDate); }}><Text style={styles.link}>See this day hour by hour</Text></Pressable></>
+          : <Text style={styles.selectedNote}>No data</Text>}
       </View> : null}
 
       {kind !== 'day' ? <>
         <SectionTitle>{kind === 'year' ? 'This year' : kind === 'week' ? 'This week' : 'This month'}</SectionTitle>
-        {summary.knownDays === 0 ? <StatePanel title="No steps stored for this period" body={isCurrent ? 'Pull down to refresh from Health Connect.' : 'No data for these dates.'} /> : <View style={styles.stats}>
+        {summary.knownDays === 0 ? <StatePanel title="No steps yet" body={isCurrent ? 'Pull down to refresh' : ''} /> : <View style={styles.stats}>
           <Stat label="Total" value={formatSteps(summary.total)} />
           <Stat label="Daily average" value={formatSteps(summary.average)} />
           <Stat label={kind === 'month' ? 'Most active' : 'Best day'} value={summary.best ? formatSteps(summary.best.steps) : '—'} sub={summary.best ? fmt(summary.best.localDate, { day: 'numeric', month: 'short' }) : undefined} />
           <Stat label="Goals reached" value={`${summary.goalDays}/${summary.knownDays}`} sub={summary.knownDays ? `${Math.round((summary.goalDays / summary.knownDays) * 100)}% consistency` : undefined} />
           {kind !== 'year' ? <Stat label={`vs previous ${kind}`} value={change === null ? '—' : `${change > 0 ? '+' : ''}${change}%`} sub={change === null ? 'nothing to compare' : isCurrent ? `first ${elapsedDays} day${elapsedDays === 1 ? '' : 's'} of each` : undefined} /> : null}
         </View>}
-        {summary.knownDays > 0 && summary.knownDays < days.filter(day => !day.future).length ? <Text style={styles.coverage}>Based on {summary.knownDays} day{summary.knownDays === 1 ? '' : 's'} with stored data; the others are not counted as zero.</Text> : null}
+        {summary.knownDays > 0 && summary.knownDays < days.filter(day => !day.future).length ? <Text style={styles.coverage}>{summary.knownDays} days with data</Text> : null}
 
         <SectionTitle>{kind === 'year' ? 'Months' : 'Day by day'}</SectionTitle>
         {kind === 'year'
@@ -176,8 +176,7 @@ export default function ActivityRoute() {
       </> : null}
 
       <View style={styles.footer}>
-        <Text style={styles.footerTitle}>{earliest ? `Walk has your steps from ${fmt(earliest, { day: 'numeric', month: 'short', year: 'numeric' })}.` : 'Walk has no saved steps yet.'}</Text>
-        <Text style={styles.footerBody}>Walk keeps the steps it reads, so your history grows. Earlier days show “no data”.</Text>
+        <Text style={styles.footerTitle}>{earliest ? `History since ${fmt(earliest, { day: 'numeric', month: 'short', year: 'numeric' })}` : 'No history yet'}</Text>
         {historyNote ? <Text style={styles.footerNote}>{historyNote}</Text> : null}
         <ActionButton busy={loadingHistory} disabled={!profile || noAccess} label="Load earlier history" onPress={earlier} tone="light" />
       </View>
