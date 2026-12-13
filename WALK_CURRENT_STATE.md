@@ -123,3 +123,5 @@ Documents exist (`SUBMISSION_PACKAGE_FINAL.md` and others, some written earlier 
 - Caveat: Profile's "Signed in as" text was not seen directly; evidence is the account wallet and handle rendering plus the server session.
 - Feedback: "Redundant sign-in" and "Missing personalized goal" resolved with evidence; "Excessive text" stays investigating.
 - Public download: landing page confirmed from an external fetcher (shows 1.4.9, correct size and hash); the fetcher's 10 MiB cap prevents a full external APK fetch, so the full external download still needs a phone on mobile data.
+
+**Drive mirror (13 Dec):** https://drive.google.com/file/d/11whZPyFaq7ydLCfi5oWeMOFvjrpbysNC/view?usp=sharing — downloaded through Google's confirm step: 54,306,091 bytes, SHA-256 identical to the published APK. Linked from the landing page ("Download slow or failing?"). The full outside download from the laptop host is still unproven (home upload ≈100 KB/s).
