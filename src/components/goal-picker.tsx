@@ -27,7 +27,7 @@ export function GoalPicker({ initial, onChange }: { initial: number; onChange: (
 
 const s = StyleSheet.create({
   wrap: { gap: 10 },
-  option: { alignItems: 'center', backgroundColor: '#FFFFFF', borderColor: '#E1E5DB', borderRadius: 16, borderWidth: 2, flexDirection: 'row', justifyContent: 'space-between', minHeight: 60, paddingHorizontal: 18, paddingVertical: 12 },
+  option: { alignItems: 'center', flexWrap: 'wrap', gap: 4, backgroundColor: '#FFFFFF', borderColor: '#E1E5DB', borderRadius: 16, borderWidth: 2, flexDirection: 'row', justifyContent: 'space-between', minHeight: 60, paddingHorizontal: 18, paddingVertical: 12 },
   on: { backgroundColor: colors.forest, borderColor: colors.forest },
   number: { color: colors.ink, fontSize: 20, fontWeight: '900' }, onText: { color: '#FFFFFF' },
   hint: { color: colors.muted, fontSize: 14, fontWeight: '700' }, onHint: { color: colors.lime },

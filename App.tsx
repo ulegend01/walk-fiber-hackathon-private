@@ -100,7 +100,7 @@ export default function Home() {
 }
 
 function Tile({ label, value }: { label: string; value: string }) {
-  return <View style={styles.tile}><Text style={styles.tileValue}>{value}</Text><Text style={styles.tileLabel}>{label}</Text></View>;
+  return <View style={styles.tile}><Text numberOfLines={1} adjustsFontSizeToFit style={styles.tileValue}>{value}</Text><Text numberOfLines={1} adjustsFontSizeToFit style={styles.tileLabel}>{label}</Text></View>;
 }
 
 const styles = StyleSheet.create({

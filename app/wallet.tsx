@@ -50,7 +50,7 @@ export default function Wallet() {
     } catch (caught) { setError(caught instanceof Error ? caught.message : 'Could not claim this reward. Nothing was charged.'); await load(); } finally { setBusy(false); }
   }
 
-  const action = (label: string, Icon: typeof ArrowUpRight, onPress: () => void) => <Pressable accessibilityRole="button" accessibilityLabel={label} key={label} onPress={onPress} style={styles.action}><View style={styles.actionIcon}><Icon color={colors.forest} size={22} strokeWidth={2.2} /></View><Text style={styles.actionLabel}>{label}</Text></Pressable>;
+  const action = (label: string, Icon: typeof ArrowUpRight, onPress: () => void) => <Pressable accessibilityRole="button" accessibilityLabel={label} key={label} onPress={onPress} style={styles.action}><View style={styles.actionIcon}><Icon color={colors.forest} size={22} strokeWidth={2.2} /></View><Text numberOfLines={1} adjustsFontSizeToFit style={styles.actionLabel}>{label}</Text></Pressable>;
   const pending = (data?.pendingDeposits?.length ?? 0) + (data?.pendingWithdrawals?.length ?? 0) + (data?.awaitingFunding?.length ?? 0);
   const rewardsCount = (data?.rewardsToClaim?.length ?? 0) + (data?.rewardsUnderReview?.length ?? 0);
 
@@ -125,7 +125,7 @@ const styles = StyleSheet.create({
   balanceRow: { alignItems: 'center', flexDirection: 'row', justifyContent: 'space-between', marginTop: 8 }, balance: { color: colors.lime, flex: 1, fontSize: 42, fontWeight: '800' }, symbol: { color: '#D5E2D0', fontSize: 18, fontWeight: '700' },
   statsRow: { alignItems: 'center', borderTopColor: 'rgba(255,255,255,0.14)', borderTopWidth: 1, flexDirection: 'row', marginTop: 16, paddingTop: 14 }, stat: { flex: 1 }, statDivider: { backgroundColor: 'rgba(255,255,255,0.14)', height: 28, marginHorizontal: 14, width: 1 },
   statValue: { color: '#fff', fontSize: 15, fontWeight: '800' }, statLabel: { color: '#B9CDB5', fontSize: 11, marginTop: 2 },
-  actions: { flexDirection: 'row', justifyContent: 'space-between' }, action: { alignItems: 'center', flex: 1, gap: 6 }, actionIcon: { alignItems: 'center', backgroundColor: '#E3EBDD', borderRadius: 18, height: 52, justifyContent: 'center', width: 52 }, actionLabel: { color: colors.ink, fontSize: 12, fontWeight: '700' },
+  actions: { flexDirection: 'row', justifyContent: 'space-between' }, action: { alignItems: 'center', flex: 1, gap: 6 }, actionIcon: { alignItems: 'center', backgroundColor: '#E3EBDD', borderRadius: 18, height: 52, justifyContent: 'center', width: 52 }, actionLabel: { color: colors.ink, fontSize: 12, textAlign: 'center', fontWeight: '700' },
   section: { gap: 2 }, sectionTitle: { color: colors.ink, fontSize: 17, fontWeight: '800', marginBottom: 6 }, dateHead: { color: colors.muted, fontSize: 12, fontWeight: '800', letterSpacing: 0.4, marginTop: 10, textTransform: 'uppercase' },
   dismiss: { color: colors.muted, fontSize: 12, fontWeight: '700', paddingTop: 4, textDecorationLine: 'underline' },
   row: { alignItems: 'center', flexDirection: 'row', gap: 12, paddingVertical: 11 }, rowTitle: { color: colors.ink, fontSize: 15, fontWeight: '700' }, rowSub: { color: colors.muted, fontSize: 12, marginTop: 1 }, rowAmount: { color: colors.ink, fontSize: 15, fontWeight: '800' },

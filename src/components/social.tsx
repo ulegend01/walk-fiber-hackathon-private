@@ -57,7 +57,7 @@ export function SharingPanel({ activity, onChange, onState }: { activity: Activi
         <Text style={styles.noticeText}>{'• Only do this if the phone really belongs to this account. Moving history that was already shared to another account is not possible in the app.'}</Text>
         <Pressable accessibilityRole="button" onPress={() => void run(async () => { await relinkToCurrentAccount(); })} style={styles.noticeButton}><Text style={styles.noticeButtonText}>Connect this phone</Text></Pressable>
       </View> : null}
-    </View> : state?.device === 'linked-to-you' && state.firstDate ? <Text style={styles.panelBody}>This phone’s steps are linked to this account{state.firstDate > new Date().toISOString().slice(0, 10) ? `, starting ${state.firstDate}` : ''}.</Text> : null}
+    </View> : null}
     {error ? <Text accessibilityRole="alert" style={styles.error}>{error}</Text> : null}
   </View>;
 }

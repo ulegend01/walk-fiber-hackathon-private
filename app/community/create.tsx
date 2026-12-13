@@ -28,7 +28,7 @@ export default function CommunityCreateRoute() {
   }
   return <SafeAreaView edges={['top']} style={styles.screen}><ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
     <Pressable accessibilityRole="button" onPress={() => router.back()} style={styles.back}><Text style={styles.backText}>‹  Community</Text></Pressable>
-    <Text style={styles.eyebrow}>A PLACE TO MOVE TOGETHER</Text><Text style={styles.title}>Create your circle</Text><Text style={styles.intro}>Who can find it?</Text>
+    <Text style={styles.title}>New community</Text><Text style={styles.intro}>Who can find it?</Text>
     <Text style={styles.label}>Community name</Text><TextInput accessibilityLabel="Community name" autoCapitalize="words" maxLength={60} onChangeText={setName} placeholder="Weekend walkers" placeholderTextColor={colors.muted} style={styles.input} value={name}/>
     <Text style={styles.label}>About</Text><TextInput accessibilityLabel="Community description" multiline maxLength={300} onChangeText={setDescription} placeholder="A little movement and good company." placeholderTextColor={colors.muted} style={[styles.input, styles.multiline]} value={description}/>
     <Text style={styles.label}>Who can find this group?</Text>

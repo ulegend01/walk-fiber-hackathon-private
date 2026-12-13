@@ -137,7 +137,7 @@ const styles = StyleSheet.create({
   iconButton: { alignItems: 'center', backgroundColor: '#E8EBE3', borderRadius: 22, height: 44, justifyContent: 'center', width: 44 }, iconPrimary: { backgroundColor: colors.forest },
   link: { color: colors.forest, fontSize: 13, fontWeight: '900', textDecorationLine: 'underline' },
   segment: { backgroundColor: '#E8EBE3', borderRadius: 12, flexDirection: 'row', marginTop: 14, padding: 3 }, segItem: { alignItems: 'center', borderRadius: 9, flex: 1, justifyContent: 'center', minHeight: 40 }, segActive: { backgroundColor: '#FFFEFA' },
-  segText: { color: colors.muted, fontSize: 12, fontWeight: '800' }, segTextActive: { color: colors.forest },
+  segText: { color: colors.muted, fontSize: 12, textAlign: 'center', fontWeight: '800' }, segTextActive: { color: colors.forest },
   summary: { backgroundColor: colors.forest, borderRadius: 18, marginTop: 14, padding: 18 }, summaryNumber: { color: '#FFFFFF', fontSize: 34, fontWeight: '900', letterSpacing: -1 }, summaryLabel: { color: colors.lime, fontSize: 12, fontWeight: '700', marginTop: 2 },
   card: { backgroundColor: '#FFFEFA', borderColor: colors.border, borderRadius: 16, borderWidth: 1, marginBottom: 10, padding: 14 }, cardTop: { alignItems: 'center', flexDirection: 'row', gap: 10 }, cardCopy: { flex: 1 },
   cardName: { color: colors.ink, fontSize: 16, fontWeight: '900' }, cardSub: { color: colors.muted, fontSize: 12, marginTop: 2 }, empty: { color: colors.muted, fontSize: 12, lineHeight: 17, marginTop: 10 },

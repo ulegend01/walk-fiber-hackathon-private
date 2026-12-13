@@ -30,7 +30,7 @@ export default function Feedback() {
   return <SafeAreaView style={styles.safe} edges={['top', 'bottom']}>
     <KeyboardAwareScrollView contentContainerStyle={styles.content}>
       <Pressable accessibilityRole="button" accessibilityLabel="Back" onPress={() => router.back()} style={styles.back}><ArrowLeft color={colors.forest} size={22} /></Pressable>
-      <Text style={styles.eyebrow}>EARLY TEST VERSION</Text>
+      
       <Text style={styles.heading}>Send feedback</Text>
       <Text style={styles.intro}>We get your message and app version, never your steps, location or contacts.</Text>
       {signedIn === false ? <StatePanel title="Sign in to send feedback" body="Linked to your account." action={<ActionButton label="Sign in" onPress={() => router.push('/auth')} />} /> : null}

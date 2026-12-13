@@ -56,7 +56,7 @@ export default function ProfileRoute() {
       <Record label="BEST DAY" value={records.bestDay ? records.bestDay.steps.toLocaleString() : '—'} sub={records.bestDay ? fmtDate(records.bestDay.localDate) : undefined} />
       <Record label="BEST WEEK" value={records.bestWeek ? records.bestWeek.steps.toLocaleString() : '—'} sub={records.bestWeek ? fmtDate(records.bestWeek.start) : undefined} />
       <Record label="BEST MONTH" value={records.bestMonth ? records.bestMonth.steps.toLocaleString() : '—'} sub={records.bestMonth ? records.bestMonth.month : undefined} />
-      <Record label="LONGEST STREAK" value={String(records.longestStreak)} sub="days" />
+      <Record label="BEST STREAK" value={String(records.longestStreak)} />
       <Record label="TOTAL STEPS" value={records.totalSteps.toLocaleString()} />
       <Record label="GOAL DAYS" value={String(records.goalDays)} />
     </View>}

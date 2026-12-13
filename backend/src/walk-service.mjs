@@ -1565,7 +1565,7 @@ export class WalkService {
     });
     return {
       network: 'testnet', grant: grant ? { capMode: grant.cap_mode, revoked: Boolean(grant.revoked_at), capShannons: grant.cap_mode === 'none' ? null : grant.budget_cap_shannons, allocatedShannons: grant.allocated_shannons, availableShannons: grant.cap_mode === 'none' ? null : (BigInt(grant.budget_cap_shannons) - BigInt(grant.allocated_shannons)).toString() } : null,
-      challenges, note: 'Testnet funds only. Funding a challenge means paying its invoice from your own Fiber node; Walk never holds a balance for you.',
+      challenges, note: 'Testnet funds only.',
     };
   }
 

@@ -18,7 +18,7 @@ export default function TabLayout() {
         tabBarActiveTintColor: colors.forest,
         tabBarInactiveTintColor: colors.muted,
         tabBarStyle: { backgroundColor: '#FFFEFA', borderTopColor: colors.border, height: 60 + insets.bottom, paddingTop: 6, paddingBottom: Math.max(insets.bottom, 6) },
-        tabBarLabelStyle: { fontSize: 10, fontWeight: '800', marginBottom: 3 },
+        tabBarLabelStyle: { fontSize: 10, fontWeight: '800', marginBottom: 3 }, tabBarAllowFontScaling: false,
         tabBarIcon: ({ color, focused }) => { const Icon = icons[route.name as keyof typeof icons] ?? House; return <Icon color={color} fill={focused ? colors.lime : 'transparent'} size={20} strokeWidth={focused ? 2.6 : 2} />; },
       })}
     >

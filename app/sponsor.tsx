@@ -99,7 +99,7 @@ export default function SponsorRoute() {
       </Pressable>)}
     </View>
 
-    <Text style={styles.allowanceLine}>{grant === undefined ? 'Checking your testnet allowance…' : grant === null ? 'No sponsor allowance on this account.' : (grant.availableShannons === null || grant.capShannons === null ? 'No sponsor limit on this account. Each campaign must be fully funded with testnet CKB.' : `Testnet allowance: ${ckbText(BigInt(grant.availableShannons))} of ${ckbText(BigInt(grant.capShannons))} CKB left`)}{wallet.availableShannons !== null ? ` · Wallet: ${ckbText(BigInt(wallet.availableShannons))} CKB` : ''}</Text>
+    <Text style={styles.allowanceLine}>{grant === undefined ? 'Checking allowance…' : grant === null ? 'No sponsor allowance' : (grant.availableShannons === null || grant.capShannons === null ? 'No sponsor limit on this account. Each campaign must be fully funded with testnet CKB.' : `Testnet allowance: ${ckbText(BigInt(grant.availableShannons))} of ${ckbText(BigInt(grant.capShannons))} CKB left`)}{wallet.availableShannons !== null ? ` · Wallet: ${ckbText(BigInt(wallet.availableShannons))} CKB` : ''}</Text>
     {step === 3 && !allowanceOk ? <View style={styles.allowanceBad}><Text style={styles.allowanceWarn}>{allowanceLeft !== null && allowanceLeft === 0n ? 'Allowance used up. You can draft, but not fund.' : `This budget is above your remaining testnet allowance of ${ckbText(allowanceLeft ?? 0n)} CKB. Lower the budget to ${ckbText(allowanceLeft ?? 0n)} CKB or less, or ask the host to authorize more.`}</Text></View> : null}
 
     <Text style={styles.stepHeading}>{['1. Campaign details', '2. Activity and rewards', '3. Participants and budget', '4. Review and fund'][step]}</Text>
@@ -113,7 +113,7 @@ export default function SponsorRoute() {
       <DateField label="Starts" value={startsOn} min={today0} onChange={v => patch({ startsOn: v, ...(endsOn < v ? { endsOn: addDaysTo(v, 7) } : {}) })} presets={[{ label: 'Today', value: today0 }, { label: 'Tomorrow', value: addDaysTo(today0, 1) }]}/>
       <DateField label="Ends" value={endsOn} min={startsOn} onChange={v => patch({ endsOn: v })} presets={[7, 14, 30].map(n => ({ label: `${n} days`, value: addDaysTo(startsOn, n - 1) }))}/>
       {!dateOk ? <Text style={styles.fieldError}>End must be after start</Text> : <Text style={styles.hint}>{humanDate(startsOn)} to {humanDate(endsOn)}.</Text>}
-      <Text style={styles.hint}>Visible to signed-in Walk users.</Text>
+      
     </View> : null}
 
     {step === 1 ? <View>

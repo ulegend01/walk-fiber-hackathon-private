@@ -54,7 +54,7 @@ export default function Friends() {
   return <SafeAreaView style={styles.safe} edges={['top', 'bottom']}>
     <KeyboardAwareScrollView contentContainerStyle={styles.content}>
       <Pressable accessibilityRole="button" accessibilityLabel="Back" onPress={() => router.back()} style={styles.back}><ArrowLeft color={colors.forest} size={22} /></Pressable>
-      <Text style={styles.eyebrow}>WALK TOGETHER</Text>
+      
       <Text style={styles.heading}>Friends</Text>
       {signedIn === false ? <StatePanel title="Add friends" body={ACCOUNT_REASONS.friends} action={<View style={{ gap: 10 }}><ActionButton label="Create account" onPress={() => router.push(accountHref('friends', '/friends'))} /><ActionButton label="Sign in" tone="light" onPress={() => router.push(accountHref('friends', '/friends', 'login'))} /></View>} /> : null}
       {signedIn ? <>

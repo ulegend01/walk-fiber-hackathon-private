@@ -65,7 +65,7 @@ export default function NewChallenge() {
   return <SafeAreaView style={styles.safe} edges={['top', 'bottom']}>
     <KeyboardAwareScrollView contentContainerStyle={styles.content}>
       <Pressable accessibilityRole="button" accessibilityLabel="Back" onPress={() => router.back()} style={styles.back}><ArrowLeft color={colors.forest} size={22} /></Pressable>
-      <Text style={styles.eyebrow}>FREE CHALLENGE</Text>
+      
       <Text style={styles.heading}>Create a challenge</Text>
       <Text style={styles.intro}>Free and social. No rewards.</Text>
       {signedIn === false ? <StatePanel title="Sign in to create a challenge" body="Sign up to challenge others." action={<ActionButton label="Sign in" onPress={() => router.push('/auth')} />} /> : <>

@@ -94,7 +94,7 @@ export default function ClaimsRoute() {
   const showForm = Boolean(challengeId && eligibility?.eligible && !existingClaim);
   return <SafeAreaView edges={['top']} style={styles.screen}><ScrollView contentContainerStyle={styles.content} refreshControl={<RefreshControl refreshing={loading} onRefresh={() => void refresh()} tintColor={colors.forest} colors={[colors.forest]} />}>
     <Pressable accessibilityRole="button" onPress={() => router.back()} style={styles.back}><Text style={styles.backText}>‹  Back</Text></Pressable>
-    <Text style={styles.eyebrow}>REWARDS</Text><Text style={styles.title}>{challengeId ? 'Your reward' : 'Reward history'}</Text>
+    <Text style={styles.title}>{challengeId ? 'Your reward' : 'Reward history'}</Text>
     {challengeId ? <Text style={styles.intro}>{challenge?.title ?? params.title ?? ''}</Text> : null}
 
     {challengeId && eligibility ? <View style={styles.progressCard}><View style={styles.progressTop}><View style={styles.progressIcon}><Footprints color={colors.forest} size={17}/></View><StatusPill label={existingClaim ? humanStatus(existingClaim.status, existingClaim.payment).toUpperCase() : eligibility.eligible ? 'READY TO CLAIM' : eligibility.joined ? 'IN PROGRESS' : 'NOT JOINED'} tone={existingClaim?.status === 'paid' ? 'success' : eligibility.eligible ? 'success' : 'neutral'}/></View>

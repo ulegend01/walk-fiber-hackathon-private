@@ -27,7 +27,7 @@ export default function CommunityJoinRoute() {
   }
   return <SafeAreaView edges={['top']} style={styles.screen}><ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
     <Pressable accessibilityRole="button" onPress={() => router.back()} style={styles.back}><Text style={styles.backText}>‹  Community</Text></Pressable>
-    <Text style={styles.eyebrow}>YOU’RE INVITED</Text><Text style={styles.title}>Join a community</Text><Text style={styles.intro}>Paste your invitation code</Text>
+    <Text style={styles.title}>Join a community</Text><Text style={styles.intro}>Paste your invitation code</Text>
     {!error && !busy ? null : error ? <StatePanel title="Invitation not accepted" body={error}/> : null}
     <TextInput accessibilityLabel="Invitation code" autoCapitalize="none" autoCorrect={false} onChangeText={setToken} placeholder="Paste invitation code" placeholderTextColor={colors.muted} style={styles.input} value={token}/>
     <ActionButton busy={busy} label="Join community" onPress={join}/>

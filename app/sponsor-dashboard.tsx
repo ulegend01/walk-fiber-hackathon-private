@@ -41,19 +41,19 @@ export default function SponsorDashboard() {
   return <SafeAreaView style={styles.safe} edges={['top', 'bottom']}>
     <KeyboardAwareScrollView contentContainerStyle={styles.content}>
       <Pressable accessibilityRole="button" accessibilityLabel="Back" onPress={() => router.back()} style={styles.back}><ArrowLeft color={colors.forest} size={22} /></Pressable>
-      <Text style={styles.eyebrow}>SPONSOR · TESTNET</Text>
+      
       <Text style={styles.heading}>Campaigns and funds</Text>
       {error ? <StatePanel title={expired ? 'Signed out' : 'Not available'} body={error} /> : null}
       {error && expired ? <ActionButton label="Sign in again" onPress={() => router.replace('/auth')} tone="dark" /> : null}
       {error && !expired ? <ActionButton label="Try again" onPress={() => router.replace('/sponsor-dashboard')} tone="light" /> : null}
-      {!data && !error ? <StatePanel title="Loading" body="Fetching your campaigns…" /> : null}
+      {!data && !error ? <StatePanel title="Loading" body="…" /> : null}
       {data ? <>
         <View style={styles.hero}>
           <Text style={styles.heroLabel}>TESTNET SPONSOR ALLOWANCE</Text>
           {data.grant && data.grant.availableShannons === null ? <><Text style={styles.heroNumber}>{ckb(data.grant.allocatedShannons)} <Text style={styles.heroSmall}>committed</Text></Text><Text style={styles.heroNote}>No cap. Each campaign needs testnet funding before it opens.</Text></> : data.grant ? <><Text style={styles.heroNumber}>{ckb(data.grant.availableShannons ?? '0')} <Text style={styles.heroSmall}>available</Text></Text><Text style={styles.heroNote}>{ckb(data.grant.allocatedShannons)} already committed of a {ckb(data.grant.capShannons ?? '0')} cap set by the host. A new campaign cannot be created beyond it.</Text></> : <Text style={styles.heroNote}>No sponsor allowance</Text>}
         </View>
         <ActionButton label="Create a campaign" tone="light" onPress={() => router.push('/sponsor')} />
-        {data.challenges.length === 0 ? <StatePanel title="No campaigns yet" body="No campaigns yet" /> : null}
+        {data.challenges.length === 0 ? <StatePanel title="No campaigns yet" body="" /> : null}
         {data.challenges.map(c => <View key={c.id} style={styles.card}>
           <View style={styles.pills}><StatusPill label={c.status.toUpperCase()} tone={c.status === 'active' ? 'success' : 'warning'} /><StatusPill label={c.fundingStatus === 'confirmed' ? 'FUNDED' : c.fundingStatus === 'pending' ? 'AWAITING YOUR PAYMENT' : 'FUNDING FAILED'} tone={c.fundingStatus === 'confirmed' ? 'success' : 'warning'} /></View>
           <Text style={styles.title}>{c.title}</Text>
