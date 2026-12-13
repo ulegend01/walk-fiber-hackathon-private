@@ -4,7 +4,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { Pressable, StyleSheet, Switch, Text, TextInput, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
-import { apiRequest, getSharedUser } from '../src/api/client';
+import { apiRequest, getSharedUser, hasSavedSession } from '../src/api/client';
 import { formatSteps } from '../src/components/charts';
 import { emitDataChanged } from '../src/data/refresh';
 import { KeyboardAwareScrollView } from '../src/components/keyboard';
@@ -38,7 +38,7 @@ export default function Friends() {
 
   useEffect(() => {
     let live = true;
-    getSharedUser().then(account => { if (!live) return; setSignedIn(Boolean(account)); if (account) load().catch(() => { if (live) setError('Could not load friends.'); }); }).catch(() => { if (live) setSignedIn(false); });
+    getSharedUser().then(account => { if (!live) return; setSignedIn(Boolean(account)); if (account) load().catch(() => { if (live) setError('Could not load friends.'); }); }).catch(() => { if (live) void hasSavedSession().then(saved => { if (live) setSignedIn(saved ? null : false); }); });
     return () => { live = false; };
   }, [load]);
 

@@ -8,7 +8,7 @@ import { KeyboardAwareScrollView as ScrollView } from '../../src/components/keyb
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { StepSourceNotice } from '../../src/components/StepSourceNotice';
 
-import { apiRequest, getSharedUser, type SharedUser } from '../../src/api/client';
+import { apiRequest, getSharedUser, hasSavedSession, type SharedUser } from '../../src/api/client';
 import { ChallengeArt } from '../../src/components/challengeArt';
 import { ActionButton, PageHeader, StatePanel, StatusPill } from '../../src/components/ui';
 import { loadLocalChallengeViews, type LocalChallengeView } from '../../src/data/localChallenges';
@@ -43,7 +43,8 @@ export default function ChallengesRoute() {
   const [code, setCode] = useState('');
   const [codeOpen, setCodeOpen] = useState(false);
   const [codeError, setCodeError] = useState('');
-  const [account, setAccount] = useState<SharedUser | null>(null);
+  // undefined = still restoring the session; null = signed out. Sign-in prompts appear only for null.
+  const [account, setAccount] = useState<SharedUser | null | undefined>(undefined);
   const [error, setError] = useState('');
   const [publicList, setPublicList] = useState<PublicCampaign[]>([]);
   const [intent, setIntent] = useState<{ id: string; title: string } | null>(null);
@@ -55,6 +56,7 @@ export default function ChallengesRoute() {
   const refresh = useCallback(async () => {
     setLoading(true); setError('');
     try {
+      if (!(await hasSavedSession())) setAccount(null);
       const [local, user] = await Promise.all([loadLocalChallengeViews(), getSharedUser()]);
       setFreeChallenges(local); setAccount(user);
       if (lastAccountId.current !== (user?.id ?? null)) { lastAccountId.current = user?.id ?? null; setSponsored([]); setOthers([]); }
@@ -132,13 +134,13 @@ export default function ChallengesRoute() {
       <ActivityAccessNotice />
       <PageHeader title="Challenges" />
       <View style={styles.actions}>
-        <Pressable accessibilityRole="button" accessibilityLabel="Create a challenge" onPress={() => router.push(account ? '/community-challenges/new' : '/auth')} style={[styles.action, styles.actionPrimary]}><Plus color="#FFFFFF" size={18} /><Text style={styles.actionPrimaryText}>Create</Text></Pressable>
+        <Pressable accessibilityRole="button" accessibilityLabel="Create a challenge" onPress={() => router.push(account === null ? '/auth' : '/community-challenges/new')} style={[styles.action, styles.actionPrimary]}><Plus color="#FFFFFF" size={18} /><Text style={styles.actionPrimaryText}>Create</Text></Pressable>
         <Pressable accessibilityRole="button" accessibilityLabel="Join with an invite code" onPress={() => setCodeOpen(open => !open)} style={styles.action}><Ticket color={colors.forest} size={18} /><Text style={styles.actionText}>Join with code</Text></Pressable>
         {isSponsor ? <Pressable accessibilityRole="button" accessibilityLabel="Sponsor a walk" onPress={() => router.push('/sponsor')} style={[styles.action, styles.actionSponsor]}><Wallet color={colors.forest} size={18} /><Text style={styles.actionText}>Sponsor a walk</Text></Pressable> : null}
       </View>
       {isSponsor ? <Pressable accessibilityRole="link" onPress={() => router.push('/sponsor-dashboard')} style={styles.dashLink}><Text style={styles.dashLinkText}>Open sponsor dashboard</Text><ChevronRight color={colors.forest} size={16} /></Pressable> : null}
       {codeOpen && account ? <View style={styles.codeBox}><Text style={styles.cardTitle}>Join with a code</Text><View style={styles.codeRow}><TextInput accessibilityLabel="Invite code" value={code} onChangeText={value => { setCode(value); setCodeError(''); }} autoCapitalize="none" autoCorrect={false} placeholder="Invite code" placeholderTextColor={colors.muted} style={styles.codeInput} /><ActionButton label="Join" disabled={code.trim().length < 4} onPress={joinWithCode} /></View>{codeError ? <Text accessibilityRole="alert" style={styles.codeError}>{codeError}</Text> : null}</View> : null}
-      {codeOpen && !account ? <StatePanel title="Sign in to join with a code" body="Invite codes belong to Walk accounts." action={<ActionButton label="Sign in" onPress={() => router.push('/auth')} />} /> : null}
+      {codeOpen && account === null ? <StatePanel title="Sign in to join with a code" body="Invite codes belong to Walk accounts." action={<ActionButton label="Sign in" onPress={() => router.push('/auth')} />} /> : null}
 
       <View style={styles.tabs} accessibilityRole="tablist">
         {(['discover', 'mine'] as const).map(value => <Pressable key={value} accessibilityRole="tab" accessibilityState={{ selected: tab === value }} onPress={() => setTab(value)} style={[styles.tab, tab === value && styles.tabActive]}><Text style={[styles.tabText, tab === value && styles.tabTextActive]}>{value === 'discover' ? 'Discover' : 'My challenges'}</Text></Pressable>)}
@@ -151,8 +153,8 @@ export default function ChallengesRoute() {
       {pendingFunding.length ? <View style={styles.notice}><Text style={styles.noticeTitle}>Needs funding</Text>{pendingFunding.map(c => <Pressable key={c.id} accessibilityRole="button" onPress={() => router.push({ pathname: '/campaign-funding', params: { id: c.id } })}><Text style={styles.noticeLink}>{c.title} · fund</Text></Pressable>)}</View> : null}
       {error ? <StatePanel title="Couldn’t load challenges" body={error} action={<ActionButton label="Try again" onPress={refresh} tone="light" />} /> : null}
       {intent ? <Pressable accessibilityRole="button" onPress={() => router.push({ pathname: '/challenges/[id]', params: { id: intent.id } })} style={styles.notice}><Text style={styles.noticeTitle}>Continue</Text><Text style={styles.noticeLink}>{intent.title}</Text></Pressable> : null}
-      {!account && publicList.length ? <View><Text style={styles.sectionLabel}>Open campaigns</Text>{publicList.map(c => <Pressable key={c.id} accessibilityRole="button" accessibilityLabel={`${c.title}. ${c.lifecycle?.label ?? ''}`} onPress={() => router.push({ pathname: '/challenges/[id]', params: { id: c.id } })} style={styles.card}><View style={styles.cardRow}><CoverArt cover={c.cover} size={46} /><View style={styles.cardCopy}><Text style={styles.cardTitle} numberOfLines={2}>{c.title}</Text><Text style={styles.cardMeta}>{c.rewardPool?.known && c.rewardPool.poolShannons ? `${ckbText(c.rewardPool.poolShannons)} total rewards` : ckbText(c.rewardPerUser)} · {c.lifecycle?.label}</Text></View></View></Pressable>)}</View> : null}
-      {!account ? <StatePanel title="Sign in for challenges with others" body="Friends, communities and sponsored challenges need an account." action={<ActionButton label="Sign in" onPress={() => router.push('/auth')} />} /> : null}
+      {account === null && publicList.length ? <View><Text style={styles.sectionLabel}>Open campaigns</Text>{publicList.map(c => <Pressable key={c.id} accessibilityRole="button" accessibilityLabel={`${c.title}. ${c.lifecycle?.label ?? ''}`} onPress={() => router.push({ pathname: '/challenges/[id]', params: { id: c.id } })} style={styles.card}><View style={styles.cardRow}><CoverArt cover={c.cover} size={46} /><View style={styles.cardCopy}><Text style={styles.cardTitle} numberOfLines={2}>{c.title}</Text><Text style={styles.cardMeta}>{c.rewardPool?.known && c.rewardPool.poolShannons ? `${ckbText(c.rewardPool.poolShannons)} total rewards` : ckbText(c.rewardPerUser)} · {c.lifecycle?.label}</Text></View></View></Pressable>)}</View> : null}
+      {account === null ? <StatePanel title="Sign in for challenges with others" body="Friends, communities and sponsored challenges need an account." action={<ActionButton label="Sign in" onPress={() => router.push('/auth')} />} /> : null}
       {loading && !items.length ? <StatePanel title="Loading…" body="" /> : null}
       {categories.map(category => {
         const group = shown.filter(item => item.category === category);

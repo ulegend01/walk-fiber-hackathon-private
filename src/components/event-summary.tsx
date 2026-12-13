@@ -14,14 +14,14 @@ export function EventSummary({ detail, joined, organizer = false }: { detail: De
   const joinLine = organizer ? 'Your campaign. Organisers can’t earn its rewards.' : joined ? 'You’re in' : life?.canJoin ? (left ? `Joining is open · ${left}` : 'Joining is open') : (life?.joinNote ?? '');
   return <View style={s.wrap}>
     <View style={s.poolRow}>
-      <View style={{ flexGrow: 1, flexShrink: 1 }}><Text style={s.label}>TOTAL REWARDS TO WIN</Text><Text adjustsFontSizeToFit numberOfLines={1} style={s.pool}>{pool ?? ckbText(detail.reward_per_user ?? '0')}</Text></View>
+      <View style={{ flexGrow: 1, flexShrink: 1 }}><Text style={s.label}>REWARDS</Text><Text adjustsFontSizeToFit numberOfLines={1} style={s.pool}>{pool ?? ckbText(detail.reward_per_user ?? '0')}</Text></View>
       <View style={s.earn}><Text style={s.label}>{organizer ? 'EACH PERSON CAN EARN' : 'YOU CAN EARN'}</Text><Text style={s.earnValue}>{sum ? `up to ${ckbText(sum.maxPerPerson)}` : ckbText(detail.reward_per_user ?? '0')}</Text></View>
     </View>
     {joinLine ? <Text style={[s.join, !joined && life && !life.canJoin ? s.joinClosed : null]}>{joinLine}</Text> : null}
     <View style={s.grid}>
       <View style={s.cell}><Footprints color={colors.forest} size={15} /><Text style={s.cellText}>{goalLine(sum, detail.target_steps)}{sum?.kind === 'milestones' ? (sum.cumulative ? ' · each pays' : ' · highest pays') : ''}</Text></View>
       <View style={s.cell}><CalendarDays color={colors.forest} size={15} /><Text style={s.cellText}>{detail.starts_on && detail.ends_on ? `${niceDay(detail.starts_on)} – ${niceDay(detail.ends_on)}` : 'Dates to be confirmed'}</Text></View>
-      <View style={s.cell}><Users color={colors.forest} size={15} /><Text style={s.cellText}>{detail.participant_count ?? 0} joined{left ? ` · ${left}` : ''}</Text></View>
+      <View style={s.cell}><Users color={colors.forest} size={15} /><Text style={s.cellText}>{detail.participant_count ?? 0} joined</Text></View>
     </View>
     <Text style={s.fine}>Test network rewards, with no real-world value.{detail.claim_deadline ? ` Claim by ${niceDay(detail.claim_deadline)}.` : ''}</Text>
   </View>;

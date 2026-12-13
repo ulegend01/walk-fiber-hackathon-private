@@ -5,7 +5,7 @@ import { useEffect, useState } from 'react';
 import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
-import { apiRequest, getSharedUser } from '../src/api/client';
+import { apiRequest, getSharedUser, hasSavedSession } from '../src/api/client';
 import { KeyboardAwareScrollView } from '../src/components/keyboard';
 import { ActionButton, StatePanel } from '../src/components/ui';
 import { colors } from '../src/theme';
@@ -19,7 +19,7 @@ export default function Feedback() {
   const [busy, setBusy] = useState(false);
   const [done, setDone] = useState(false);
   const [error, setError] = useState('');
-  useEffect(() => { getSharedUser().then(account => setSignedIn(Boolean(account))).catch(() => setSignedIn(false)); }, []);
+  useEffect(() => { getSharedUser().then(account => setSignedIn(Boolean(account))).catch(() => { void hasSavedSession().then(saved => setSignedIn(saved ? null : false)); }); }, []);
 
   async function send() {
     setBusy(true); setError('');

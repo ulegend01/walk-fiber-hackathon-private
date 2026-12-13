@@ -82,6 +82,9 @@ export async function authenticateSharedAccount(mode: 'register' | 'login', inpu
   return result.user;
 }
 
+/** True when this phone holds a saved session. Answers instantly, with no network call, so screens can avoid showing "sign in" to someone whose session is still being restored. */
+export async function hasSavedSession() { return Boolean(await getApiToken()); }
+
 export async function getSharedUser() {
   if (!(await getApiToken())) return null;
   try {

@@ -85,7 +85,7 @@ export default function CommunityDetailRoute() {
   return <SafeAreaView edges={['top']} style={styles.screen}><ScrollView contentContainerStyle={styles.content}>
     <Back onPress={() => router.back()}/>
     <View style={styles.hero}><View style={styles.heroTop}><Avatar name={community.name} size={48}/><StatusPill label={community.visibility.toUpperCase()} tone={community.visibility === 'public' ? 'success' : 'neutral'}/></View><Text style={styles.title}>{community.name}</Text><Text style={styles.description}>{community.description || 'A place to keep moving together.'}</Text><View style={styles.meta}><UsersRound color={colors.lime} size={16}/><Text style={styles.metaText}>{community.member_count} {community.member_count === 1 ? 'member' : 'members'}</Text></View></View>
-    {!joined && community.visibility === 'public' ? <View style={styles.join}><Text style={styles.joinText}>Open group</Text><ActionButton busy={busy} label="Join community" onPress={joinPublic}/></View> : null}
+    {!joined && community.visibility === 'public' ? <View style={styles.join}><ActionButton busy={busy} label="Join community" onPress={joinPublic}/></View> : null}
     {!joined && community.visibility === 'private' ? <StatePanel title="Invitation required" body="Invite only" /> : null}
 
     {joined ? <>
