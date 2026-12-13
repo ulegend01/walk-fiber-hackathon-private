@@ -1,4 +1,5 @@
-import { readdirSync, statSync } from 'node:fs';
+import { existsSync, readdirSync, statSync } from 'node:fs';
+import { DatabaseSync } from 'node:sqlite';
 import { resolve } from 'node:path';
 
 import { metrics } from './analytics.mjs';
@@ -352,6 +353,9 @@ export class AdminViews {
       versions: this.db.prepare("SELECT COALESCE(app_version,'unknown') version, build, COUNT(DISTINCT COALESCE(install_id,user_id)) installs, MAX(ts) lastSeen FROM analytics_events WHERE name='app_open' GROUP BY 1,2 ORDER BY lastSeen DESC").all(),
       onboarding: Object.fromEntries(['first_launch', 'registration_started', 'account_created', 'goal_set', 'health_connect_permission', 'health_connect_connected', 'onboarding_completed', 'first_sync'].map(n => [n, this.count('SELECT COUNT(DISTINCT COALESCE(install_id,user_id)) c FROM analytics_events WHERE name=?', n)])),
       syncReasons: this.db.prepare('SELECT kind, outcome, reason, COUNT(*) n, COUNT(DISTINCT user_id) people, MAX(ts) last FROM sync_diagnostics GROUP BY 1,2,3 ORDER BY n DESC').all(),
+      payments: this.paymentReconciliation(),
+      downloadRequests: { total: this.count('SELECT COUNT(*) c FROM download_requests'), last7d: this.count('SELECT COUNT(*) c FROM download_requests WHERE ts>=?', new Date(this.now().getTime() - 7 * DAY).toISOString()) },
+      availability: this.availability(),
       goal: { people: 15, distinctDays: 4, reached: dist.fourPlusDays },
       activeDays: dist,
       conversion: { registered: externalIds.length, connectedHealthConnect: externalIds.filter(id => hc.has(id)).length, recordedActivity: externalIds.filter(id => activated.has(id)).length, returned: externalIds.filter(id => (days.get(id)?.size ?? 0) >= 2).length },
@@ -367,6 +371,21 @@ export class AdminViews {
    * established after 3 minutes: Walk keeps checking Fiber and never resends) and failed (nothing moved). Deposit requests nobody paid are 'closed', not failures.
    * Read-only. Lists only payments that need attention, with amounts and ages, never invoices or hashes.
    */
+  /** Last 24 hours of the independent availability monitor (its own database). Null when the monitor has not run. */
+  availability() {
+    const file = resolve(import.meta.dirname, '..', 'runtime', 'availability.sqlite');
+    if (!existsSync(file)) return null;
+    let db;
+    try {
+      db = new DatabaseSync(file, { readOnly: true });
+      const since = new Date(this.now().getTime() - DAY).toISOString();
+      const s = db.prepare('SELECT COUNT(*) n, SUM(public_ok=1) up, MAX(ts) last FROM samples WHERE ts>=?').get(since);
+      const episodes = db.prepare('SELECT kind, cause, started_at startedAt, ended_at endedAt FROM episodes WHERE COALESCE(ended_at, ?)>=? ORDER BY started_at DESC LIMIT 20').all(since, since);
+      const minutes = {}; for (const e of episodes) { const end = e.endedAt ? Date.parse(e.endedAt) : this.now().getTime(); minutes[e.cause] = (minutes[e.cause] ?? 0) + Math.max(0, Math.round((end - Math.max(Date.parse(e.startedAt), this.now().getTime() - DAY)) / 60000)); }
+      return { samples: s.n, publicUpPercent: s.n ? Math.round((1000 * s.up) / s.n) / 10 : null, lastSample: s.last, minutesByCause: minutes, episodes };
+    } catch { return null; } finally { try { db?.close(); } catch { /* ignore */ } }
+  }
+
   paymentReconciliation() {
     const nowMs = this.now().getTime();
     const rows = [];

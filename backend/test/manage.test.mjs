@@ -250,3 +250,12 @@ test('ASSISTED cohort is separate from founder, synthetic and independent users;
   assert.ok(!JSON.stringify(p).includes('inv3') && !JSON.stringify(p).includes('h3'), 'invoices and hashes are never listed');
   assert.equal(p.ledgerBalanced, true);
 });
+
+test('COMPATIBILITY: a 1.4.9 client (no event ids, no version, no build) is still accepted and counted once per send', async () => {
+  const { recordEvents } = await import('../src/analytics.mjs');
+  const w = openWorld();
+  const old = { installId: 'b'.repeat(32), events: [{ name: 'app_open', sessionId: 'sess0002' }, { name: 'screen_view', sessionId: 'sess0002', props: { screen: 'home' } }, { name: 'first_sync', sessionId: 'sess0002' }] };
+  assert.deepEqual(recordEvents(w.database, old), { accepted: 3, duplicates: 0 });
+  const rows = w.database.prepare('SELECT app_version,build,event_id FROM analytics_events').all();
+  assert.ok(rows.every(r => r.app_version == null && r.build == null && r.event_id == null));
+});
