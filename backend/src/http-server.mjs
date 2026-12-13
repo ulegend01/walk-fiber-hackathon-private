@@ -4,7 +4,8 @@ import { createServer } from 'node:http';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 
-import { recordDownload, recordEvents } from './analytics.mjs';
+import { recordDownload, recordEvents, recordMirrorClick } from './analytics.mjs';
+const DRIVE_MIRROR_URL = process.env.WALK_DRIVE_MIRROR_URL ?? 'https://drive.google.com/file/d/11whZPyFaq7ydLCfi5oWeMOFvjrpbysNC/view?usp=sharing';
 import { clientKey, handlePlatform } from './platform-routes.mjs';
 import { campaignPage } from './campaign-page.mjs';
 
@@ -34,6 +35,11 @@ export function createHttpServer({ service, allowedOrigins = [], publicHtml = ''
         const bytes = readFileSync(file);
         response.writeHead(200, { 'content-type': 'image/png', 'content-length': bytes.length, 'cache-control': 'public, max-age=3600' });
         return response.end(request.method === 'HEAD' ? undefined : bytes);
+      }
+      if (['GET', 'HEAD'].includes(request.method) && url.pathname === '/go/drive') {
+        // Counted as a CLICK on the backup link only. What Google serves afterwards is invisible to Walk, so a click is never a completed download.
+        if (request.method === 'GET') try { recordMirrorClick(service.db, { clientClass: /android/i.test(String(request.headers['user-agent'] ?? '')) ? 'android' : 'other', visitor: clientKey(request), secret: platformSecret }); } catch { /* counting must never block the redirect */ }
+        response.writeHead(302, { location: DRIVE_MIRROR_URL, 'cache-control': 'no-store' }); return response.end();
       }
       if (['GET', 'HEAD'].includes(request.method) && url.pathname === '/download/android') {
         if (!androidApkPath || !existsSync(androidApkPath)) return send(response, 404, { error: 'The Android package is not currently available.' });
@@ -73,6 +79,11 @@ export function createHttpServer({ service, allowedOrigins = [], publicHtml = ''
       const body = ['POST', 'PUT', 'PATCH', 'DELETE'].includes(request.method) ? await readJson(request) : {};
       /** Server-observed usage events (what the API actually did), so figures cover every app version. Never stores request content. */
       const observe = (userId, name) => { try { /* polling must not look like engagement: one event per person per kind per 15 minutes */ if (userId && service.db.prepare("SELECT 1 FROM analytics_events WHERE user_id=? AND name=? AND ts>? AND props_json LIKE '%server%' LIMIT 1").get(userId, name, new Date(Date.now() - 15 * 60_000).toISOString())) return; recordEvents(service.db, { userId, events: [{ name, props: { source: 'server' } }] }); } catch { /* analytics never affects a request */ } };
+      /** Records how a money-moving request ended (kind and status only; no amounts, invoices or hashes), whether it succeeded or was refused. */
+      const outcomeOf = async (userId, kind, work) => {
+        const log = status => { try { recordEvents(service.db, { userId, events: [{ name: 'payment_outcome', props: { kind, status: String(status ?? 'ok').replace(/[^A-Za-z0-9_.:\- ]/g, '').slice(0, 40) || 'ok', source: 'server' } }] }); } catch { /* analytics never affects a request */ } };
+        try { const result = await work(); log(result?.status ?? result?.payment?.phase ?? 'accepted'); return result; } catch (error) { log(`refused_${error?.statusCode ?? error?.status ?? 'error'}`); throw error; }
+      };
       if (request.method === 'POST' && url.pathname === '/v1/auth/register') { const result = service.register(body); observe(result.user?.id ?? null, 'account_created'); return send(response, 201, result); }
       if (request.method === 'POST' && url.pathname === '/v1/auth/login') { const result = service.login(body); observe(result.user?.id ?? null, 'signed_in'); return send(response, 200, result); }
       if (request.method === 'POST' && url.pathname === '/v1/account/password') return send(response, 200, service.changePassword(service.authenticate(bearer(request)), body));
@@ -174,7 +185,7 @@ export function createHttpServer({ service, allowedOrigins = [], publicHtml = ''
       match = url.pathname.match(/^\/v1\/challenges\/([^/]+)\/participants$/);
       if (request.method === 'GET' && match) return send(response, 200, { participants: service.challengeParticipants(user, match[1]) });
       match = url.pathname.match(/^\/v1\/challenges\/([^/]+)\/claim$/);
-      if (request.method === 'POST' && match) return send(response, 201, await service.createRewardClaim(user, match[1], body));
+      if (request.method === 'POST' && match) return send(response, 201, await outcomeOf(user.id, 'reward_claim', () => service.createRewardClaim(user, match[1], body)));
       match = url.pathname.match(/^\/v1\/challenges\/([^/]+)\/eligibility$/);
       if (request.method === 'GET' && match) return send(response, 200, service.rewardEligibility(user, match[1]));
 
@@ -206,15 +217,15 @@ export function createHttpServer({ service, allowedOrigins = [], publicHtml = ''
         match = url.pathname.match(/^\/v1\/wallet\/deposits\/([^/]+)$/);
         if (request.method === 'GET' && match) return send(response, 200, await wallet.checkDeposit(user, match[1]));
         if (request.method === 'POST' && url.pathname === '/v1/wallet/withdrawals/preview') return send(response, 200, await wallet.previewWithdrawal(user, body));
-        if (request.method === 'POST' && url.pathname === '/v1/wallet/withdrawals') return send(response, 201, await wallet.requestWithdrawal(user, body));
+        if (request.method === 'POST' && url.pathname === '/v1/wallet/withdrawals') return send(response, 201, await outcomeOf(user.id, 'withdrawal', () => wallet.requestWithdrawal(user, body)));
         match = url.pathname.match(/^\/v1\/wallet\/withdrawals\/(wwd_[0-9a-f-]+)$/);
         if (request.method === 'GET' && match) return send(response, 200, await wallet.withdrawalStatus(user, match[1]));
         match = url.pathname.match(/^\/v1\/wallet\/close-campaign\/([^/]+)$/);
         if (request.method === 'POST' && match) return send(response, 200, await wallet.closeCampaign(user, match[1]));
         match = url.pathname.match(/^\/v1\/wallet\/claim-milestones\/([^/]+)$/);
-        if (request.method === 'POST' && match) return send(response, 201, await wallet.claimMilestones(user, match[1]));
+        if (request.method === 'POST' && match) return send(response, 201, await outcomeOf(user.id, 'milestone_claim', () => wallet.claimMilestones(user, match[1])));
         match = url.pathname.match(/^\/v1\/wallet\/claim\/([^/]+)$/);
-        if (request.method === 'POST' && match) return send(response, 201, await wallet.claimToWallet(user, match[1]));
+        if (request.method === 'POST' && match) return send(response, 201, await outcomeOf(user.id, 'wallet_claim', () => wallet.claimToWallet(user, match[1])));
         match = url.pathname.match(/^\/v1\/wallet\/fund\/([^/]+)$/);
         if (request.method === 'POST' && match) return send(response, 200, { challenge: await wallet.fundCampaignFromWallet(user, match[1], body) });
         match = url.pathname.match(/^\/v1\/wallet\/refund\/([^/]+)$/);

@@ -1,5 +1,5 @@
 import { router, useLocalSearchParams } from 'expo-router';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { KeyboardAvoidingView, Platform, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { KeyboardAwareScrollView as ScrollView } from '../src/components/keyboard';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -11,6 +11,7 @@ import { getOrCreateLocalSubjectId } from '../src/data/session';
 import { emitDataChanged } from '../src/data/refresh';
 import { getOnboarding, setOnboarding, stepRoute } from '../src/data/onboarding';
 import { apiRequest } from '../src/api/client';
+import { track } from '../src/data/analytics';
 import { authenticateSharedAccount, isSharedBackendConfigured } from '../src/api/client';
 import { ActionButton } from '../src/components/ui';
 import { colors } from '../src/theme';
@@ -22,6 +23,7 @@ export default function AuthRoute() {
   const [showPassword, setShowPassword] = useState(false);
   const [mode, setMode] = useState<'register' | 'login'>(params.mode === 'login' ? 'login' : 'register'); const [email, setEmail] = useState(''); const [password, setPassword] = useState(''); const [displayName, setDisplayName] = useState(''); const [handle, setHandle] = useState(''); const [error, setError] = useState(''); const [busy, setBusy] = useState(false);
   const configured = isSharedBackendConfigured();
+  useEffect(() => { if (mode === 'register') track('registration_started'); }, [mode]);
   async function submit() {
     const problem = authProblem(mode, { email, password, displayName, handle });
     if (problem) { setError(problem); return; }

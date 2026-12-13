@@ -7,6 +7,7 @@ import { getProfile } from '../src/data/database';
 import { KeyboardAwareScrollView as ScrollView } from '../src/components/keyboard';
 import { GoalPicker } from '../src/components/goal-picker';
 import { ActionButton } from '../src/components/ui';
+import { track } from '../src/data/analytics';
 import { saveDailyGoal } from '../src/data/goal';
 import { getOnboarding, setOnboarding } from '../src/data/onboarding';
 import { getOrCreateLocalSubjectId } from '../src/data/session';
@@ -15,6 +16,7 @@ import { colors } from '../src/theme';
 /** Setup step 2 of 3: the daily step goal. */
 export default function SetupGoal() {
   const [goal, setGoal] = useState<number | null>(8000); const [initial, setInitial] = useState<number | null>(null); const [busy, setBusy] = useState(false); const [error, setError] = useState('');
+  useEffect(() => { track('onboarding_started'); }, []);
   useEffect(() => { void getOrCreateLocalSubjectId().then(getProfile).then(profile => setInitial(profile?.dailyStepGoal ?? 8000)); }, []);
   async function next() {
     if (!goal) return;

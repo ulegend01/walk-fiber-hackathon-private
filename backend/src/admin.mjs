@@ -6,7 +6,7 @@ import { id, opaqueToken, sha256, verifyPassword } from './security.mjs';
 import { newSecret, otpauthUri, seal, unseal, verifyTotp } from './totp.mjs';
 
 /** Who an account belongs to. Only independent_tester and ordinary_user count as independent users. */
-export const COHORTS = ['founder_owner', 'team_member', 'internal_tester', 'independent_tester', 'ordinary_user', 'synthetic', 'unclassified'];
+export const COHORTS = ['founder_owner', 'team_member', 'internal_tester', 'assisted_tester', 'independent_tester', 'ordinary_user', 'synthetic', 'unclassified'];
 export const ROLES = ['wallet_user', 'sponsor', 'reviewer', 'reward_participant', 'admin', 'super_admin'];
 export const ROLE_INFO = {
   wallet_user: 'Testnet wallet user: may open the Walk Wallet, deposit, claim and withdraw testnet CKB.',

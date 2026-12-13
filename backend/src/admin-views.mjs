@@ -2,6 +2,7 @@ import { readdirSync, statSync } from 'node:fs';
 import { resolve } from 'node:path';
 
 import { metrics } from './analytics.mjs';
+import { paymentPhase } from './payment-state.mjs';
 
 const DAY = 86_400_000;
 const humanize = action => String(action).replace(/[._]/g, ' ').replace(/^\w/, c => c.toUpperCase());
@@ -304,9 +305,9 @@ export class AdminViews {
   adoption() {
     const groupOf = new Map();
     for (const u of this.db.prepare(`SELECT u.id, u.created_at, ${this.cohortSql('u')} cohort FROM users u`).all()) {
-      groupOf.set(u.id, { created: u.created_at, cohort: u.cohort, group: ['founder_owner', 'team_member', 'internal_tester'].includes(u.cohort) ? 'founder' : u.cohort === 'synthetic' ? 'synthetic' : 'external' });
+      groupOf.set(u.id, { created: u.created_at, cohort: u.cohort, group: ['founder_owner', 'team_member', 'internal_tester'].includes(u.cohort) ? 'founder' : u.cohort === 'assisted_tester' ? 'assisted' : u.cohort === 'synthetic' ? 'synthetic' : 'external' });
     }
-    const groups = ['external', 'founder', 'synthetic'];
+    const groups = ['external', 'founder', 'assisted', 'synthetic'];
     const g = id => groupOf.get(id)?.group ?? 'external';
     const externalIds = [...groupOf].filter(([, v]) => v.group === 'external').map(([id]) => id);
     const days = new Map(); // user -> Set of days the app was opened
@@ -338,12 +339,19 @@ export class AdminViews {
         'External': 'Accounts classified independent_tester or ordinary_user, plus anyone not yet classified. A newly registered person is external until you set another cohort in Users.',
         'Founder': 'founder_owner, team_member and internal_tester cohorts. Never counted as adoption.',
         'Synthetic': 'Test accounts used for verification. Never counted as adoption.',
+        'Assisted': 'Real people who used Walk with the founder\u2019s help or on the founder\u2019s device. Shown apart: not independent adoption, and not founder or synthetic either. Set only with evidence.',
+        'Mirror clicks': 'Clicks on the Google Drive backup link. A click is not a download: what Google serves afterwards is invisible to Walk.',
+        'Versions': 'App version and build are reported by 1.4.10 and later, so older installs show as unknown.',
         'Active days': 'Distinct calendar days on which the account opened the app or a screen, counted since analytics began (UTC). Background polling is not counted.',
         'Fiber': 'Deposits, withdrawals, direct reward payouts, campaign funding by invoice and faucet payments are Fiber payments. Internal Wallet credits (a reward credited to the Walk Wallet, funding a campaign from the Wallet) are not Fiber transactions and are not counted here.',
         'Faucet': 'Faucet payments are Walk sending test CKB to a person. They are shown on their own and never added to payment volume or user activity.',
         'Receiving nodes': 'Walk does not store the destination node of a payment, so unique external receiving nodes cannot be measured yet.',
       },
-      groups: { external: externalIds.length, founder: [...groupOf].filter(([, v]) => v.group === 'founder').length, synthetic: [...groupOf].filter(([, v]) => v.group === 'synthetic').length },
+      groups: { external: externalIds.length, founder: [...groupOf].filter(([, v]) => v.group === 'founder').length, assisted: [...groupOf].filter(([, v]) => v.group === 'assisted').length, synthetic: [...groupOf].filter(([, v]) => v.group === 'synthetic').length },
+      mirrorClicks: { total: this.count('SELECT COUNT(*) c FROM mirror_clicks'), last7d: this.count('SELECT COUNT(*) c FROM mirror_clicks WHERE ts>=?', new Date(this.now().getTime() - 7 * DAY).toISOString()), note: 'Clicks only; never counted as downloads.' },
+      versions: this.db.prepare("SELECT COALESCE(app_version,'unknown') version, build, COUNT(DISTINCT COALESCE(install_id,user_id)) installs, MAX(ts) lastSeen FROM analytics_events WHERE name='app_open' GROUP BY 1,2 ORDER BY lastSeen DESC").all(),
+      onboarding: Object.fromEntries(['first_launch', 'registration_started', 'account_created', 'goal_set', 'health_connect_permission', 'health_connect_connected', 'onboarding_completed', 'first_sync'].map(n => [n, this.count('SELECT COUNT(DISTINCT COALESCE(install_id,user_id)) c FROM analytics_events WHERE name=?', n)])),
+      syncReasons: this.db.prepare('SELECT kind, outcome, reason, COUNT(*) n, COUNT(DISTINCT user_id) people, MAX(ts) last FROM sync_diagnostics GROUP BY 1,2,3 ORDER BY n DESC').all(),
       goal: { people: 15, distinctDays: 4, reached: dist.fourPlusDays },
       activeDays: dist,
       conversion: { registered: externalIds.length, connectedHealthConnect: externalIds.filter(id => hc.has(id)).length, recordedActivity: externalIds.filter(id => activated.has(id)).length, returned: externalIds.filter(id => (days.get(id)?.size ?? 0) >= 2).length },
@@ -352,6 +360,34 @@ export class AdminViews {
       genuineExternalFiber: { payments: genuine.length, volumeShannons: volume.toString(), people: new Set(genuine.map(r => r.user_id)).size },
       sponsors: { external: new Set(this.db.prepare('SELECT sponsor_id id FROM sponsored_challenges').all().map(r => r.id).filter(id => g(id) === 'external')).size },
     };
+  }
+
+  /**
+   * Every payment Walk tracks, in four plain states: reconciled (settled and recorded), pending (in flight, within the normal window), uncertain (outcome not yet
+   * established after 3 minutes: Walk keeps checking Fiber and never resends) and failed (nothing moved). Deposit requests nobody paid are 'closed', not failures.
+   * Read-only. Lists only payments that need attention, with amounts and ages, never invoices or hashes.
+   */
+  paymentReconciliation() {
+    const nowMs = this.now().getTime();
+    const rows = [];
+    for (const r of this.db.prepare('SELECT id,amount_shannons a,status,created_at,fiber_payment_hash h FROM wallet_withdrawals').all()) rows.push({ kind: 'withdrawal', id: r.id, status: r.status, createdAt: r.created_at, amount: r.a, fiber: Boolean(r.h) });
+    for (const r of this.db.prepare('SELECT id,amount_shannons a,status,created_at,fiber_payment_hash h FROM reward_claims').all()) rows.push({ kind: r.h ? 'reward_payout' : 'reward_credit', id: r.id, status: r.status, createdAt: r.created_at, amount: r.a, fiber: Boolean(r.h) });
+    for (const r of this.db.prepare('SELECT id,amount_shannons a,status,created_at,expires_at FROM wallet_deposits WHERE dismissed_at IS NULL OR status<>\'expired\'').all()) rows.push({ kind: 'deposit', id: r.id, status: r.status === 'requested' && r.expires_at && Date.parse(r.expires_at) < nowMs ? 'expired' : r.status, createdAt: r.created_at, amount: r.a, fiber: true });
+    for (const r of this.db.prepare('SELECT id,amount_shannons a,status,created_at FROM faucet_requests').all()) rows.push({ kind: 'faucet', id: r.id, status: r.status, createdAt: r.created_at, amount: r.a, fiber: true });
+    const classify = row => {
+      if (row.status === 'expired') return 'closed';
+      if (row.kind === 'reward_credit') return row.status === 'paid' ? 'reconciled' : paymentPhase(row.status, row.createdAt, nowMs).phase === 'failed' ? 'failed' : 'pending';
+      const phase = paymentPhase(row.status, row.createdAt, nowMs).phase;
+      return phase === 'completed' ? 'reconciled' : phase === 'failed' ? 'failed' : phase === 'uncertain' ? 'uncertain' : 'pending';
+    };
+    const summary = {}; const attention = [];
+    for (const row of rows) {
+      const state = classify(row); const bucket = summary[row.kind] ??= { reconciled: 0, pending: 0, uncertain: 0, failed: 0, closed: 0, reconciledShannons: '0' };
+      bucket[state] += 1; if (state === 'reconciled') bucket.reconciledShannons = (BigInt(bucket.reconciledShannons) + BigInt(row.amount ?? 0)).toString();
+      if (['pending', 'uncertain', 'failed'].includes(state)) attention.push({ kind: row.kind, state, status: row.status, ageMinutes: Math.round((nowMs - Date.parse(row.createdAt)) / 60000), amountShannons: String(row.amount ?? 0) });
+    }
+    const ledger = this.one('SELECT COALESCE(SUM(CAST(delta_shannons AS INTEGER)),0) s FROM wallet_ledger').s;
+    return { definitions: { reconciled: 'Settled and recorded.', pending: 'In flight inside the normal window.', uncertain: 'Outcome not established after 3 minutes; Walk keeps checking and never resends.', failed: 'Nothing moved.', closed: 'A deposit request that expired unpaid.' }, summary, needsAttention: attention, ledgerBalanced: Number(ledger) === 0 };
   }
 
   // ---------------------------------------------------------------- availability and advanced

@@ -105,7 +105,7 @@
   // ---------------------------------------------------------------- pages
   const pages = {};
 
-  const COHORTS = [['founder_owner', 'Founder / owner'], ['team_member', 'Team member'], ['internal_tester', 'Internal tester'], ['independent_tester', 'Independent external tester'], ['ordinary_user', 'Ordinary user'], ['synthetic', 'Synthetic / automated test account'], ['unclassified', 'Unclassified']];
+  const COHORTS = [['founder_owner', 'Founder / owner'], ['team_member', 'Team member'], ['internal_tester', 'Internal tester'], ['assisted_tester', 'Assisted tester'], ['independent_tester', 'Independent external tester'], ['ordinary_user', 'Ordinary user'], ['synthetic', 'Synthetic / automated test account'], ['unclassified', 'Unclassified']];
   const cohortName = k => (COHORTS.find(c => c[0] === k) || [k, String(k).replaceAll('_', ' ')])[1];
   const cohortFilter = (current, set) => el('select', { 'aria-label': 'Account group', onchange: e => set(e.target.value) }, [['', 'All accounts'], ['independent', 'Independent users only (testers + ordinary users)'], ...COHORTS].map(([v, t]) => el('option', { value: v, selected: v === current }, t)));
   const filterBar = (range, cohort, route) => el('div', { style: 'display:flex;gap:10px;flex-wrap:wrap;align-items:center' }, cohortFilter(cohort, c => go(`#/${route}?${new URLSearchParams({ range, cohort: c })}`)), rangeChips(range, r => go(`#/${route}?${new URLSearchParams({ range: r, cohort })}`)));
@@ -290,7 +290,7 @@
     const a = await call('GET', '/admin/api/v2/adoption');
     const ck = s => `${(Number(BigInt(s || '0')) / 1e8).toLocaleString('en-US', { maximumFractionDigits: 4 })} CKB`;
     const ext = k => `${a.fiber[k].external.count} · ${ck(a.fiber[k].external.shannons)} · ${a.fiber[k].external.people} people`;
-    const split = k => `founder ${a.fiber[k].founder.count}, synthetic ${a.fiber[k].synthetic.count}`;
+    const split = k => `founder ${a.fiber[k].founder.count}, assisted ${a.fiber[k].assisted.count}, synthetic ${a.fiber[k].synthetic.count}`;
     const row = (label, k) => [label, `${ext(k)}  (excluded: ${split(k)})`];
     mount(shell('Adoption', 'External people only. Founder and synthetic accounts are never counted here.', null,
       el('div', { class: 'grid g4' }, stat(num(a.groups.external), 'External accounts', `${a.groups.founder} founder, ${a.groups.synthetic} synthetic (excluded)`), stat(`${num(a.activeDays.fourPlusDays)} / ${a.goal.people}`, 'People active on 4+ days', 'goal: 15 people'), stat(num(a.conversion.recordedActivity), 'Recorded activity', `of ${a.conversion.registered} registered`), stat(num(a.conversion.returned), 'Came back on a second day')),

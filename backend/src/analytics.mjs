@@ -8,8 +8,12 @@ export const EVENTS = new Set([
   'app_open', 'onboarding_started', 'onboarding_completed', 'account_created', 'signed_in', 'health_connect_connected', 'first_sync', 'goal_set', 'first_challenge_joined',
   'community_created', 'community_joined', 'friend_request_sent', 'friend_added', 'challenge_created', 'challenge_joined', 'sponsored_campaign_viewed', 'wallet_opened',
   'share_preview_opened', 'share_initiated', 'campaign_public_viewed', 'guest_campaign_viewed', 'campaign_intent_restored', 'first_qualifying_activity', 'challenge_completed', 'reward_claimed', 'deposit_created', 'deposit_reopened', 'faucet_opened', 'feedback_sent', 'screen_view', 'api_error', 'sync_failed',
+  // 1.4.10: first launch, registration funnel, goal and Health Connect decisions, sanitized errors, payment outcomes.
+  'first_launch', 'registration_started', 'health_connect_permission', 'goal_changed', 'app_error', 'sync_ok', 'payment_outcome',
 ]);
 const PROP_KEYS = new Set(['screen', 'kind', 'reason', 'version', 'status', 'source', 'code']);
+const VERSION = /^[0-9]{1,3}(\.[0-9]{1,3}){1,3}(-[A-Za-z0-9.]{1,12})?$/;
+const DAY = 86_400_000;
 const SAFE_VALUE = /^[A-Za-z0-9 _.:/\-]{0,40}$/;
 
 export function sanitizeProps(props) {
@@ -23,16 +27,37 @@ export function sanitizeProps(props) {
   return out;
 }
 
-export function recordEvents(db, { userId = null, installId = null, events, now = new Date() }) {
-  if (!Array.isArray(events)) return { accepted: 0 };
-  let accepted = 0; const insert = db.prepare('INSERT INTO analytics_events (id,ts,user_id,install_id,session_id,name,props_json) VALUES (?,?,?,?,?,?,?)');
+/**
+ * Stores a batch of events. Safe to resend: an event carrying an eventId that is already stored is ignored (`duplicates`), so a retry after a lost
+ * response never double counts. `ts` is when the person acted when the app reports a plausible time (not in the future, not older than 14 days),
+ * otherwise when the batch arrived, so events held offline still land on the right day. App version and build ride on the batch, never on free text.
+ */
+export function recordEvents(db, { userId = null, installId = null, appVersion = null, build = null, events, now = new Date() }) {
+  if (!Array.isArray(events)) return { accepted: 0, duplicates: 0 };
+  let accepted = 0; let duplicates = 0;
+  const insert = db.prepare('INSERT OR IGNORE INTO analytics_events (id,ts,user_id,install_id,session_id,name,props_json,event_id,received_at,app_version,build) VALUES (?,?,?,?,?,?,?,?,?,?,?)');
   const clean = value => (typeof value === 'string' && /^[A-Za-z0-9_-]{6,64}$/.test(value) ? value : null);
+  const version = typeof appVersion === 'string' && VERSION.test(appVersion) ? appVersion : null;
+  const buildNumber = Number.isInteger(build) && build > 0 && build < 1_000_000 ? build : null;
   for (const event of events.slice(0, 50)) {
     if (!event || !EVENTS.has(event.name)) continue;
-    insert.run(id('evt'), now.toISOString(), userId, clean(installId), clean(event.sessionId), event.name, JSON.stringify(sanitizeProps(event.props)));
-    accepted += 1;
+    const at = Date.parse(event.at);
+    const ts = Number.isFinite(at) && at <= now.getTime() + 5 * 60_000 && at >= now.getTime() - 14 * DAY ? new Date(Math.min(at, now.getTime())).toISOString() : now.toISOString();
+    const result = insert.run(id('evt'), ts, userId, clean(installId), clean(event.sessionId), event.name, JSON.stringify(sanitizeProps(event.props)), clean(event.eventId), now.toISOString(), version, buildNumber);
+    if (result.changes) accepted += 1; else duplicates += 1;
   }
-  return { accepted };
+  return { accepted, duplicates };
+}
+
+/** A click on the Google Drive backup link. A click is NOT a completed download and is never counted as one. */
+export function recordMirrorClick(db, { clientClass, visitor, secret, now = new Date() }) {
+  const hash = visitor ? createHash('sha256').update(`${secret}|${visitor}`).digest('hex').slice(0, 24) : null;
+  db.prepare('INSERT INTO mirror_clicks (id,ts,client_class,visitor_hash) VALUES (?,?,?,?)').run(id('mc'), now.toISOString(), clientClass, hash);
+}
+
+/** Why a sync was accepted or refused. Reason codes only: never step counts, dates, hashes or device identifiers. */
+export function recordSyncDiagnostic(db, { userId = null, kind, outcome, reason, days = null, detail = null, now = new Date() }) {
+  try { db.prepare('INSERT INTO sync_diagnostics (id,ts,user_id,kind,outcome,reason,days,detail) VALUES (?,?,?,?,?,?,?,?)').run(id('syn'), now.toISOString(), userId, kind, outcome, String(reason).slice(0, 40), Number.isInteger(days) ? days : null, detail ? String(detail).slice(0, 80) : null); } catch { /* diagnostics must never change the result of a sync */ }
 }
 
 export function recordDownload(db, { clientClass, visitor, secret, source = null, now = new Date() }) {

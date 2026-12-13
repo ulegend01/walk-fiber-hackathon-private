@@ -5,7 +5,7 @@ import { openHealthConnectSettings } from 'react-native-health-connect';
 
 import { getProfile, getVerifiedActivity } from './database';
 import { getApiToken } from '../api/client';
-import { track } from './analytics';
+import { errorCode, track } from './analytics';
 import { getOrCreateLocalSubjectId } from './session';
 import { getSharing, pushSharedSteps } from './social';
 import { createSyncGate, dateKey, type DayTotal, type UserProfile } from '../domain';
@@ -63,15 +63,15 @@ async function syncOnce() {
     const result = await syncRecentHistory(local.id, local.dailyStepGoal, false);
     set({ access: result.access, ...(result.access === 'granted' ? { requestDenied: false, permissionError: '' } : {}) });
     if (result.access === 'granted' && !reportedConnected) { reportedConnected = true; track('health_connect_connected'); }
-    if (result.error) set({ error: 'Could not refresh from Health Connect. Showing what is saved on this phone.' });
+    if (result.error) { set({ error: 'Could not refresh from Health Connect. Showing what is saved on this phone.' }); track('sync_failed', { kind: 'health_connect_read', reason: errorCode(result.error) }); }
     else if (result.access === 'granted') { set({ lastSync: Date.now() }); if (!reportedSync) { reportedSync = true; track('first_sync'); } }
     const fresh = await load();
     // Only a granted permission lets steps be shared: with access off, saved steps are never re-uploaded as new activity.
     if (fresh && result.access === 'granted' && (await getApiToken())) {
-      try { if ((await getSharing()).enabled) { const rows = await getVerifiedActivity(fresh.id, '2000-01-01', dateKey(new Date())); await pushSharedSteps(rows.map(row => ({ localDate: row.local_date, steps: row.steps })), dateKey(new Date())); } } catch { /* offline */ }
+      try { if ((await getSharing()).enabled) { const rows = await getVerifiedActivity(fresh.id, '2000-01-01', dateKey(new Date())); await pushSharedSteps(rows.map(row => ({ localDate: row.local_date, steps: row.steps })), dateKey(new Date())); } } catch (caught) { track('sync_failed', { kind: 'shared_steps', reason: errorCode(caught) }); }
     }
-  } catch {
-    set({ error: 'Could not refresh. Showing what is saved on this phone.' });
+  } catch (caught) {
+    set({ error: 'Could not refresh. Showing what is saved on this phone.' }); track('sync_failed', { kind: 'sync', reason: errorCode(caught) });
   } finally { set({ syncing: false }); }
 }
 const gate = createSyncGate(async () => { await syncOnce(); });
@@ -94,6 +94,7 @@ export async function requestAccess() {
   try {
     const result = await requestStepAccess();
     set({ access: result.access });
+    track('health_connect_permission', { status: result.access === 'granted' ? 'granted' : result.access === 'unavailable' ? 'unavailable' : result.dialog === 'shown' ? 'denied' : 'not_shown' });
     if (result.access === 'granted') { set({ requestDenied: false, permissionError: '' }); await gate.request(false, false); return; }
     set({ requestDenied: true });
     if (result.access === 'unavailable') { set({ permissionError: 'Health Connect is not available on this phone.' }); return; }

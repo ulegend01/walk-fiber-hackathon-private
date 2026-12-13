@@ -39,7 +39,7 @@ export default function SettingsRoute() {
     if (!profile) return;
     const amount = Number(goal);
     if (!Number.isInteger(amount) || amount < 1000 || amount > 100000) { setError('Choose a daily goal between 1,000 and 100,000 steps.'); return; }
-    try { setBusy(true); setError(''); await saveDailyGoal(amount); setProfile({ ...profile, dailyStepGoal: amount }); setSaved(true); }
+    try { setBusy(true); setError(''); await saveDailyGoal(amount, 'settings'); setProfile({ ...profile, dailyStepGoal: amount }); setSaved(true); }
     catch (caught) { setError(caught instanceof Error ? caught.message : 'Could not save your goal.'); }
     finally { setBusy(false); }
   }

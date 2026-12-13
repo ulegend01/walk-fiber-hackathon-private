@@ -2,6 +2,15 @@ import { Buffer } from 'node:buffer';
 import { CampaignManager } from './campaign-management.mjs';
 import { campaignLifecycle, coverKey, defaultCover, legacyPhase, rewardPool, rewardSummary } from './campaign-lifecycle.mjs';
 import { paymentPhase } from './payment-state.mjs';
+import { recordSyncDiagnostic } from './analytics.mjs';
+
+/** Maps a refusal to a short reason code for the sync diagnostics (never the message itself, which could name dates or devices). */
+function syncReason(message) {
+  const text = String(message ?? '');
+  const table = [[/Turn on step sharing/, 'sharing_off'], [/linked to another Walk account/, 'device_linked_to_other_account'], [/match another account/, 'identical_totals_guard'], [/Send between 1 and 31/, 'bad_day_count'],
+    [/valid date/, 'bad_date'], [/last 35 days/, 'date_window'], [/whole number/, 'bad_steps'], [/already submitted|another account/i, 'duplicate_activity'], [/at least|minimum|target/i, 'below_minimum'], [/review|approved|reviewer/i, 'review_policy']];
+  return table.find(([pattern]) => pattern.test(text))?.[1] ?? 'rejected_other';
+}
 import { canonicalJson, hashPassword, id, opaqueToken, sha256, verifyPassword } from './security.mjs';
 import { fromHex } from './fiber-client.mjs';
 import { transaction } from './database.mjs';
@@ -329,6 +338,11 @@ export class WalkService {
   }
 
   submitTestnetDemoActivity(user, challengeId, input) {
+    try { const result = this.submitTestnetDemoActivityChecked(user, challengeId, input); recordSyncDiagnostic(this.db, { userId: user.id, kind: 'campaign_activity', outcome: 'accepted', reason: 'accepted', now: this.now() }); return result; }
+    catch (error) { recordSyncDiagnostic(this.db, { userId: user.id, kind: 'campaign_activity', outcome: 'rejected', reason: syncReason(error.message), now: this.now() }); throw error; }
+  }
+
+  submitTestnetDemoActivityChecked(user, challengeId, input) {
     const challenge = this.assertDemoParticipant(user, challengeId);
     if (!this.db.prepare('SELECT 1 FROM challenge_participations WHERE challenge_id=? AND user_id=?').get(challengeId, user.id)) {
       throw forbidden('Join the challenge before sharing activity for testnet review.');
@@ -860,7 +874,20 @@ export class WalkService {
     return { linked: true, firstDate };
   }
 
+  /** Shared daily totals. Every attempt leaves a diagnostic row (reason code and day count only), so a person whose steps never arrive can be explained without exposing their activity. */
   submitSocialSteps(user, input) {
+    const days = Array.isArray(input?.days) ? input.days.length : null;
+    try {
+      const result = this.submitSocialStepsChecked(user, input);
+      recordSyncDiagnostic(this.db, { userId: user.id, kind: 'social_steps', outcome: 'accepted', reason: result.saved === 0 ? 'accepted_nothing_new' : 'accepted', days, detail: result.ignoredBeforeLink ? `ignored_before_link:${result.ignoredBeforeLink}` : null, now: this.now() });
+      return result;
+    } catch (error) {
+      recordSyncDiagnostic(this.db, { userId: user.id, kind: 'social_steps', outcome: 'rejected', reason: syncReason(error.message), days, now: this.now() });
+      throw error;
+    }
+  }
+
+  submitSocialStepsChecked(user, input) {
     if (!this.socialSharing(user).enabled) throw forbidden('Turn on step sharing before sharing daily totals.');
     const hash = this.socialDeviceHash(input.deviceId);
     let link = this.activeSocialLink(hash);

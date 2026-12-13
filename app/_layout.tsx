@@ -4,7 +4,7 @@ import { StatusBar } from 'expo-status-bar';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
 import { Pressable, Text, View } from 'react-native';
-import { track } from '../src/data/analytics';
+import { startAnalytics, track } from '../src/data/analytics';
 import { useAccountGeneration } from '../src/data/refresh';
 import { colors } from '../src/theme';
 
@@ -27,7 +27,15 @@ export default function RootLayout() {
   const generation = useAccountGeneration();
   const seen = useRef(generation);
   const pathname = usePathname();
-  useEffect(() => { track('app_open'); }, []);
+  useEffect(() => { void startAnalytics(); }, []);
+  useEffect(() => {
+    // Sanitized crash reporting: a short code and the screen only, never the message or stack.
+    const utils = (globalThis as { ErrorUtils?: { getGlobalHandler: () => (error: unknown, fatal?: boolean) => void; setGlobalHandler: (handler: (error: unknown, fatal?: boolean) => void) => void } }).ErrorUtils;
+    const previous = utils?.getGlobalHandler?.();
+    utils?.setGlobalHandler?.((error, fatal) => { track('app_error', { code: fatal ? 'js_fatal' : 'js_error', screen: pathname.replace(/[^A-Za-z0-9/_-]/g, '').slice(0, 38) || 'home' }); previous?.(error, fatal); });
+    return () => { if (previous) utils?.setGlobalHandler?.(previous); };
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   useEffect(() => { track('screen_view', { screen: pathname.replace(/[^A-Za-z0-9/_-]/g, '').slice(0, 38) || 'home' }); }, [pathname]);
   useEffect(() => {
     if (generation === seen.current) return;

@@ -200,3 +200,53 @@ test('FEEDBACK states: new, under investigation, planned, resolved; and ADOPTION
   const a = new AdminViews(w.admin).adoption();
   if (a) { assert.equal(a.groups.external, 1); assert.equal(a.groups.founder, 1); assert.equal(a.groups.synthetic, 1); assert.equal(a.activeDays.fourPlusDays, 1); assert.equal(a.goal.reached, 1); assert.equal(a.fiber.deposits.external.count, 0); }
 });
+
+test('ANALYTICS: events are idempotent, carry version/build, keep the time the person acted, and reject anything outside the allow-list', async () => {
+  const { recordEvents, recordMirrorClick } = await import('../src/analytics.mjs');
+  const w = openWorld(); const now = new Date();
+  const batch = { installId: 'a'.repeat(32), appVersion: '1.4.10', build: 20, now, events: [
+    { name: 'first_launch', eventId: 'evt_000001', sessionId: 'sess0001', at: new Date(now.getTime() - 3 * 3600_000).toISOString() },
+    { name: 'goal_set', eventId: 'evt_000002', sessionId: 'sess0001', props: { source: 'onboarding', steps: 8000, password: 'x' } },
+    { name: 'password_typed', eventId: 'evt_000003' },
+    { name: 'app_open', eventId: 'evt_000004', at: new Date(now.getTime() + 3 * DAY).toISOString() },
+  ] };
+  assert.deepEqual(recordEvents(w.database, batch), { accepted: 3, duplicates: 0 }, 'unknown event names are dropped');
+  assert.deepEqual(recordEvents(w.database, batch), { accepted: 0, duplicates: 3 }, 'a retry never double counts');
+  const rows = w.database.prepare('SELECT name,ts,app_version,build,props_json FROM analytics_events ORDER BY name').all();
+  assert.equal(rows.find(r => r.name === 'first_launch').ts, new Date(now.getTime() - 3 * 3600_000).toISOString(), 'plausible client time is kept');
+  assert.equal(rows.find(r => r.name === 'app_open').ts, now.toISOString(), 'a future client time is replaced by arrival time');
+  assert.deepEqual(rows.map(r => [r.app_version, r.build]).filter(([v]) => v !== '1.4.10'), []);
+  assert.equal(rows.find(r => r.name === 'goal_set').props_json, '{"source":"onboarding"}', 'step counts and unlisted keys never get stored');
+  recordMirrorClick(w.database, { clientClass: 'android', visitor: '1.2.3.4', secret: 's', now });
+  assert.equal(w.database.prepare('SELECT COUNT(*) c FROM mirror_clicks').get().c, 1);
+  assert.equal(w.database.prepare('SELECT COUNT(*) c FROM download_requests').get().c, 0, 'a mirror click is not a download');
+});
+
+test('SYNC DIAGNOSTICS: refused and accepted shared-step syncs leave a reason code, never step counts; anti-fraud rules still refuse', () => {
+  const w = openWorld(); const a = w.reg('sync_a'); const b = w.reg('sync_b'); const day = n => new Date(Date.now() - n * DAY).toISOString().slice(0, 10);
+  assert.throws(() => w.service.submitSocialSteps(a, { deviceId: 'dev-a-111111', days: [{ localDate: day(1), steps: 5000 }] }), /Turn on step sharing/);
+  w.service.setSocialSharing(a, { enabled: true, deviceId: 'dev-a-111111' });
+  w.service.submitSocialSteps(a, { deviceId: 'dev-a-111111', days: [{ localDate: day(1), steps: 4321 }, { localDate: day(2), steps: 6789 }, { localDate: day(3), steps: 7777 }] });
+  w.service.setSocialSharing(b, { enabled: true, deviceId: 'dev-b-111111' });
+  assert.throws(() => w.service.submitSocialSteps(b, { deviceId: 'dev-b-111111', days: [{ localDate: day(1), steps: 4321 }, { localDate: day(2), steps: 6789 }, { localDate: day(3), steps: 7777 }] }), /match another account/);
+  assert.throws(() => w.service.submitSocialSteps(b, { deviceId: 'dev-a-111111', days: [{ localDate: day(1), steps: 1 }] }), /linked to another/);
+  const rows = w.database.prepare('SELECT outcome,reason FROM sync_diagnostics ORDER BY ts, rowid').all().map(r => `${r.outcome}:${r.reason}`);
+  assert.deepEqual(rows, ['rejected:sharing_off', 'accepted:accepted', 'rejected:identical_totals_guard', 'rejected:device_linked_to_other_account']);
+  assert.ok(!JSON.stringify(w.database.prepare('SELECT * FROM sync_diagnostics').all()).includes('4321'), 'no activity values are stored');
+});
+
+test('ASSISTED cohort is separate from founder, synthetic and independent users; PAYMENTS separate pending, uncertain, failed and reconciled', () => {
+  const w = openWorld(); const helped = w.reg('helped'); const boss = w.reg('founder1'); const real = w.reg('outsider');
+  const cohort = (u, c) => w.database.prepare('INSERT INTO user_cohorts (user_id,cohort,set_by,set_at) VALUES (?,?,?,?)').run(u.id, c, 'test', new Date().toISOString());
+  cohort(helped, 'assisted_tester'); cohort(boss, 'founder_owner');
+  const views = new AdminViews(w.admin); const a = views.adoption();
+  assert.deepEqual([a.groups.external, a.groups.founder, a.groups.assisted, a.groups.synthetic], [1, 1, 1, 0], 'assisted people are neither independent adoption nor founder activity');
+  const ago = seconds => new Date(Date.now() - seconds * 1000).toISOString();
+  const withdrawal = (n, status, seconds) => w.database.prepare('INSERT INTO wallet_withdrawals (id,user_id,amount_shannons,invoice,payment_hash,status,created_at,fiber_payment_hash) VALUES (?,?,?,?,?,?,?,?)').run('w' + n, real.id, 100000000, 'inv' + n, 'h' + n, status, ago(seconds), status === 'paid' ? 'f' + n : null);
+  withdrawal(1, 'paid', 3600); withdrawal(2, 'sending', 30); withdrawal(3, 'sending', 900); withdrawal(4, 'failed', 600);
+  const p = views.paymentReconciliation();
+  assert.deepEqual(p.summary.withdrawal, { reconciled: 1, pending: 1, uncertain: 1, failed: 1, closed: 0, reconciledShannons: '100000000' });
+  assert.deepEqual(p.needsAttention.map(x => x.state).sort(), ['failed', 'pending', 'uncertain']);
+  assert.ok(!JSON.stringify(p).includes('inv3') && !JSON.stringify(p).includes('h3'), 'invoices and hashes are never listed');
+  assert.equal(p.ledgerBalanced, true);
+});

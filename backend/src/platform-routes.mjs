@@ -35,7 +35,7 @@ export async function handlePlatform({ request, response, url, readBody, service
   if (method === 'POST' && path === '/v1/events') {
     const body = await readBody(); let userId = null;
     try { userId = service.authenticate(bearer(request)).id; } catch { /* anonymous install */ }
-    return json(response, 202, recordEvents(db, { userId, installId: body.installId, events: body.events, now: service.now ? service.now() : new Date() }));
+    return json(response, 202, recordEvents(db, { userId, installId: body.installId, appVersion: body.appVersion, build: body.build, events: body.events, now: service.now ? service.now() : new Date() }));
   }
 
   // ---- faucet (public page API: it can only ever pay invoices Walk itself created for an approved account)
@@ -79,6 +79,7 @@ export async function handlePlatform({ request, response, url, readBody, service
     // ---- v2: product views
     const views = admin.views ?? (admin.views = new AdminViews(admin));
     if (method === 'GET' && path === '/admin/api/v2/adoption') return json(response, 200, views.adoption());
+    if (method === 'GET' && path === '/admin/api/v2/payment-reconciliation') return json(response, 200, views.paymentReconciliation());
     if (method === 'GET' && path === '/admin/api/v2/overview') return json(response, 200, views.overview(q.range, q.cohort));
     if (method === 'GET' && path === '/admin/api/v2/users') return json(response, 200, views.users(q));
     if (method === 'GET' && (m = path.match(/^\/admin\/api\/v2\/users\/([^/]+)$/))) return json(response, 200, views.user(m[1]));

@@ -5,6 +5,7 @@ import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { ActionButton } from '../src/components/ui';
+import { track } from '../src/data/analytics';
 import { getOnboarding, setOnboarding } from '../src/data/onboarding';
 import { requestAccess, useActivity } from '../src/data/useActivity';
 import { colors } from '../src/theme';
@@ -14,6 +15,7 @@ export default function SetupTracking() {
   const activity = useActivity(); const [busy, setBusy] = useState(false);
   async function finish() {
     const state = await getOnboarding(); await setOnboarding({ step: 'done' });
+    if (state.step !== 'done') track('onboarding_completed', { status: activity.access === 'granted' ? 'connected' : 'skipped' });
     router.replace((state.returnTo ?? '/(tabs)') as never);
   }
   useEffect(() => { if (activity.access === 'granted') void finish(); }, [activity.access]);

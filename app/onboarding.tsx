@@ -23,7 +23,7 @@ export default function OnboardingRoute() {
     try {
       setBusy(true); setError(''); const subject = await getOrCreateLocalSubjectId(); const existing = await getProfile(subject);
       await saveProfile(subject, { ...result.value, bio: existing?.bio ?? '', avatarUri: existing?.avatarUri ?? null });
-      await saveDailyGoal(result.value.dailyStepGoal);
+      await saveDailyGoal(result.value.dailyStepGoal, existing ? 'settings' : 'onboarding');
       if (existing) { router.canGoBack() ? router.back() : router.replace('/(tabs)'); return; }
       await setOnboarding({ step: 'tracking' }); router.replace('/setup-tracking');
     } catch (caught) { setError(caught instanceof Error ? caught.message : 'Could not save your profile.'); }

@@ -125,3 +125,23 @@ Documents exist (`SUBMISSION_PACKAGE_FINAL.md` and others, some written earlier 
 - Public download: landing page confirmed from an external fetcher (shows 1.4.9, correct size and hash); the fetcher's 10 MiB cap prevents a full external APK fetch, so the full external download still needs a phone on mobile data.
 
 **Drive mirror (13 Dec):** https://drive.google.com/file/d/11whZPyFaq7ydLCfi5oWeMOFvjrpbysNC/view?usp=sharing — downloaded through Google's confirm step: 54,306,091 bytes, SHA-256 identical to the published APK. Linked from the landing page ("Download slow or failing?"). The full outside download from the laptop host is still unproven (home upload ≈100 KB/s).
+
+## Reliability and analytics batch (13 Dec 2026) — 1.4.10 is a CANDIDATE, NOT published
+Public release is still **1.4.9 alpha 8 (versionCode 19)**. Nothing below changes what users download.
+
+**Infrastructure (verified on the laptop)**
+- Windows: automatic sleep and hibernate on AC set to *never* (`powercfg`); display-off (10 min), battery sleep (20 min) and critical-battery hibernate (2%) untouched. **Lid-close still sleeps the laptop** (owner decision pending).
+- Crash recovery already in place: scheduled task `WalkDemoApi` (per minute, starts the API only if `/health` fails), `WalkFiberRecoverySupervisor`, Tailscale Windows service. `backend/start-demo-service.mjs` now refuses to start a second API when port 8787 is bound (no duplicate processes or EADDRINUSE loops).
+- New independent monitor `backend/monitor/availability-monitor.mjs` (task `WalkAvailabilityMonitor`, own DB `backend/runtime/availability.sqlite`): every 30 s probes internet, Tailscale, local API, public URL and both Fiber nodes; records outages by cause (internet_disconnected, tailscale_failure, api_failure, public_path_failure, fiber_node_failure = degraded) and attributes gaps from the Windows event log (laptop_sleep, shutdown/reboot, monitor not running). Report: `node backend/monitor/availability-report.mjs [hours]`. **Limit: it runs on the same laptop, so it cannot prove true outside reachability.** That needs a third-party probe (owner account).
+
+**Analytics (server live; client in 1.4.10 candidate)**
+- Events carry `event_id` (idempotent, retries never double count), app version and build, and the time the person acted (accepted only if plausible). Allow-listed names/keys only; no health data, tokens, passwords or free text.
+- Client (1.4.10): persistent on-phone queue (cap 300, 8 attempts), flush on launch/background/foreground with back-off, deleted only after server confirmation. New events: first_launch, app_open kind first/return, registration_started, goal_set/goal_changed, health_connect_permission, onboarding_started/completed, sync_failed (reason codes), app_error (code + screen only).
+- Server-side: payment_outcome (kind + status only) for withdrawals, reward claims, milestone and wallet claims.
+- Drive link: landing page now uses `/go/drive`, which logs a *click* (`mirror_clicks`) and redirects. Clicks are never reported as downloads.
+
+**Sync diagnostics:** `sync_diagnostics` stores outcome + reason code (sharing_off, device_linked_to_other_account, identical_totals_guard, accepted_nothing_new, …) for shared-step and review-evidence submissions, never step counts or dates. Anti-fraud rules are unchanged.
+
+**Classification:** new cohort `assisted_tester` (reported as its own group, not independent adoption). No existing classification was changed; [ACCOUNT IDENTIFIER REDACTED] is still unclassified pending the owner's confirmation (evidence: same install as [ACCOUNT IDENTIFIER REDACTED], 30 rows moved on 9 Dec, review evidence bound to the founder device).
+
+**Payments:** `GET /admin/api/v2/payment-reconciliation` classifies every payment as reconciled / pending / uncertain / failed (deposits unpaid after expiry = closed) and lists only those needing attention, without invoices or hashes.

@@ -1,5 +1,6 @@
 import { execFileSync, spawn } from 'node:child_process';
 import { closeSync, existsSync, mkdirSync, openSync, readFileSync } from 'node:fs';
+import { connect } from 'node:net';
 import { dirname, isAbsolute, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
@@ -99,8 +100,29 @@ async function waitForApi() {
   throw new Error('Walk API did not become healthy on 127.0.0.1:8787.');
 }
 
+/** True when something already accepts connections on the API port (a healthy API, or one that is starting, busy or stuck). */
+function portIsBound() {
+  return new Promise(resolveBound => {
+    const socket = connect({ host: '127.0.0.1', port: 8787 });
+    socket.setTimeout(1500);
+    socket.once('connect', () => { socket.destroy(); resolveBound(true); });
+    socket.once('timeout', () => { socket.destroy(); resolveBound(false); });
+    socket.once('error', () => resolveBound(false));
+  });
+}
+
 async function startApi() {
   if (await apiIsHealthy()) return;
+  // Never start a second API next to one that owns the port: that only produces an EADDRINUSE crash. Give a starting or busy process time to answer;
+  // if it still does not, leave it alone and say so (a stuck process is stopped on purpose with backend/restart-api.ps1, never silently doubled).
+  if (await portIsBound()) {
+    for (let attempt = 0; attempt < 20; attempt += 1) {
+      await new Promise(resolveDelay => setTimeout(resolveDelay, 1000));
+      if (await apiIsHealthy()) return;
+    }
+    process.stderr.write(`${new Date().toISOString()} Port 8787 is bound but the API is not healthy; not starting a duplicate.\n`);
+    return;
+  }
   spawnDetached(process.execPath, [resolve(backendDirectory, 'src', 'server.mjs')], apiLog, serviceEnvironment);
   await waitForApi();
 }

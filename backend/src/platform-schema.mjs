@@ -58,7 +58,7 @@ export function migratePlatform(database) {
       id TEXT PRIMARY KEY, ts TEXT NOT NULL, client_class TEXT NOT NULL, visitor_hash TEXT, source TEXT
     );
     CREATE TABLE IF NOT EXISTS user_cohorts (
-      user_id TEXT PRIMARY KEY, cohort TEXT NOT NULL CHECK (cohort IN ('founder_owner','team_member','internal_tester','independent_tester','ordinary_user','synthetic','unclassified')),
+      user_id TEXT PRIMARY KEY, cohort TEXT NOT NULL CHECK (cohort IN ('founder_owner','team_member','internal_tester','assisted_tester','independent_tester','ordinary_user','synthetic','unclassified')),
       set_by TEXT NOT NULL, set_at TEXT NOT NULL,
       FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE RESTRICT
     );
@@ -85,15 +85,28 @@ export function migratePlatform(database) {
   `);
   const addColumn = (table, column, definition) => { if (!database.prepare(`PRAGMA table_info(${table})`).all().some(x => x.name === column)) database.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${definition}`); };
   addColumn('faucet_config', 'cooldown_seconds', 'INTEGER NOT NULL DEFAULT 0');
+  // Resilient analytics: each event has a client-made id (a retry can never double count), the app version/build, and the time the person acted (ts) versus the time it arrived.
+  addColumn('analytics_events', 'event_id', 'TEXT');
+  addColumn('analytics_events', 'received_at', 'TEXT');
+  addColumn('analytics_events', 'app_version', 'TEXT');
+  addColumn('analytics_events', 'build', 'INTEGER');
+  database.exec('CREATE UNIQUE INDEX IF NOT EXISTS analytics_events_event_id ON analytics_events (event_id) WHERE event_id IS NOT NULL');
+  database.exec(`
+    CREATE TABLE IF NOT EXISTS mirror_clicks (id TEXT PRIMARY KEY, ts TEXT NOT NULL, client_class TEXT NOT NULL, visitor_hash TEXT);
+    CREATE TABLE IF NOT EXISTS sync_diagnostics (
+      id TEXT PRIMARY KEY, ts TEXT NOT NULL, user_id TEXT, kind TEXT NOT NULL, outcome TEXT NOT NULL CHECK (outcome IN ('accepted','rejected','error')), reason TEXT NOT NULL, days INTEGER, detail TEXT
+    );
+    CREATE INDEX IF NOT EXISTS sync_diagnostics_user ON sync_diagnostics (user_id, ts);
+  `);
   addColumn('faucet_requests', 'via', "TEXT NOT NULL DEFAULT 'pasted'");
   addColumn('admin_sessions', 'step_up_until', 'TEXT');
   const cohortSql = database.prepare("SELECT sql FROM sqlite_master WHERE name='user_cohorts'").get()?.sql ?? '';
-  if (cohortSql.includes("'owner_test'")) {
+  if (cohortSql.includes("'owner_test'") || (cohortSql && !cohortSql.includes('assisted_tester'))) {
     database.exec('BEGIN');
     try {
       database.exec(`
         CREATE TABLE user_cohorts_new (
-          user_id TEXT PRIMARY KEY, cohort TEXT NOT NULL CHECK (cohort IN ('founder_owner','team_member','internal_tester','independent_tester','ordinary_user','synthetic','unclassified')),
+          user_id TEXT PRIMARY KEY, cohort TEXT NOT NULL CHECK (cohort IN ('founder_owner','team_member','internal_tester','assisted_tester','independent_tester','ordinary_user','synthetic','unclassified')),
           set_by TEXT NOT NULL, set_at TEXT NOT NULL, FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE RESTRICT);
         INSERT INTO user_cohorts_new (user_id,cohort,set_by,set_at) SELECT user_id,
           CASE cohort WHEN 'owner_test' THEN 'founder_owner' WHEN 'development' THEN 'internal_tester' WHEN 'independent' THEN 'independent_tester' ELSE cohort END, set_by, set_at FROM user_cohorts;
