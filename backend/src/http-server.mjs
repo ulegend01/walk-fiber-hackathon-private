@@ -5,7 +5,7 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 
 import { recordDownload, recordEvents, recordMirrorClick } from './analytics.mjs';
-const DRIVE_MIRROR_URL = process.env.WALK_DRIVE_MIRROR_URL ?? 'https://drive.google.com/file/d/11whZPyFaq7ydLCfi5oWeMOFvjrpbysNC/view?usp=sharing';
+const DRIVE_MIRROR_URL = process.env.WALK_DRIVE_MIRROR_URL ?? 'https://drive.google.com/file/d/1k-x2HJS522vStGqEQweLBab3dPfuA3X7/view?usp=sharing';
 import { clientKey, handlePlatform } from './platform-routes.mjs';
 import { campaignPage } from './campaign-page.mjs';
 

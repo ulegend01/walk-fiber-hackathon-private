@@ -152,3 +152,6 @@ Public release is still **1.4.9 alpha 8 (versionCode 19)**. Nothing below change
 - Drive mirror: **owner must upload** `artifacts/drive-mirror/Walk-1.4.10-arm64.apk` (checksum file beside it). Until then the landing page states that Drive carries 1.4.9 with its own checksum; `/go/drive` redirect target is `WALK_DRIVE_MIRROR_URL`.
 - Lid close on AC now does nothing (battery/DC behaviour unchanged: sleep). Walk Admin → Adoption now also shows service health (24 h), payment reconciliation, onboarding funnel, sync refusal reasons, downloads/Drive clicks and app versions.
 - Note: upgraders from 1.4.9 emit one `first_launch` on first open of 1.4.10; it marks first launch of analytics, not a new install.
+
+## Drive mirror updated to 1.4.10 (13 Dec 2026)
+Drive file `1k-x2HJS522vStGqEQweLBab3dPfuA3X7` downloaded anonymously: 54,314,783 bytes, SHA-256 `520ea5b6…ffc7d` (matches the APK on the laptop). The landing page's "Get Walk for Android" now goes through `/go/drive` (click logged, not a download) to Drive; the laptop-hosted `/download/android` is the stated alternative.
