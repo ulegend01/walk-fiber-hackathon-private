@@ -45,9 +45,23 @@ export async function clearApiToken() {
   announceAccountChange();
 }
 
+// Identical reads already on the wire share one request. Several screens ask for the same thing at launch (the account, sharing settings),
+// and on a slow connection each duplicate slows the others down.
+const inFlightReads = new Map<string, Promise<unknown>>();
+
 export async function apiRequest<T>(path: string, options: RequestInit = {}): Promise<T> {
+  const startedAt = accountEpoch.current(); // taken before any await: a request belongs to the account that was signed in when it was made
+  if ((options.method ?? 'GET').toUpperCase() !== 'GET' || options.body) return performRequest<T>(path, options, startedAt);
+  const key = `${startedAt}|${await getApiToken() ?? ''}|${path}`;
+  const pending = inFlightReads.get(key) as Promise<T> | undefined;
+  if (pending) return pending;
+  const request = performRequest<T>(path, options, startedAt).finally(() => { inFlightReads.delete(key); });
+  inFlightReads.set(key, request);
+  return request;
+}
+
+async function performRequest<T>(path: string, options: RequestInit, startedAt: number): Promise<T> {
   if (!isSharedBackendConfigured()) throw new Error('Shared Walk services are not configured in this build.');
-  const startedAt = accountEpoch.current();
   const isRead = (options.method ?? 'GET').toUpperCase() === 'GET';
   const token = await getApiToken();
   const controller = new AbortController();

@@ -56,14 +56,19 @@ export default function ChallengesRoute() {
   const refresh = useCallback(async () => {
     setLoading(true); setError('');
     try {
-      if (!(await hasSavedSession())) setAccount(null);
+      const saved = await hasSavedSession();
+      if (!saved) setAccount(null);
+      // With a saved session the lists are requested at the same time as the account check instead of after it: one round trip less on a slow link.
+      const sponsoredReq = saved ? apiRequest<{ challenges: SponsoredChallenge[] }>('/v1/challenges') : null;
+      const othersReq = saved ? apiRequest<{ challenges: Others[] }>('/v1/free-challenges') : null;
+      sponsoredReq?.catch(() => undefined); othersReq?.catch(() => undefined);
       const [local, user] = await Promise.all([loadLocalChallengeViews(), getSharedUser()]);
       setFreeChallenges(local); setAccount(user);
       if (lastAccountId.current !== (user?.id ?? null)) { lastAccountId.current = user?.id ?? null; setSponsored([]); setOthers([]); }
       if (user) {
-        const result = await apiRequest<{ challenges: SponsoredChallenge[] }>('/v1/challenges');
+        const result = await (sponsoredReq ?? apiRequest<{ challenges: SponsoredChallenge[] }>('/v1/challenges'));
         setSponsored(result.challenges);
-        apiRequest<{ challenges: Others[] }>('/v1/free-challenges').then(r => setOthers(r.challenges)).catch(() => setOthers([]));
+        (othersReq ?? apiRequest<{ challenges: Others[] }>('/v1/free-challenges')).then(r => setOthers(r.challenges)).catch(() => setOthers([]));
       } else {
         setSponsored([]); setOthers([]);
         apiRequest<{ campaigns: PublicCampaign[] }>('/v1/public/campaigns').then(r => setPublicList(r.campaigns)).catch(() => setPublicList([]));

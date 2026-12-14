@@ -43,8 +43,8 @@ export function SectionTitle({ children, aside }: { children: ReactNode; aside?:
 }
 
 /** Secondary explanation, collapsed by default: one tap on the heading opens it. Required disclosures belong in plain view, not here. */
-export function Disclosure({ title, children }: { title: string; children: ReactNode }) {
-  const [open, setOpen] = useState(false);
+export function Disclosure({ title, children, defaultOpen = false }: { title: string; children: ReactNode; defaultOpen?: boolean }) {
+  const [open, setOpen] = useState(defaultOpen);
   return <View style={styles.disclosure}><Pressable accessibilityRole="button" accessibilityState={{ expanded: open }} onPress={() => setOpen(value => !value)} style={styles.disclosureHead}><Text style={styles.disclosureTitle}>{title}</Text><Text style={styles.disclosureMark}>{open ? '−' : '+'}</Text></Pressable>{open ? <View style={styles.disclosureBody}>{children}</View> : null}</View>;
 }
 

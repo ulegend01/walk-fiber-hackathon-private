@@ -5,7 +5,7 @@ Read `AGENTS.md` first (rules and restrictions), then this file. `WALK_CURRENT_S
 Legend: **Implemented** = in code. **Verified** = checked by tests or on a device/isolated environment (how is stated). **Experimental** = works but unproven or testnet-only. **Planned** = not built.
 
 ## 1. Status in one paragraph
-Walk is a working Android alpha with a live Node API on the owner's PC, testnet Fiber payments, and a finished (undeployed) marketing website. Days to deadline: 18 Dec 2026 23:59 UTC (freeze 15 Dec). The repository branch is `feature/walk-1.4-product`; `main` is the PR base. Nothing from the last two days has been pushed to a remote.
+Walk is a working Android alpha with a live Node API on the owner's PC, testnet Fiber payments, and a finished (undeployed) marketing website. Days to deadline: 18 Dec 2026 23:59 UTC (freeze 15 Dec). The repository branch is `feature/walk-1.4-product`; the integration branch is `master`. No git remote is configured: nothing has been pushed anywhere, so the local repository and the Downloads backups are the only copies (an offsite copy needs the owner's authorisation).
 
 ## 2. Versions
 | Item | State |
