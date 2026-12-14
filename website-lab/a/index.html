@@ -1,0 +1,118 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Walk — Direction A · Sports editorial</title>
+<meta name="theme-color" content="#0b0e0c">
+<link rel="stylesheet" href="../shared.css">
+<style>
+:root{--ink:#0b0e0c;--bone:#efede4;--lime:#d8f37a;--forest:#123629;--mute:#9aa59f}
+body{background:var(--ink);color:var(--bone);font:400 17px/1.55 "Hanken Grotesk",system-ui,sans-serif;-webkit-font-smoothing:antialiased}
+.cond{font-family:Archivo,sans-serif;font-stretch:62%;font-weight:800;text-transform:uppercase;letter-spacing:-.005em}
+/* nav */
+nav{position:absolute;z-index:5;inset:0 0 auto 0;background:linear-gradient(180deg,rgba(11,14,12,.7),rgba(11,14,12,0));display:flex;align-items:center;justify-content:space-between;padding:26px clamp(20px,4vw,56px)}
+.mark{font:900 30px/1 Archivo,sans-serif;font-stretch:90%;letter-spacing:-.04em;text-decoration:none;color:#fff}
+.links{display:flex;gap:34px;align-items:center;font-size:14px;font-weight:600;letter-spacing:.02em}
+.links a{text-decoration:none;opacity:.85}.links a:hover{opacity:1}
+.links .btn-o{border:1px solid rgba(255,255,255,.55);padding:10px 20px;border-radius:2px;opacity:1}
+/* hero */
+.hero{position:relative;min-height:100svh;display:grid;align-items:end;overflow:hidden;isolation:isolate}
+.hero>img.bg{position:absolute;right:0;top:0;width:56%;height:100%;object-fit:cover;object-position:50% 62%;z-index:-2}
+.hero::after{content:"";position:absolute;inset:0;z-index:-1;background:linear-gradient(90deg,#0b0e0c 0%,#0b0e0c 40%,rgba(11,14,12,.0) 62%),linear-gradient(0deg,rgba(11,14,12,.7) 0%,rgba(11,14,12,0) 30%)}
+.hero-in{padding:0 clamp(20px,4vw,56px) clamp(28px,5vh,56px);display:grid;grid-template-columns:minmax(0,1fr);align-items:end;max-width:62%}
+h1{font-size:clamp(64px,10.6vw,190px);line-height:.84;color:#fff}
+h1 em{font-style:normal;color:var(--lime)}
+.sub{max-width:34ch;margin-top:26px;font-size:clamp(16px,1.35vw,19px);color:#dfe4de}
+.cta{display:flex;gap:22px;align-items:center;margin-top:26px;flex-wrap:wrap}
+.btn{display:inline-flex;align-items:center;height:54px;padding:0 28px;background:var(--lime);color:#0b0e0c;font:800 15px/1 Archivo,sans-serif;font-stretch:80%;letter-spacing:.06em;text-transform:uppercase;text-decoration:none;border-radius:2px}
+.ghost{font-weight:700;font-size:15px;text-decoration:none;border-bottom:1px solid rgba(255,255,255,.5);padding-bottom:3px}
+.hero .device{position:absolute;right:clamp(10px,2.4vw,48px);bottom:-30%;--w:clamp(230px,22vw,340px);transform:translateY(var(--py,0px)) rotate(7deg);z-index:2}
+.cap{position:absolute;right:clamp(20px,3vw,48px);top:110px;z-index:3;font:700 12px/1.4 "Hanken Grotesk";letter-spacing:.14em;text-transform:uppercase;color:#fff;writing-mode:vertical-rl;opacity:.8}
+/* statement */
+.statement{padding:clamp(80px,14vw,200px) clamp(20px,4vw,56px) clamp(60px,8vw,120px);display:grid;grid-template-columns:repeat(12,1fr);gap:24px}
+.statement p.big{grid-column:1/10;font:800 clamp(34px,5.6vw,92px)/.95 Archivo,sans-serif;font-stretch:70%;text-transform:uppercase;color:var(--bone)}
+.statement p.big s{text-decoration:none;color:var(--mute)}
+.statement p.small{grid-column:9/13;align-self:end;color:#c9d0ca;max-width:36ch}
+/* product showcase */
+.show{position:relative;background:var(--forest);overflow:hidden;isolation:isolate;padding:clamp(70px,9vw,140px) clamp(20px,4vw,56px)}
+.show .track{position:absolute;right:0;top:0;bottom:0;width:58%;z-index:-1;overflow:hidden}
+.show .track img{width:100%;height:100%;object-fit:cover;object-position:50% 0%;transform:scale(1.4);transform-origin:50% 0;filter:saturate(.9) contrast(1.05)}
+.show .track::after{content:"";position:absolute;inset:0;background:linear-gradient(90deg,var(--forest) 0%,rgba(18,54,41,.35) 45%,rgba(18,54,41,.0) 100%)}
+.show-grid{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,7fr);gap:clamp(24px,5vw,80px);align-items:center;min-height:min(86vh,820px)}
+.show h2{font-size:clamp(44px,6.4vw,104px);line-height:.88}
+.show h2 em{font-style:normal;color:var(--lime)}
+.show p{max-width:36ch;margin-top:22px;color:#cfd9d2}
+.stage{position:relative;height:clamp(520px,58vw,780px)}
+.stage .device{position:absolute}
+.stage .d1{--w:clamp(200px,18.5vw,280px);left:6%;top:14%;transform:rotate(-7deg) translateY(calc(var(--py,0px)*-.5));z-index:2}
+.stage .d2{--w:clamp(200px,18.5vw,280px);left:46%;top:2%;transform:rotate(6deg) translateY(var(--py,0px));z-index:1}
+.stage .label{position:absolute;z-index:3;font:700 11px/1.3 "Hanken Grotesk";letter-spacing:.16em;text-transform:uppercase;color:#fff;border-top:1px solid rgba(255,255,255,.7);padding-top:8px;width:150px}
+.stage .l1{left:0;bottom:12%}.stage .l2{right:0;bottom:4%}
+/* closing strip */
+.next{display:grid;grid-template-columns:1fr 1fr 1fr;border-top:1px solid #222a25}
+.next a{padding:34px clamp(20px,4vw,56px) 44px;text-decoration:none;border-right:1px solid #222a25;display:flex;flex-direction:column;gap:10px}
+.next a:last-child{border-right:0}
+.next b{font:800 28px/1 Archivo,sans-serif;font-stretch:70%;text-transform:uppercase}
+.next span{color:var(--mute);font-size:15px;max-width:28ch}
+.next a:hover b{color:var(--lime)}
+@media(max-width:860px){
+  .links a:not(.btn-o){display:none}
+  .hero{min-height:100svh}
+  .hero>img.bg{width:100%;height:52%;object-position:50% 60%}
+  .hero::after{background:linear-gradient(0deg,#0b0e0c 0%,#0b0e0c 38%,rgba(11,14,12,0) 62%)}
+  .hero-in{max-width:none;padding-bottom:30px;padding-top:calc(52svh + 18px)}
+  h1{font-size:clamp(66px,21vw,130px)}
+  .hero .device{--w:132px;right:-4px;bottom:auto;top:70px;transform:translateY(var(--py,0px)) rotate(8deg)}
+  .cap{display:none}
+  .statement p.big{grid-column:1/-1}.statement p.small{grid-column:1/-1}
+  .show-grid{grid-template-columns:1fr}.show .track{width:100%;opacity:.45}
+  .stage{height:560px}.stage .d1{--w:210px;left:2%}.stage .d2{--w:210px;left:auto;right:0;top:40px}
+  .stage .label{display:none}
+  .next{grid-template-columns:1fr}.next a{border-right:0;border-bottom:1px solid #222a25}
+}
+</style>
+</head>
+<body>
+<nav><a class="mark" href="#">walk.</a><div class="links"><a href="#how">How it works</a><a href="#communities">Communities</a><a href="#sponsors">Sponsors</a><a class="btn-o" href="#get">Get Walk</a></div></nav>
+
+<header class="hero">
+  <img class="bg" src="../photos/blur-bw.webp" alt="A runner in profile caught mid-stride on a city street, background streaked with motion blur" fetchpriority="high">
+  <div class="cap">Your city · your pace</div>
+  <div class="hero-in">
+    <div>
+      <h1 class="cond">The city<br>is your <em>track.</em></h1>
+      <p class="sub">Walk turns every day’s steps into goals, streaks and challenges you take on with friends.</p>
+      <div class="cta"><a class="btn" href="#get">Get Walk for Android</a><a class="ghost" href="#challenges">See public challenges</a></div>
+    </div>
+  </div>
+  <div class="device" data-px=".12"><div class="screen"><img src="../shots/home.jpg" alt="Walk Home screen: today’s step ring and weekly activity" width="720" height="1385"></div></div>
+</header>
+
+<section class="statement" id="how">
+  <p class="big reveal">Fitness is rarely one big effort. <s>It’s ten thousand small ones, and somebody to show up for.</s></p>
+  <p class="small reveal">Walk reads your steps from Health Connect, keeps your history on your phone, and puts the next challenge one tap away.</p>
+</section>
+
+<section class="show" id="challenges">
+  <div class="track" aria-hidden="true"><img src="../photos/red-track.webp" alt="" loading="lazy"></div>
+  <div class="show-grid">
+    <div class="reveal">
+      <h2 class="cond">One ring.<br>One <em>week.</em><br>One more day.</h2>
+      <p>See where today stands against your goal, how the week is shaping up, and which challenge you’re in the middle of.</p>
+    </div>
+    <div class="stage">
+      <div class="device d2" data-px="-.03"><div class="screen"><img src="../shots/challenges.jpg" alt="Walk Challenges: personal and shared challenges" loading="lazy" width="720" height="1525"></div></div>
+      <div class="device d1" data-px=".05"><div class="screen"><img src="../shots/activity.jpg" alt="Walk Activity: weekly steps and personal records" loading="lazy" width="720" height="1525"></div></div>
+    </div>
+  </div>
+</section>
+
+<section class="next" id="get">
+  <a href="#communities" id="communities"><b>Organise</b><span>Start a community and set a goal everyone can chase.</span></a>
+  <a href="#sponsors" id="sponsors"><b>Sponsor</b><span>Fund a walk. Review the activity. Reward the finishers.</span></a>
+  <a href="/go/drive"><b>Get Walk</b><span>Android alpha. Free. Steps stay on your phone.</span></a>
+</section>
+<script src="../shared.js"></script>
+</body>
+</html>

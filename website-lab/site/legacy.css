@@ -1,0 +1,58 @@
+/* Existing live-space styles, scoped under .legacy so the new design is not affected. Extracted from backend/public/index.html. */
+.legacy main{max-width:1180px;margin:auto;padding:46px 30px 90px}
+.legacy .button{display:inline-flex;align-items:center;justify-content:center;min-height:48px;border:1px solid transparent;border-radius:13px;padding:0 18px;text-decoration:none;font-size:13px;font-weight:850;cursor:pointer}
+.legacy .button.primary{background:var(--forest);color:white}
+.legacy .button.primary:hover{background:var(--forest-deep)}
+.legacy .button.secondary{background:var(--white);border-color:var(--line);color:var(--forest)}
+.legacy .tester-layout{display:grid;grid-template-columns:.8fr 1.2fr;gap:20px;align-items:start}
+.legacy .tester-card,.legacy .workspace-card{background:var(--white);border:1px solid var(--line);border-radius:22px;padding:24px}
+.legacy .tester-card h3,.legacy .workspace-card h3{font-size:21px;letter-spacing:-.5px;margin:0 0 8px}
+.legacy .tester-card p,.legacy .workspace-card p{color:var(--muted);font-size:13px;line-height:1.6}
+.legacy .step-list{display:grid;gap:13px;margin-top:22px}
+.legacy .step-item{display:flex;gap:11px;font-size:13px;line-height:1.5;color:var(--muted)}
+.legacy .step-item b{color:var(--forest)}
+.legacy .step-no{display:grid;place-items:center;flex:0 0 25px;height:25px;border-radius:50%;background:#eaf0d7;color:var(--forest);font-size:11px;font-weight:900}
+.legacy .form-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.legacy .field{display:grid;gap:5px}
+.legacy .field.full{grid-column:1/-1}
+.legacy .field label{font-size:11px;color:var(--muted);font-weight:800}
+.legacy .field input,.legacy .field select,.legacy .field textarea{width:100%;min-height:44px;border:1px solid var(--line);border-radius:10px;background:#faf9f3;padding:10px 12px;color:var(--ink);font:inherit;font-size:13px}
+.legacy .field input:focus,.legacy .field select:focus,.legacy .field textarea:focus{outline:2px solid #a6be62;outline-offset:1px}
+.legacy .form-actions{display:flex;align-items:center;justify-content:space-between;gap:14px;margin-top:15px;flex-wrap:wrap}
+.legacy .form-toggle{border:0;background:none;padding:10px 0;color:var(--forest);font:inherit;font-size:12px;font-weight:850;cursor:pointer;text-decoration:underline}
+.legacy .message{min-height:22px;margin:8px 0 0;color:var(--danger);font-size:12px;line-height:1.5}
+.legacy .message.ok{color:var(--forest)}
+.legacy .workspace[hidden],.legacy .auth-panel[hidden],.legacy .view[hidden]{display:none !important}
+.legacy .workspace-top{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:17px}
+.legacy .user-tag{color:var(--muted);font-size:12px}
+.legacy .tabs{display:flex;gap:6px;flex-wrap:wrap;border-bottom:1px solid var(--line);padding-bottom:12px}
+.legacy .tab{border:0;border-radius:999px;background:transparent;color:var(--muted);padding:9px 13px;font:inherit;font-size:12px;font-weight:850;cursor:pointer}
+.legacy .tab[aria-selected=true]{background:#eaf0d7;color:var(--forest)}
+.legacy .view{padding-top:16px}
+.legacy .list{display:grid;gap:10px}
+.legacy .item{border:1px solid var(--line);border-radius:15px;padding:15px;background:#fff}
+.legacy .item-top{display:flex;justify-content:space-between;align-items:flex-start;gap:14px}
+.legacy .item h4{margin:0;font-size:16px;letter-spacing:-.3px}
+.legacy .meta{color:var(--muted);font-size:11px;line-height:1.5;margin-top:5px}
+.legacy .copy{color:var(--muted);font-size:12px;line-height:1.55;margin:8px 0 0}
+.legacy .pill{display:inline-flex;align-items:center;border-radius:999px;background:#eaf0d7;color:var(--forest);padding:5px 8px;font-size:9px;font-weight:900;letter-spacing:.5px;text-transform:uppercase;white-space:nowrap}
+.legacy .pill.gold{background:#f5e9c5;color:#725a18}
+.legacy .item-actions{display:flex;gap:7px;flex-wrap:wrap;margin-top:12px}
+.legacy .small-button{border:1px solid var(--line);border-radius:9px;background:#fff;color:var(--forest);min-height:36px;padding:7px 11px;font:inherit;font-size:11px;font-weight:850;cursor:pointer}
+.legacy .small-button.primary{background:var(--forest);border-color:var(--forest);color:white}
+.legacy .small-button:disabled{opacity:.5;cursor:not-allowed}
+.legacy .empty{background:#f1f4e8;border-radius:14px;padding:18px;color:var(--forest);font-size:13px;line-height:1.55}
+.legacy .inline-form{margin:12px 0;padding:14px;border-radius:14px;background:#f4f6ed}
+.legacy .inline-form[hidden],.legacy .form-grid[hidden],.legacy .field[hidden]{display:none !important}
+.legacy .row{display:flex;gap:8px;flex-wrap:wrap}
+.legacy .row .field{flex:1;min-width:140px}
+.legacy .row .field input{min-height:38px}
+.legacy .detail{margin-top:12px;padding:14px;border-radius:13px;background:#f4f3ec}
+.legacy .member-row{display:flex;align-items:center;gap:10px;border-top:1px solid var(--line);padding:10px 0}
+.legacy .rank{width:26px;color:#718d38;font-weight:950}
+.legacy .member-copy{flex:1}
+.legacy .member-copy b{display:block;font-size:12px}
+.legacy .member-copy small{color:var(--muted);font-size:10px}
+.legacy .footnote{color:var(--muted);font-size:11px;line-height:1.6;margin-top:15px}
+@media(max-width:820px){.legacy main{padding:28px 20px 60px}.legacy .tester-layout{grid-template-columns:1fr}}
+@media(max-width:460px){.legacy .button{flex:1}.legacy .tester-card,.legacy .workspace-card{padding:17px}.legacy .form-grid{grid-template-columns:1fr}.legacy .field.full{grid-column:auto}.legacy .workspace-top{align-items:flex-start;flex-direction:column}}

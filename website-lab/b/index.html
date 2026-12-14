@@ -1,0 +1,102 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Walk — Direction B · Premium lifestyle</title>
+<meta name="theme-color" content="#efe8dc">
+<link rel="stylesheet" href="../shared.css">
+<style>
+:root{--bone:#efe8dc;--paper:#f7f3ea;--ink:#1c2a23;--forest:#153d30;--clay:#a85a3a;--mute:#66726b}
+body{background:var(--bone);color:var(--ink);font:400 17px/1.6 "Hanken Grotesk",system-ui,sans-serif;-webkit-font-smoothing:antialiased}
+.serif{font-family:"Instrument Serif",Georgia,serif;font-weight:400;letter-spacing:-.015em}
+nav{display:flex;align-items:center;justify-content:space-between;padding:26px clamp(20px,4vw,64px)}
+.mark{font:400 34px/1 "Instrument Serif",serif;text-decoration:none;color:var(--forest);letter-spacing:-.02em}
+.links{display:flex;gap:36px;align-items:center;font-size:15px}
+.links a{text-decoration:none;color:var(--ink)}
+.links .pill{padding:11px 22px;border:1px solid var(--ink);border-radius:999px}
+.hero{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,6fr);gap:clamp(24px,5vw,90px);align-items:center;padding:clamp(10px,3vh,40px) clamp(20px,4vw,64px) clamp(60px,9vh,110px);min-height:calc(100svh - 92px)}
+.eyebrow{font-size:13px;letter-spacing:.12em;text-transform:uppercase;color:var(--clay);font-weight:600;margin-bottom:26px}
+h1{font-size:clamp(54px,7.6vw,132px);line-height:.94;color:var(--forest)}
+h1 i{color:var(--clay)}
+.sub{margin-top:30px;max-width:31ch;font-size:clamp(17px,1.4vw,20px);color:#3f4d46}
+.cta{display:flex;gap:26px;align-items:center;margin-top:34px;flex-wrap:wrap}
+.btn{display:inline-flex;align-items:center;height:56px;padding:0 32px;border-radius:999px;background:var(--forest);color:var(--paper);text-decoration:none;font-weight:600;font-size:16px}
+.txt{color:var(--ink);font-weight:600;text-decoration:none;border-bottom:1px solid var(--ink);padding-bottom:2px}
+.arch{position:relative;justify-self:end;width:min(100%,640px)}
+.arch .photo{height:min(76vh,760px);border-radius:999px 999px 24px 24px;overflow:hidden;background:#c9b9a2}
+.arch .photo img{width:100%;height:100%;object-fit:cover;object-position:50% 20%}
+.arch .device{position:absolute;left:-14%;bottom:-6%;--w:clamp(180px,17vw,250px);transform:rotate(-4deg) translateY(var(--py,0px));z-index:2}
+.arch .note{position:absolute;right:-2%;top:22%;z-index:2;font:italic 400 22px/1.15 "Instrument Serif",serif;color:#fff;max-width:7em;text-align:left;text-shadow:0 1px 3px rgba(0,0,0,.55),0 2px 22px rgba(0,0,0,.5)}
+/* intimate band */
+.band{padding:clamp(60px,10vw,160px) clamp(20px,4vw,64px);display:grid;grid-template-columns:repeat(12,1fr);gap:24px;align-items:start}
+.band .q{grid-column:1/8;font-size:clamp(36px,5vw,84px);line-height:1.02;color:var(--forest)}
+.band .q i{color:var(--clay)}
+.band .p{grid-column:9/13;padding-top:14px;color:#3f4d46}
+.band .p b{display:block;color:var(--ink);margin-bottom:8px}
+/* product showcase */
+.show{background:var(--forest);color:var(--paper);overflow:hidden}
+.show-in{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,6fr);gap:clamp(24px,6vw,100px);align-items:center;padding:clamp(70px,10vw,150px) clamp(20px,4vw,64px)}
+.pic{position:relative;aspect-ratio:4/5;max-width:560px;border-radius:24px;overflow:hidden}
+.pic img{width:100%;height:100%;object-fit:cover;object-position:50% 30%}
+.show h2{font-size:clamp(40px,5vw,84px);line-height:.98}
+.show h2 i{color:#e2b49a}
+.show p{margin-top:24px;max-width:34ch;color:#cfdad2}
+.macro{position:relative;margin-top:44px;height:clamp(300px,32vw,420px);display:flex;gap:18px;align-items:flex-start}
+.macro .device{--w:clamp(190px,18vw,260px);flex:none}
+.macro .device.two{margin-top:52px;transform:translateY(var(--py,0px))}
+.legend{font:italic 20px/1.3 "Instrument Serif",serif;color:#d7e2da;max-width:11em;align-self:center}
+.foot{display:flex;justify-content:space-between;gap:20px;flex-wrap:wrap;padding:36px clamp(20px,4vw,64px);border-top:1px solid rgba(28,42,35,.15);font-size:15px;color:var(--mute)}
+.foot a{color:var(--ink)}
+@media(max-width:860px){
+  .links a:not(.pill){display:none}
+  .hero{grid-template-columns:1fr;min-height:0;padding-bottom:70px}
+  .arch{justify-self:center;order:-1;width:min(88%,420px);margin-top:6px}
+  .arch .photo{height:min(62svh,520px)}
+  .arch .device{left:-8%;--w:136px;bottom:-5%}
+  .arch .note{display:none}
+  .band .q,.band .p{grid-column:1/-1}
+  .show-in{grid-template-columns:1fr}.pic{max-width:100%;aspect-ratio:5/4}
+  .macro{height:auto;flex-wrap:wrap}.macro .device{--w:44%}.legend{flex:1 1 100%}
+}
+</style>
+</head>
+<body>
+<nav><a class="mark" href="#">walk</a><div class="links"><a href="#why">Why Walk</a><a href="#today">Your day</a><a href="#organisers">For communities</a><a class="pill" href="/go/drive">Get Walk</a></div></nav>
+
+<header class="hero">
+  <div>
+    <div class="eyebrow">Walking, made a habit</div>
+    <h1 class="serif">Walk first.<br><i>The rest</i> follows.</h1>
+    <p class="sub">A quiet, daily app for the walking you already do. Set your own goal, watch the week fill in, and bring a few people along.</p>
+    <div class="cta"><a class="btn" href="/go/drive">Get Walk for Android</a><a class="txt" href="#today">See a day in Walk</a></div>
+  </div>
+  <div class="arch">
+    <div class="photo"><img src="../photos/joy-woman.webp" alt="A young woman stretching her arms overhead in soft autumn light" fetchpriority="high"></div>
+    <div class="device" data-px="-.04"><div class="screen"><img src="../shots/activity.jpg" alt="Walk Activity screen with weekly steps" width="720" height="1525"></div></div>
+    <p class="note">Some days it’s ten thousand steps. Some days it’s the walk home.</p>
+  </div>
+</header>
+
+<section class="band" id="why">
+  <p class="q serif reveal">Not every good day is a record. <i>Most are just a day you kept your promise to yourself.</i></p>
+  <div class="p reveal"><b>Private by default.</b>Walk reads your step totals from Health Connect and keeps your history on your phone. Share only what you choose to.</div>
+</section>
+
+<section class="show" id="today">
+  <div class="show-in">
+    <div class="pic reveal"><img src="../photos/terracotta.webp" alt="A woman in a white top reaching up against a terracotta wall" loading="lazy"></div>
+    <div>
+      <h2 class="serif reveal">Your day, <i>at a glance.</i></h2>
+      <p class="reveal">One ring for today. A week that shows how you’ve really been moving. Challenges that begin when you’re ready.</p>
+      <div class="macro">
+        <div class="device"><div class="screen"><img src="../shots/home.jpg" alt="Walk Home: today’s ring" loading="lazy" width="720" height="1385"></div></div>
+        <div class="device two" data-px="-.03"><div class="screen"><img src="../shots/challenges.jpg" alt="Walk Challenges" loading="lazy" width="720" height="1525"></div></div>
+      </div>
+    </div>
+  </div>
+</section>
+<div class="foot" id="organisers"><span class="serif" style="font-size:24px;color:var(--forest)">Organise a community walk, or sponsor one.</span><span><a href="#">For communities</a> &nbsp;·&nbsp; <a href="#">For sponsors</a> &nbsp;·&nbsp; <a href="/download/android">Direct download</a></span></div>
+<script src="../shared.js"></script>
+</body>
+</html>
