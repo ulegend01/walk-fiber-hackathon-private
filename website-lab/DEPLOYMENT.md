@@ -8,13 +8,13 @@
 
 ## Steps (after your approval)
 1. `node website-lab/site/publish-local.cjs`
-2. Add `set WALK_SITE=on` to `backend\start-demo-api.cmd` (next to the other `set` lines).
+2. Add `WALK_SITE: 'on',` to the `serviceEnvironment` list in `backend/start-demo-service.mjs` (the scheduled task `WalkDemoApi` and `restart-api.ps1` start the API through it; its environment is a whitelist, so an exported variable is ignored).
 3. `powershell -NoProfile -File backend\restart-api.ps1` (the existing safe restart: preflight, DB snapshot, stop, start, health check, automatic rollback of policy if unhealthy). Brief interruption of the API.
 4. Smoke test the public URL read-only (use HEAD so analytics are not touched): `/`, `/organize`, `/sponsors`, `/install`, `/space`, `/go/drive`, `/download/android`, `/health`, one `/c/<id>`.
 5. Open the site on the phone over mobile data.
 
 ## Rollback (any of these, fastest first)
-- **A. Switch off (about 1 minute):** remove `set WALK_SITE=on` from `start-demo-api.cmd`, run `restart-api.ps1`. The previous single-page site (`backend/public/index.html`, unchanged) is served again immediately. Nothing else changed.
+- **A. Switch off (about 1 minute):** remove that `WALK_SITE` line from `start-demo-service.mjs`, run `restart-api.ps1`. The previous single-page site (`backend/public/index.html`, unchanged) is served again immediately. Nothing else changed.
 - **B. Restore the approved files:** `git checkout website-approved-2026-12-14 -- website-lab/site`, then `node website-lab/site/publish-local.cjs` (no restart needed: files are read per request). Note this tag holds the approved design with the original once-per-visit challenge loader; the verified loader fix is in later commits.
 - **C. Offline copy:** `Walk-Website-Approved-Backup.zip` in Downloads (with SHA-256 manifest).
 - Code rollback if ever needed: `git revert` the integration commit; the API behaves exactly as before.
