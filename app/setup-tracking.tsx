@@ -1,6 +1,6 @@
 import { router } from 'expo-router';
 import { Footprints } from 'lucide-react-native';
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
@@ -13,12 +13,12 @@ import { colors } from '../src/theme';
 /** Setup step 3 of 3: connect step tracking, then Home. Skipping is fine: the app works and asks again later. */
 export default function SetupTracking() {
   const activity = useActivity(); const [busy, setBusy] = useState(false);
-  async function finish() {
+  const finish = useCallback(async () => {
     const state = await getOnboarding(); await setOnboarding({ step: 'done' });
     if (state.step !== 'done') track('onboarding_completed', { status: activity.access === 'granted' ? 'connected' : 'skipped' });
     router.replace((state.returnTo ?? '/(tabs)') as never);
-  }
-  useEffect(() => { if (activity.access === 'granted') void finish(); }, [activity.access]);
+  }, [activity.access]);
+  useEffect(() => { if (activity.access === 'granted') void finish(); }, [activity.access, finish]);
   async function connect() { setBusy(true); try { await requestAccess(); } finally { setBusy(false); } }
   return <SafeAreaView edges={['top', 'bottom']} style={styles.screen}><View style={styles.content}>
     <Text style={styles.logo}>walk.</Text>
