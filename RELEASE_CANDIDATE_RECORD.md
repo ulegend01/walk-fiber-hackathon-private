@@ -28,13 +28,14 @@ Results are from exact source commit `b3623031148aee17e37425a6094167bbae7046da`:
 
 ## Artifact and device validation
 
-- Fresh `:app:assembleRelease` Gradle job: in progress at record creation; it had reached native CMake configuration for `arm64-v8a` and was waiting on a remote dependency download. No APK has been accepted from a prior build as the fresh candidate.
-- APK path and filename: pending build completion.
-- SHA-256 and byte size: pending.
-- APK signature verification and embedded-hostname check: pending.
-- Authorized Xiaomi `2306EPN60G` is connected in ADB. Existing app data is present under version 1.4.9/versionCode 19. Planned installation is `adb install -r` (no uninstall or data clear); launch and package version check remain pending APK creation.
-- Physical verification of all screens and candidate Health Connect synchronization remains pending; previously confirmed Health Connect sync and social flows were on earlier versions, not this candidate.
-- Publication: not authorized. Google Drive remains the primary distribution route, and the published APK has not been replaced.
+- Fresh Gradle `:app:assembleRelease` completed successfully in 59m 26s: 525 actionable tasks (401 executed, 124 up to date). The APK is a standalone release-variant build; it does not need Metro.
+- Candidate file: `Walk-1.4.11-rc1-20261215.apk` (128,201,278 bytes), SHA-256 `39a8b58aa4fbdc63f435d5c8aca48394facb8e079badb4feb3ab9ff16ee93726`. A provenance JSON sits beside the APK in the local release-candidate folder.
+- `aapt` confirms package `com.walklab.healthconnect`, versionName `1.4.11`, versionCode `21`, target SDK 36. `apksigner verify` passed. Certificate SHA-256 is `fac61745dc0903786fb9ede62a962b399f7348f0bb6f899b8332667591033b9c`, matching the existing sideload certificate. It is a local Android debug certificate, so this artifact is for test/judge sideloading only and is not production signed.
+- The standalone JS bundle contains `pc.taildc88c4.ts.net`. HTTPS `/health` returned 200 during candidate validation. The API origin uses the existing stable Tailscale hostname; Fiber RPC ports remain private.
+- On Xiaomi 13T, `adb install -r` returned `Success`. Android reports the preexisting `firstInstallTime` unchanged, `versionName=1.4.11`, `versionCode=21`, and `lastUpdateTime` updated on 15 December 2026. `MainActivity` is resumed and the app process is running. The filtered Android crash buffer contained zero entries for Walk at check time.
+- The fresh candidate has not yet received a user-assisted visual review of every screen or a new Health Connect sync confirmation. Previously confirmed sync/social flows were on earlier versions; those confirmations are not counted as 1.4.11 validation.
+- Automated source results on exact commit `b3623031148aee17e37425a6094167bbae7046da`: 159 tests passed; TypeScript passed; Expo lint passed with 16 non-blocking warnings; isolated API/site suite 71 passed. No source files were changed for this build.
+- Release publication and Google Drive replacement remain unapproved and were not performed.
 
 ## Scope and limits
 
