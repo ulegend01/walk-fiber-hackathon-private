@@ -8,10 +8,12 @@ import { recordDownload, recordEvents, recordMirrorClick } from './analytics.mjs
 const DRIVE_MIRROR_URL = process.env.WALK_DRIVE_MIRROR_URL ?? 'https://drive.google.com/file/d/1k-x2HJS522vStGqEQweLBab3dPfuA3X7/view?usp=sharing';
 import { clientKey, handlePlatform } from './platform-routes.mjs';
 import { campaignPage } from './campaign-page.mjs';
+import { createSiteHandler } from './site-static.mjs';
 
 const IMG_DIR = resolve(import.meta.dirname, '..', 'public', 'img');
 
-export function createHttpServer({ service, allowedOrigins = [], publicHtml = '', publicScript = '', androidApkPath = '', requireHttps = false, admin = null, faucet = null, platformSecret = 'walk', adminLoopbackOnly = false }) {
+export function createHttpServer({ service, allowedOrigins = [], publicHtml = '', publicScript = '', androidApkPath = '', requireHttps = false, admin = null, faucet = null, platformSecret = 'walk', adminLoopbackOnly = false, siteDir = '' }) {
+  const site = createSiteHandler(siteDir);
   return createServer(async (request, response) => {
     try {
       const url = new URL(request.url, 'http://walk.local');
@@ -21,6 +23,7 @@ export function createHttpServer({ service, allowedOrigins = [], publicHtml = ''
       if (request.method === 'OPTIONS') return send(response, 204, null);
       // Credentials and payment secrets must never travel in a URL (they end up in histories and logs).
       if (SENSITIVE_QUERY_KEY.test(decodeQueryKeys(url))) return send(response, 400, { error: 'Sensitive values are never accepted in a URL.' });
+      if (site(request, response, url.pathname)) return;
       if (['GET', 'HEAD'].includes(request.method) && url.pathname === '/' && publicHtml) return sendHtml(response, publicHtml);
       if (['GET', 'HEAD'].includes(request.method) && ['/app.js', '/assets/walk-web.js'].includes(url.pathname) && publicScript) return sendScript(response, publicScript);
       const shared = /^\/c\/(chl_[a-z0-9-]{8,80})$/.exec(url.pathname);

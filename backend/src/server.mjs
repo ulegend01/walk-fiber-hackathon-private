@@ -42,7 +42,7 @@ const allowedOrigins = String(process.env.WALK_ALLOWED_ORIGINS ?? '').split(',')
 const publicHtml = readFileSync(resolve('backend', 'public', 'index.html'), 'utf8');
 const publicScript = readFileSync(resolve('backend', 'public', 'app.js'), 'utf8');
 const androidApkPath = resolve('artifacts', 'Walk-1.4.10-arm64.apk');
-const server = createHttpServer({ service, allowedOrigins, publicHtml, publicScript, androidApkPath, requireHttps: process.env.WALK_REQUIRE_HTTPS === 'true', admin, faucet, platformSecret, adminLoopbackOnly: process.env.WALK_ADMIN_LOOPBACK_ONLY === 'true' });
+const server = createHttpServer({ service, allowedOrigins, publicHtml, publicScript, androidApkPath, siteDir: process.env.WALK_SITE === 'on' ? resolve('backend', 'public', 'site') : '', requireHttps: process.env.WALK_REQUIRE_HTTPS === 'true', admin, faucet, platformSecret, adminLoopbackOnly: process.env.WALK_ADMIN_LOOPBACK_ONLY === 'true' });
 // Process diagnostics: a heartbeat file lets the next start say whether the previous run ended cleanly, and why this one began.
 {
   const beatFile = resolve('backend', 'runtime', 'api-heartbeat.json'); mkdirSync(resolve('backend', 'runtime'), { recursive: true });

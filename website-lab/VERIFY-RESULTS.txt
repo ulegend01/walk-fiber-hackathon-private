@@ -1,0 +1,75 @@
+[download] completed status=200 bytes=? of 300000 in 0.0s
+[download] completed status=206 bytes=? of 1000 in 0.0s
+PASS  page / served from the site
+PASS  page / CSP allows own stylesheet, no third parties
+PASS  page /organize served from the site
+PASS  page /organize CSP allows own stylesheet, no third parties
+PASS  page /sponsors served from the site
+PASS  page /sponsors CSP allows own stylesheet, no third parties
+PASS  page /install served from the site
+PASS  page /install CSP allows own stylesheet, no third parties
+PASS  page /space served from the site
+PASS  page /space CSP allows own stylesheet, no third parties
+PASS  HEAD / works
+PASS  asset /site.css
+PASS  asset /site.js
+PASS  asset /legacy.css
+PASS  asset /fonts/BricolageGrotesque.woff2
+PASS  asset /fonts/HankenGrotesk.woff2
+PASS  asset /fonts/InstrumentSerif-italic.woff2
+PASS  asset /img/blur-bw.webp
+PASS  asset /img/home.jpg
+PASS  not served: /img/..%2F..%2Fserver.mjs
+PASS  not served: /%2e%2e/package.json
+PASS  not served: /img/x.webp
+PASS  not served: /index.html.bak
+PASS  not served: /build.cjs
+PASS  not served: /preview-server.cjs
+PASS  not served: /publish-local.cjs
+PASS  not served: /README.md
+PASS  dot-segments normalise to the intended file only
+PASS  /app.js still the existing script
+PASS  /assets/walk-web.js still the existing script
+PASS  /health ok
+PASS  unauthenticated /v1/me refused
+PASS  /v1 unknown route not served as a page
+PASS  NEW challenge appears automatically
+PASS  AMENDED challenge shows the new title
+PASS  UNLISTED challenge is removed from the public list
+PASS  DEVELOPMENT challenge is not listed
+PASS  PENDING-FUNDING fixture is not listed
+PASS  community (private) challenges never listed (none exist in fixtures, so also checked by query)
+PASS  challenge present before cancel
+PASS  CANCELLED challenge disappears from the list
+PASS  fixture states present (completed/ended and full are returned by the API; the site filters them)
+PASS  CLOSED (finished and settled) challenges are not listed
+PASS  EXPIRED: a challenge past its end date leaves the open states on its own
+PASS  public challenge link /c/<id> renders
+PASS  human view of a public link is counted (adoption analytics)
+PASS  link-preview bots are not counted as visitors
+PASS  /v1/public/campaigns/<id> card works
+PASS  unknown /c/<id> is 404
+PASS  share page carries a QR code
+PASS  web registration works
+PASS  wrong password is refused
+PASS  login works and returns a session
+PASS  session reads /v1/me
+PASS  signed-in challenge list works
+PASS  password change works
+PASS  password in a URL is rejected
+PASS  /go/drive redirects (302) to the Google Drive mirror
+PASS  mirror click counted once as a click
+PASS  HEAD on /go/drive is not counted
+PASS  /download/android serves the whole file
+PASS  download request counted
+PASS  resumable range request (206)
+PASS  analytics store a salted hash, never the address
+PASS  adoption metrics compute
+PASS  admin /admin hidden from public traffic
+PASS  admin /admin/api/overview hidden from public traffic
+PASS  admin /admin/api/users hidden from public traffic
+PASS  admin /admin/api/finance hidden from public traffic
+PASS  admin API requires login even on loopback
+PASS  sponsor route refuses anonymous
+
+71 passed, 0 failed

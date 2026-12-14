@@ -1,0 +1,43 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#143a2c"><title>Live Walk space</title><meta name="description" content="Sign in to see live challenges and communities in Walk."><meta property="og:title" content="Live Walk space"><meta property="og:description" content="Sign in to see live challenges and communities in Walk."><link rel="preload" href="fonts/BricolageGrotesque.woff2" as="font" type="font/woff2" crossorigin><link rel="stylesheet" href="site.css"><link rel="stylesheet" href="legacy.css"><script src="/assets/walk-web.js" defer></script></head><body><a class="skip" href="#main">Skip to content</a>
+<header class="nav solid" id="nav"><div class="nav-in">
+<a class="mark" href="/" aria-label="Walk, home">walk.</a>
+<button class="menu-btn" aria-expanded="false" aria-controls="menu">Menu</button>
+<ul id="menu"><li><a href="/organize">Organise</a></li><li><a href="/sponsors">Sponsor</a></li><li><a href="/space">Live space</a></li><li><a href="/install">Install</a></li><li><a class="go" href="/go/drive" rel="noopener">Get Walk</a></li></ul>
+</div></header>
+<main id="main" class="legacy"><section class="page-hero"><div class="wrap"><h1 class="disp">Your Walk space.</h1><p>Sign in on the web to see live challenges and communities. Steps themselves come from the Android app.</p></div></section>
+<div class="wrap" style="padding-bottom:100px"><section id="walk-space">
+      <div class="tester-layout">
+        <aside class="tester-card" id="testers"><div class="eyebrow">EXTERNAL TESTER GUIDE</div><h3>Try Walk in a few minutes.</h3><p>Use a real account you control. Never share your password, wallet keys or private recovery phrase with a sponsor or another tester.</p>
+          <div class="step-list"><div class="step-item"><span class="step-no">1</span><span><b>Create or sign in</b><br>Use the live preview to look around, or register in the app.</span></div><div class="step-item"><span class="step-no">2</span><span><b>Connect on Android</b><br>Install Walk, then allow read-only step access in Health Connect.</span></div><div class="step-item"><span class="step-no">3</span><span><b>Join a challenge or circle</b><br>Invitation codes are one-use links; share them only with people you know.</span></div><div class="step-item"><span class="step-no">4</span><span><b>Testnet rewards are experimental</b><br>They use CKB testnet and carry no real-world value. A wallet is needed only to receive a reward.</span></div></div>
+          <p class="footnote">The sideloaded APK is a test build. Android may ask you to allow this one installation. Do not disable device security protections.</p>
+        </aside>
+        <section class="workspace-card" aria-live="polite">
+          <div class="auth-panel" id="auth-panel">
+            <div class="workspace-top"><div><div class="eyebrow">YOUR WALK ACCOUNT</div><h3 id="auth-title">Come on in.</h3></div><span class="pill">Free to join</span></div>
+            <p id="auth-copy">Sign in to see live funded challenges and community activity. You can look around without linking a wallet.</p>
+            <form id="auth-form" method="post" action="/">
+              <div class="form-grid" id="register-fields" hidden><div class="field"><label for="display-name">Your name</label><input id="display-name" name="displayName" autocomplete="name" maxlength="60"></div><div class="field"><label for="handle">Handle</label><input id="handle" name="handle" autocomplete="username" minlength="3" maxlength="24" pattern="[A-Za-z0-9_]+"></div></div>
+              <div class="form-grid"><div class="field full"><label for="email">Email</label><input id="email" name="email" type="email" autocomplete="email" required></div><div class="field full"><label for="password">Password</label><input id="password" name="password" type="password" autocomplete="current-password" minlength="10" required></div></div>
+              <div class="form-actions"><button class="button primary" type="submit" id="auth-submit">Sign in</button><button class="form-toggle" type="button" id="auth-toggle">Create an account</button></div><p class="message" id="auth-message" role="status"></p>
+            </form>
+          </div>
+          <div class="workspace" id="workspace" hidden>
+            <div class="workspace-top"><div><div class="eyebrow">GOOD TO SEE YOU</div><h3 id="welcome-title">Your Walk space</h3></div><div class="row"><span class="user-tag" id="user-tag"></span><button class="small-button" id="change-password-toggle" type="button">Change password</button><button class="small-button" id="sign-out" type="button">Sign out</button></div></div>
+            <div class="tabs" role="tablist" aria-label="Walk spaces"><button class="tab" role="tab" aria-selected="true" data-view="challenges">Challenges</button><button class="tab" role="tab" aria-selected="false" data-view="communities">Communities</button><button class="tab" role="tab" aria-selected="false" data-view="rewards">Rewards</button></div>
+            <div class="view" id="view-challenges"><div class="workspace-top"><p>Take part at your pace. Funded rewards use testnet only.</p><button class="small-button" data-refresh="challenges" type="button">Refresh</button></div><div id="challenge-list" class="list"><div class="empty">Loading challenges…</div></div><div id="sponsor-tools" hidden></div></div>
+            <div class="view" id="view-communities" hidden><div class="workspace-top"><p>Find a circle or make one with friends.</p><div class="row"><button class="small-button" id="new-community" type="button">Create community</button><button class="small-button" id="discover-communities" type="button">Discover</button></div></div><div id="community-create" class="inline-form" hidden></div><div class="inline-form"><div class="row"><div class="field"><label for="invite-token">Join with an invitation</label><input id="invite-token" autocomplete="off" placeholder="Paste your one-use code"></div><button class="small-button primary" id="accept-invite-global" type="button">Join community</button></div><p class="message" id="invite-message" role="status"></p></div><div id="community-list" class="list"><div class="empty">Loading your communities…</div></div></div>
+            <div class="view" id="view-rewards" hidden><div class="workspace-top"><p>Claims and settled receipts for this account.</p><button class="small-button" data-refresh="rewards" type="button">Refresh</button></div><div id="reward-list" class="list"><div class="empty">Loading reward history…</div></div><p class="footnote">Activity eligibility can only be earned from Health Connect records in Walk on Android. No steps can be entered on this page.</p></div>
+            <form id="password-form" method="post" action="/" class="inline-form" hidden autocomplete="off"><div class="field"><label for="pw-current">Current password</label><input id="pw-current" name="currentPassword" type="password" autocomplete="current-password" required></div><div class="field"><label for="pw-new">New password (10 or more characters)</label><input id="pw-new" name="newPassword" type="password" autocomplete="new-password" minlength="10" maxlength="128" required></div><div class="form-actions"><button class="small-button primary" type="submit">Change password</button></div><p class="message" id="password-message" role="status"></p></form>
+            <p class="message" id="workspace-message" role="status"></p>
+          </div>
+        </section>
+      </div>
+    </section>
+
+    </div></main><footer class="foot"><div class="wrap foot-in">
+<div><a class="mark" href="/">walk.</a><p style="margin-top:10px;max-width:32ch">Daily steps, shared with the people you walk with.</p></div>
+<div><h4>Walk</h4><a href="/organize">Organise a challenge</a><a href="/sponsors">Sponsor a walk</a><a href="/space">Live Walk space</a></div>
+<div><h4>Get it</h4><a href="/go/drive" rel="noopener">Android (Google Drive)</a><a href="/download/android">Direct download</a><a href="/install">Install help</a></div>
+<div><h4>Status</h4><a href="/health">Service status</a></div>
+<p class="fine">Walk is an independent project built for the CKB Fiber Product Hackathon. It is an Android alpha. Rewards shown today are testnet demonstrations and have no real-world monetary value. Photographs on this preview site are placeholders.</p>
+</div></footer><script src="site.js" defer></script></body></html>
