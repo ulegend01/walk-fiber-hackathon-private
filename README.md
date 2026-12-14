@@ -1,56 +1,49 @@
-# Walk
+# Walk — Fiber hackathon product
 
-Walk is an Android fitness app: it reads your steps from Health Connect, shows goals, streaks, records and achievements, lets you share daily totals with friends and communities, and lets organisers run challenges. An optional, restricted **testnet** reward layer lets a sponsor fund a challenge with a **Fiber** payment, pays verified walkers into a **Walk Wallet**, and lets them withdraw over Fiber.
+Walk is an Android walking app built around real Health Connect steps, personal goals, and walking with other people. A wallet is optional. The reward demonstration uses CKB testnet through Fiber; it is not a real-money service.
 
-Fitness, friends, communities and challenges work without any crypto knowledge. On this testnet service every registered account can use the wallet, the faucet, sponsor a campaign and take part in rewards by default (the platform policies are visible to the operator in Walk Admin). See WALK_CURRENT_STATE.md for the authoritative status and WALK_STORY_AND_BUSINESS.md for the purpose and business thinking.
+## What is implemented
 
-## Status in one paragraph
-Alpha, testnet only. Working end to end with controlled accounts: sponsor funds a campaign by paying a Fiber invoice, a walker's activity is reviewed by a human, the reward is credited to the Walk Wallet, and the walker withdraws over Fiber; the ledger reconciles against the Fiber node. Wallet credits and milestone credits are **internal accounting entries, not Fiber payments**. Not production: debug-signed APK, custodial testnet wallet, hosting on a laptop, human-reviewed activity evidence.
+- Android onboarding, local profile and goals, activity history, achievements, and Health Connect step retrieval.
+- Shared accounts, communities, invitations, memberships, challenge participation, and leaderboard APIs backed by SQLite.
+- Free and sponsored challenge flows with dates, completion rules, progress, human review of reward evidence, claims, and receipts.
+- Fiber testnet invoices and payments through private local nodes. Fiber RPC is not exposed to the phone or public route.
 
-## How Walk uses Fiber
-| Step | Mechanism |
-|---|---|
-| Sponsor funds a campaign | Walk creates a Fiber invoice (`fibt…`, testnet) for the budget; the campaign opens only after Fiber reports it Paid |
-| Wallet deposit | A Fiber invoice created for the user; credited when Fiber reports it Paid |
-| Reward claim into the Walk Wallet | Internal ledger movement (campaign escrow to the user), **not** a Fiber payment |
-| Reward claim to an external invoice | Fiber payment from Walk's node to the user's invoice |
-| Withdrawal | Fiber payment to the user's invoice; never resent after an uncertain result; reconciled by lookup |
-Two Fiber nodes run locally: Node B holds Walk's backing liquidity; Node A plays an external user's wallet for demonstrations. Details: `FIBER_INTEGRATION.md`, `FIBER_TESTNET_PAYMENT_PROOF.md`, `WALLET_ARCHITECTURE.md`.
+## Verified evidence and limits
 
-## Requirements
-- Node.js 22 (uses `node:sqlite`); no backend package installation needed.
-- For the app: Node and the Expo toolchain (`npm install`), Android SDK for local builds, an Android phone with Health Connect.
-- For real money-path demos: a Fiber testnet node (`fnn`) with RPC on loopback, a funded channel, and the testnet RPC of CKB.
+The project has one reconciled direct Fiber payout of 0.1 testnet CKB. The sender reported success, the receiver marked the matching invoice paid, and the Walk receipt carries the same payment hash. Challenge-budget reservation and Wallet credits are internal ledger entries; they are not Fiber payments. The evidence summary explains the accounting and what is still not independently verifiable.
 
-## Install and run the tests (no Fiber node needed)
+Real Health Connect records, overlap/replay checks, and a separate human review were used in the reward demonstration. These checks do not cryptographically prove physical movement. The demonstration accounts and both Fiber nodes were owner-controlled or assisted; no independent-user adoption claim is made.
+
+The backend’s code defaults Wallet, sponsor, and reward access to approval. Host-controlled provisioning grants sponsor access. The intentionally open policy appears only in isolated tests and must not be used as production configuration.
+
+## Judge documents
+
+- [Product, audience, architecture, business model, validation, and limitations](JUDGE_SUBMISSION_BRIEF.md)
+- [Fiber payment and ledger evidence](FIBER_EVIDENCE_SUMMARY.md)
+- [Release 1.4.11 provenance and validation](RELEASE_CANDIDATE_RECORD.md)
+- [Safe demonstration and reproduction steps](DEMO_REPRODUCIBILITY.md)
+- [Submission checklist and open approvals](SUBMISSION_READINESS.md)
+- [Sanitized history and scan scope](SANITIZATION_REPORT.md)
+- [Secret and binary scan results](SECURITY_SCAN_SUMMARY.md)
+
+## Release and hosting status
+
+Version 1.4.11 is an unpublished candidate. Google Drive remains the approved APK distribution route; do not replace the published APK until the owner approves the final record. The approved Tailscale Funnel maps HTTPS to the Walk API on loopback port 8787; Fiber RPC ports remain private. This laptop and its network must remain online for the current service. Website deployment remains with Claude and is not changed by this package.
+
+The sanitized repository is local-only and has no GitHub remote. Ask the owner before creating a remote or uploading any branch.
+
+## Reproduce automated checks
+
+From the repository root, with Node.js 22 and the lockfile dependencies installed:
+
 ```powershell
-npm ci                                          # .npmrc sets legacy-peer-deps, which the lockfile was generated with
+npm ci
+npm test
+npx tsc --noEmit
+npx expo lint
+node --no-warnings backend/test-env/site-verify.mjs
 ```
-```powershell
-cd backend
-node --no-warnings --test test/*.test.mjs      # whole backend suite, uses mock Fiber
-cd ..
-npm test                                        # domain tests plus backend tests
-npx tsc --noEmit ; npx expo lint                # app typecheck and lint
-```
-## Run the API against a Fiber node
-Copy `.env.example`, then set (see `backend/README.md` for the full security model):
-```
-WALK_API_PORT=8787  WALK_DATABASE_PATH=backend/data/walk.sqlite
-WALK_FIBER_RPC_URL=http://127.0.0.1:8237   # loopback only; refused otherwise
-WALK_REWARD_NETWORK=testnet  WALK_WALLET=testnet-custodial
-```
-```powershell
-node --no-warnings backend/start-demo-service.mjs
-```
-A restart that snapshots the database first: `backend\restart-api.ps1`.
 
-## Build the Android app
-```powershell
-$env:EXPO_PUBLIC_WALK_API_URL="https://<your-api-host>"
-npx expo prebuild --platform android ; cd android ; ./gradlew assembleRelease
-```
-The release APK in this repository's history is signed with the Android **debug** key (alpha).
+The release record gives the tested commit and actual results. The site/API test harness uses isolated test data and mock Fiber; it is not evidence of live payment.
 
-## Known limitations (not hidden)
-Custodial testnet wallet; single laptop host; activity authenticity is human-reviewed on testnet and cannot be proven by Health Connect alone; no independent users yet; ranked, first-finisher and team reward models are planned, not built. See `LIMITATIONS_AND_ROADMAP.md`, `WALK_FULL_PRODUCT_AUDIT.md`.

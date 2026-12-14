@@ -1,17 +1,24 @@
-# Sanitized repository preparation
+# Sanitization record
 
-This is a separate judge-ready copy. The original checkout, its refs, history and working tree remain intact. No GitHub remote or external upload is configured.
+This is a separate, local-only judge copy. The authoritative checkout and its history, branches, tags, and working tree were not rewritten or replaced. No Git remote is configured and nothing has been uploaded.
 
-## What changed in this copy
+## Preserved history
 
-- Preserved all 246 commits, 30 refs, all 27 tag names and the existing product branches. Author/committer and annotated-tag identities were normalized to a generic contributor; commit and tag dates were preserved. The six annotated tag messages were retained. No signed tags were present.
-- Rewrote the copied history to remove the tracked personal screen captures (PNG/JPG captures named for Home, Activity, Challenges, Community and Profile) and detailed reports containing private account and activity records. The removed payout report is replaced by the evidence summary in `FIBER_EVIDENCE_SUMMARY.md`.
-- Replaced nine current account identifiers in Markdown history, email addresses, a device serial, local user-path text and a private host name. Personal step totals and record counts were redacted. The underlying account database was queried read-only and was not copied into this repository.
-- Kept product source, release tags, transaction hash evidence and public product imagery. No production credentials or private keys were found in tracked files or the tracked APK scan. Test fixture credentials are isolated synthetic values and are not production accounts.
-- Verified the rewritten copy has the same ref names, commit count and commit dates as the source mirror; all 27 tags remain, the personal screenshot and private-report paths are absent, and Git reports no unreachable objects.
+- This copy has 248 commits, three branches, and 27 tags (30 refs total): 247 rewritten historical commits plus one sanitized documentation commit. The historical author/committer identities are normalized to a generic project contributor; original commit and tag dates and ref names are preserved. Commit IDs necessarily differ after redaction.
+- The release source's `app` tree is byte-for-byte equivalent to the sanitized branch `app` tree: `f4936af2f81396f9760c9828fd9c2d2227a10b0a`. The sanitized checkout includes the 1.4.11 package version and metadata.
+- The rewritten history has no unreachable objects after cleanup. The original repository remains authoritative for exact pre-sanitization IDs and the mapping to rewritten commits. Do not push this copy until the owner approves the destination and exact refs.
 
-History rewriting changes commit IDs in this sanitized copy. The original repository is the authoritative unmodified history. The sanitized bare repository and working tree are local only; publish or push only after the owner approves the exact destination and refs.
+## Sanitization performed
 
-## Scan scope and remaining review
+- Removed personal screen captures and private account/activity reports from the copied history.
+- Replaced local Windows account-path text in historical test scripts and removed an obsolete APK containing that local build path.
+- Kept application/backend source, public product imagery, public technical references, and the documented payment hash needed to reconcile the genuine testnet payout.
+- Excluded database files, runtime environment files, Fiber node state, signing secrets, personal account-level analytics, and private activity screenshots from the judge repository.
 
-The scan covers reachable Git history, tracked binary assets, and text extracted from the tracked APK. High-confidence credential patterns were checked without opening ignored runtime secrets. The old APK is debug-signed; no signing private key is tracked. Run a final dedicated secret scanner immediately before any GitHub upload. This copy is prepared for a private judge repository, not a public repository.
+## Scans and remaining review
+
+- A Gitleaks 8.30.1 scan of the rewritten 247-commit history and then-current directory reported four `generic-api-key` matches, all fixed fixture credentials in isolated `backend/test-env/site-verify.mjs`. They are used with disposable test accounts, not production credentials. The isolated API suite reports 71 passing checks. The final consolidated documentation was separately checked for high-confidence token, private-key, local-path, and screenshot-name patterns; no matches were found.
+- Binary inventory of the final source history found no APK, SQLite database, signing keystore, private-key file, or account-level adoption report. Public product imagery and web-font assets remain.
+- The obsolete 1.4.2 APK and two historical local-path test-script blobs were removed from every reachable ref. The development source, tag names, branches, commit count and dates remain represented; commit IDs changed due to redaction.
+
+This is a privacy reduction, not a certification that the copy is fit for public release. The proposed hosting target is private; final owner review and approval of the exact destination and refs are still required. Re-run the secret scanner before any upload and review the test-fixture findings.
