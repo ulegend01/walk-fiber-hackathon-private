@@ -4,7 +4,8 @@ import { mkdtempSync, writeFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { randomBytes } from 'node:crypto';
-import { readFileSync } from 'node:fs';
+import { readFileSync, statSync } from 'node:fs';
+const fs_size = () => statSync(resolve('backend', 'public', 'site', 'site.js')).size;
 const realScript = readFileSync(resolve('backend', 'public', 'app.js'), 'utf8');
 import { openDatabase } from '../src/database.mjs';
 import { WalkService } from '../src/walk-service.mjs';
@@ -42,6 +43,10 @@ for (const [p, needle] of [['/', 'Walk with'], ['/organize', 'Give your people']
   check(`page ${p} served from the site`, r.status === 200 && t.includes(needle) && !t.includes('legacy page'), r.status);
   check(`page ${p} CSP allows own stylesheet, no third parties`, /style-src 'self' 'unsafe-inline'/.test(r.headers.get('content-security-policy') ?? '') && !/https?:\/\/(?!127|walk)/.test(r.headers.get('content-security-policy') ?? ''));
 }
+{ const rawLen = fs_size(); const g = await fetch(base + '/site.js', { headers: { 'accept-encoding': 'gzip' } }); const b = await fetch(base + '/site.js', { headers: { 'accept-encoding': 'br, gzip' } }); const gl = Number(g.headers.get('content-length'));
+  check('gzip served and smaller, same content', g.headers.get('content-encoding') === 'gzip' && gl < rawLen * 0.6, gl + ' vs ' + rawLen);
+  check('brotli preferred when offered', b.headers.get('content-encoding') === 'br' && b.headers.get('vary') === 'Accept-Encoding');
+  check('images are not re-compressed', !(await get('/img/blur-bw.webp', { 'accept-encoding': 'gzip' })).headers.get('content-encoding')); }
 check('HEAD / works', (await get('/', {}, 'HEAD')).status === 200);
 for (const p of ['/site.css', '/site.js', '/legacy.css', '/fonts/BricolageGrotesque.woff2', '/fonts/HankenGrotesk.woff2', '/fonts/InstrumentSerif-italic.woff2', '/img/blur-bw.webp', '/img/home.jpg']) { const r = await get(p); check(`asset ${p}`, r.status === 200 && Number(r.headers.get('content-length')) > 1000, r.status); }
 for (const p of ['/img/..%2F..%2Fserver.mjs', '/%2e%2e/package.json', '/img/x.webp', '/index.html.bak', '/build.cjs', '/preview-server.cjs', '/publish-local.cjs', '/README.md']) { const r = await get(p); const t = await r.text(); check(`not served: ${p}`, [400, 401, 404].includes(r.status) && !/createServer|require\(|import /.test(t), r.status); }

@@ -21,3 +21,6 @@
 
 ## Verified before deployment (isolated, synthetic data)
 See `VERIFICATION.md`. Reproduce: `node --no-warnings backend/test-env/site-verify.mjs`.
+
+## Deployed 2026-12-14
+WALK_SITE enabled in backend/start-demo-service.mjs, API restarted with restart-api.ps1 (healthy). Public HTTPS verified; physical-phone check done on the owner phone (Chrome, isolated build then the public URL). Rollback: remove the WALK_SITE line and run restart-api.ps1.
