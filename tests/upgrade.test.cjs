@@ -1,10 +1,11 @@
 // UPGRADE REGRESSION: a phone that already runs the published Alpha 1 must keep its local profile, history,
-// goal and sign-in when the new build is installed over it. Alpha 1's real source is read from git (tag-free: commit 095c584),
+// goal and sign-in when the new build is installed over it. Alpha 1's real source is read from git (tag-free: sanitized Alpha 1 commit (see ALPHA1)),
 // the current source from the working tree; both run against the SAME on-disk SQLite file, with only expo-sqlite / expo-secure-store simulated.
 const assert = require('node:assert/strict');
 const fs = require('node:fs'); const os = require('node:os'); const path = require('node:path');
 const { execFileSync } = require('node:child_process'); const { DatabaseSync } = require('node:sqlite'); const ts = require('typescript'); const Module = require('node:module');
-const ALPHA1 = '095c584';
+// Rewritten Alpha 1 commit. The three source blobs match the original byte for byte.
+const ALPHA1 = 'c75e9d2cbda18cc724757b95632e63eebe4dc206';
 const domain = require('../.domain-test-build/index.js');
 
 function gitFile(rel) { return execFileSync('git', ['show', `${ALPHA1}:${rel}`], { encoding: 'utf8', maxBuffer: 1 << 24 }); }

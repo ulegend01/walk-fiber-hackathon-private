@@ -19,8 +19,8 @@ Status as of 15 December 2026. “Done” means evidence exists; it does not imp
 | Fiber technical explanation | Draft complete | Use the evidence summary and architecture description; state testnet, off-chain Fiber payment, and internal ledger treatment accurately. |
 | AI-use disclosure | Owner confirmation needed | Follow the organizer’s required format; no disclosure has been submitted. |
 | Eligibility | Owner/organizer confirmation needed | First project commit predates hackathon start; ask organizer whether continuation qualifies. |
-| Private source backup | Prepared locally; not uploaded | Sanitized mirror has no remote. GitHub creation/push waits for owner approval. |
-| Encrypted offsite backup | Preparation in progress | Archive integrity and recovery-key custody must be verified before offsite upload. |
+| Private source backup | Private repository prepared, empty | Sanitized local history is ready for review. No push has occurred. Owner approval is required before upload. |
+| Encrypted offsite backup | Complete, owner verified | Owner reports the encrypted archive and checksum were uploaded to restricted Google Drive storage and the uploaded SHA-256 was independently verified. A full live-node restore has not been rehearsed. |
 | Google Drive APK | Not published | Google Drive remains primary. Do not replace the existing APK without approval. |
 
 ## Demo script
