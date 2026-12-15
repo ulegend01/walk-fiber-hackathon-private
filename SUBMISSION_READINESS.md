@@ -5,7 +5,7 @@ Status as of 15 December 2026. “Done” means evidence exists; it does not imp
 | Deliverable | Status | Evidence / next step |
 |---|---|---|
 | Consumer Android app | Candidate | 1.4.11 build and device result in `RELEASE_CANDIDATE_RECORD.md`; publication remains owner-approved only. |
-| Real Health Connect use | Previously demonstrated | Genuine sync was previously user-confirmed on an earlier version. 1.4.11 is now installed with data preserved; ask the owner to confirm a fresh candidate sync before claiming it. Do not publish personal step totals or screenshots. |
+| Real Health Connect use | Previously demonstrated | Owner confirmed a successful 1.4.11 Health Connect refresh, existing sign-in persistence, and access to Today, Challenges, Community, You and Settings. No step totals were recorded. Deeper nested reward and accessibility flows remain to validate. |
 | Shared accounts and communities | User-confirmed assisted flow | Two owner-controlled/assisted accounts joined through an invitation and appeared in the member list. No independent cohort claim. |
 | Fiber integration | Verified testnet payment | One direct 0.1 CKB payment and matching sender/receiver/receipt states; see `FIBER_EVIDENCE_SUMMARY.md`. Do not repeat a payment for the demo. |
 | Campaign funding | Ledger reservation verified | 0.2 CKB reserved from sponsor Wallet in Walk’s internal ledger; not a Fiber transfer. Disclose the distinction. |

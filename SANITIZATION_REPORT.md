@@ -4,7 +4,7 @@ This is a separate, local-only judge copy. The authoritative checkout and its hi
 
 ## Preserved history
 
-- This copy now has 250 commits, three branches, and 27 tags (30 refs total): 247 rewritten historical commits plus three sanitized documentation commits. The historical author/committer identities are normalized; documentation commits use a project-neutral release-validation identity. Original historical commit and tag dates and ref names are preserved. Commit IDs necessarily differ after redaction.
+- This copy now has 251 commits, three branches, and 27 tags (30 refs total): 247 rewritten historical commits plus four sanitized documentation commits. The historical author/committer identities are normalized; documentation commits use a project-neutral release-validation identity. Original historical commit and tag dates and ref names are preserved. Commit IDs necessarily differ after redaction.
 - The release source's `app` tree is byte-for-byte equivalent to the sanitized branch `app` tree: `f4936af2f81396f9760c9828fd9c2d2227a10b0a`. The sanitized checkout includes the 1.4.11 package version and metadata.
 - The rewritten history has no unreachable objects after cleanup. The original repository remains authoritative for exact pre-sanitization IDs and the mapping to rewritten commits. Do not push this copy until the owner approves the destination and exact refs.
 
