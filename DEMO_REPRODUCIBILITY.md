@@ -22,7 +22,7 @@ npx expo lint
 node --no-warnings backend/test-env/site-verify.mjs
 ```
 
-The recorded release source results are 159 passing tests, TypeScript exit 0, Expo lint exit 0 with 16 non-blocking warnings, and 71 passing isolated API/site checks. The test harness uses disposable data and mock Fiber; it is not live-payment evidence.
+The recorded release source results are 159 passing tests, TypeScript exit 0, Expo lint exit 0 with 16 non-blocking warnings, and isolated API/site checks. The test harness uses disposable data and mock Fiber; it is not live-payment evidence.
 
 ## Service and privacy
 

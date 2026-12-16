@@ -1,49 +1,95 @@
-# Walk — Fiber hackathon product
+# Walk
 
-Walk is an Android walking app built around real Health Connect steps, personal goals, and walking with other people. A wallet is optional. The reward demonstration uses CKB testnet through Fiber; it is not a real-money service.
+**A walking companion for daily goals, shared challenges and communities.**
 
-## What is implemented
+[Visit Walk](https://walk-fitness.pages.dev/) · [Download Android 1.4.11](https://drive.google.com/file/d/1lzCo9wXKj-QVzCrfwFg6o3P4428fd3pk/view) · [Judge guide](JUDGE_SUBMISSION_BRIEF.md) · [Fiber evidence](FIBER_EVIDENCE_SUMMARY.md)
 
-- Android onboarding, local profile and goals, activity history, achievements, and Health Connect step retrieval.
-- Shared accounts, communities, invitations, memberships, challenge participation, and leaderboard APIs backed by SQLite.
-- Free and sponsored challenge flows with dates, completion rules, progress, human review of reward evidence, claims, and receipts.
-- Fiber testnet invoices and payments through private local nodes. Fiber RPC is not exposed to the phone or public route.
+Walk turns permissioned Android Health Connect steps into goals, streaks and activity history. People can walk privately, join a community or take part in a sponsored challenge. A wallet is optional and the core fitness experience works without rewards.
 
-## Verified evidence and limits
+<p>
+  <img src="backend/public/site/img/home.jpg" alt="Walk Today screen" width="210">
+  <img src="backend/public/site/img/challenges.jpg" alt="Walk challenges screen" width="210">
+  <img src="backend/public/site/img/activity.jpg" alt="Walk activity screen" width="210">
+</p>
 
-The project has one reconciled direct Fiber payout of 0.1 testnet CKB. The sender reported success, the receiver marked the matching invoice paid, and the Walk receipt carries the same payment hash. Challenge-budget reservation and Wallet credits are internal ledger entries; they are not Fiber payments. The evidence summary explains the accounting and what is still not independently verifiable.
+## Product
 
-Real Health Connect records, overlap/replay checks, and a separate human review were used in the reward demonstration. These checks do not cryptographically prove physical movement. The demonstration accounts and both Fiber nodes were owner-controlled or assisted; no independent-user adoption claim is made.
+- Android onboarding, local goals, activity history, achievements and Health Connect reads.
+- Shared accounts, community invitations, memberships and leaderboards.
+- Free and sponsored challenges with participation, eligibility, claims and receipts.
+- A private operator platform for authorized administration and reconciliation.
+- A public product site with installation guidance and a live shared-space interface.
 
-The backend’s code defaults Wallet, sponsor, and reward access to approval. Host-controlled provisioning grants sponsor access. The intentionally open policy appears only in isolated tests and must not be used as production configuration.
+The Android release is a sideloaded alpha. The current APK uses debug signing, so it is intended for controlled testing. Verify the downloaded file against SHA-256 3670ccca6e71e976d05fa7e8f043f690324e892e866bb63a1f73da86062b12df. Android may ask permission to install from your browser. Health Connect must be available and permission granted.
 
-## Judge documents
+## Fiber and evidence
 
-- [Product, audience, architecture, business model, validation, and limitations](JUDGE_SUBMISSION_BRIEF.md)
-- [Fiber payment and ledger evidence](FIBER_EVIDENCE_SUMMARY.md)
-- [Release 1.4.11 provenance and validation](RELEASE_CANDIDATE_RECORD.md)
-- [Safe demonstration and reproduction steps](DEMO_REPRODUCIBILITY.md)
-- [Submission checklist and open approvals](SUBMISSION_READINESS.md)
-- [Sanitized history and scan scope](SANITIZATION_REPORT.md)
-- [Secret and binary scan results](SECURITY_SCAN_SUMMARY.md)
+The Node.js backend connects to private Fiber testnet RPCs. The app never receives node keys or RPC access. A reconciled direct payment of **0.1 testnet CKB** has matching sender success, receiver invoice-paid state and a Walk receipt. The payment hash and limits are documented in [Fiber evidence](FIBER_EVIDENCE_SUMMARY.md). Campaign reservations and Wallet credits are internal ledger operations, separate from direct Fiber transfers.
 
-## Release and hosting status
+Both nodes were project-operated and the demonstration accounts were controlled or assisted. Testnet CKB has no real-world monetary value. Health Connect source and replay checks plus human review do not prove physical movement cryptographically.
 
-Version 1.4.11 is an unpublished candidate. Google Drive remains the approved APK distribution route; do not replace the published APK until the owner approves the final record. The approved Tailscale Funnel maps HTTPS to the Walk API on loopback port 8787; Fiber RPC ports remain private. This laptop and its network must remain online for the current service. Website deployment remains with Claude and is not changed by this package.
+## Architecture
 
-The sanitized repository is local-only and has no GitHub remote. Ask the owner before creating a remote or uploading any branch.
+~~~text
+Android / public website → HTTPS Walk API → SQLite
+                                      └→ private Fiber RPC → testnet channel
+~~~
 
-## Reproduce automated checks
+The mobile app uses Expo, React Native and TypeScript. The backend uses Node.js and SQLite. The website uses static HTML, CSS and JavaScript with a Cloudflare Pages worker for narrowly scoped API forwarding. Administration and Fiber RPC remain private. The current shared API depends on an operator-hosted service.
 
-From the repository root, with Node.js 22 and the lockfile dependencies installed:
+## Run locally
 
-```powershell
+Use Node.js 22 or newer and npm. From the repository root:
+
+~~~sh
 npm ci
 npm test
 npx tsc --noEmit
 npx expo lint
 node --no-warnings backend/test-env/site-verify.mjs
-```
+~~~
 
-The release record gives the tested commit and actual results. The site/API test harness uses isolated test data and mock Fiber; it is not evidence of live payment.
+The isolated site verification uses disposable synthetic data and mock Fiber. It does not demonstrate real payment settlement or require production credentials. To explore the isolated fixture API:
 
+~~~sh
+node --no-warnings backend/test-env/serve-fixtures.mjs 8788
+~~~
+
+See [fixture setup](backend/test-env/README.md) and [demonstration instructions](DEMO_REPRODUCIBILITY.md). Stop the local fixture process when finished. For the mobile app, install Android Studio, the Android SDK and Java 17, then use a native development build:
+
+~~~sh
+npx expo run:android
+~~~
+
+Copy .env.example to .env and set EXPO_PUBLIC_WALK_API_URL to an HTTPS Walk API you control when using shared features. Health Connect requires a compatible physical Android device and native build. Never put secrets in EXPO_PUBLIC variables.
+
+To build and check the static website locally:
+
+~~~sh
+node hosting/cloudflare-pages/build.mjs
+node hosting/cloudflare-pages/test.mjs
+node hosting/cloudflare-pages/preview.mjs
+~~~
+
+See [website hosting](hosting/cloudflare-pages/DEPLOYMENT.md) and [backend deployment](DEPLOYMENT.md). Live Fiber operation requires separately provisioned testnet nodes, private credentials and explicit operator authorization. Do not reuse or clone a live node identity.
+
+## Opportunity and limitations
+
+Walking groups, employers and event organizers are potential users of sponsored campaigns. Campaign administration fees or organization plans are proposed business models; paid demand and revenue are unverified. The fitness features remain useful without sponsorship.
+
+The testnet demonstration used controlled accounts. Independent adoption and product-market fit are unproven. Production-grade activity attestation, durable managed hosting, release signing and broader device validation remain open. A device integrity signal alone cannot establish genuine walking. See [limitations and roadmap](LIMITATIONS_AND_ROADMAP.md) and the [submission brief](JUDGE_SUBMISSION_BRIEF.md).
+
+## Documentation
+
+- [Judge demonstration](DEMO_REPRODUCIBILITY.md)
+- [Architecture](ARCHITECTURE.md)
+- [Release validation](RELEASE_CANDIDATE_RECORD.md)
+- [Security and privacy](ATTESTATION_POLICY.md)
+- [Public release review](PUBLIC_RELEASE_REVIEW.md)
+- [Hackathon checklist](SUBMISSION_CHECKLIST.md)
+
+Walk was developed with AI coding assistance and human review and testing. The project targets the CKB Fiber Product Hackathon.
+
+## Notices
+
+The root MIT notice covers the upstream Expo scaffold. No additional license is granted here for original Walk code. Font notices are in [third_party/licenses](third_party/licenses), and stock-photo attribution and rights notes are in [photo credits](website-lab/photos/CREDITS.md).

@@ -9,7 +9,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { clearApiToken, getSharedUser, hasSavedSession, type SharedUser } from '../../src/api/client';
 import { Avatar, SectionTitle, StatePanel } from '../../src/components/ui';
 import { ShareSheet, type ShareCardData } from '../../src/components/share-card';
-import { API_URL } from '../../src/api/client';
+import { PUBLIC_SITE_URL } from '../../src/public-links';
 import { getProfile } from '../../src/data/database';
 import { useAchievements } from '../../src/data/useAchievements';
 import { useActivity } from '../../src/data/useActivity';
@@ -73,7 +73,7 @@ export default function ProfileRoute() {
         {!item.earned ? <View style={styles.miniTrack}><View style={[styles.miniFill, { width: `${Math.round(item.progress * 100)}%` as `${number}%` }]} /></View> : null}</View>
       {item.earned ? <Pressable accessibilityRole="button" accessibilityLabel={`Share ${item.title}`} onPress={() => setCard({ kind: 'achievement', title: item.title, body: item.body, dateLabel: item.unlockedOn ? fmtDate(item.unlockedOn) : undefined })} hitSlop={8}><Text style={styles.earnedMark}>Share ↗</Text></Pressable> : <Text style={styles.earnedMark}>{Math.round(item.progress * 100) + '%'}</Text>}</View>)}</View>
     {achievementItems.length > visibleBadges.length || allBadges ? <Pressable accessibilityRole="button" onPress={() => setAllBadges(value => !value)} style={{ alignItems: 'center', minHeight: 44, justifyContent: 'center' }}><Text style={{ color: colors.forest, fontSize: 14, fontWeight: '800' }}>{allBadges ? 'Show fewer' : 'Show all'}</Text></Pressable> : null}
-    {API_URL ? <Pressable accessibilityRole="button" onPress={() => setCard({ kind: 'invite', link: `${API_URL}/?src=card-invite` })} style={{ alignItems: 'center', backgroundColor: colors.forest, borderRadius: 14, marginTop: 14, minHeight: 48, justifyContent: 'center' }}><Text style={{ color: '#FFFFFF', fontSize: 14, fontWeight: '800' }}>Invite friends</Text></Pressable> : null}
+    {PUBLIC_SITE_URL ? <Pressable accessibilityRole="button" onPress={() => setCard({ kind: 'invite', link: `${PUBLIC_SITE_URL}/?src=card-invite` })} style={{ alignItems: 'center', backgroundColor: colors.forest, borderRadius: 14, marginTop: 14, minHeight: 48, justifyContent: 'center' }}><Text style={{ color: '#FFFFFF', fontSize: 14, fontWeight: '800' }}>Invite friends</Text></Pressable> : null}
     <ShareSheet visible={Boolean(card)} data={card} onClose={() => setCard(null)} />
 
     <SectionTitle>Rewards</SectionTitle><Link href="/claims" asChild><Pressable accessibilityRole="button" style={styles.rowLink}><View style={styles.rowIcon}><WalletCards color={colors.forest} size={17}/></View><View style={styles.rowCopy}><Text style={styles.rowTitle}>Reward history</Text><Text style={styles.rowBody}>Claims and receipts</Text></View><ChevronRight color={colors.muted} size={18}/></Pressable></Link>{walletEnabled ? <Link href="/wallet" asChild><Pressable accessibilityRole="button" style={styles.rowLink}><View style={styles.rowIcon}><WalletCards color={colors.forest} size={17}/></View><View style={styles.rowCopy}><Text style={styles.rowTitle}>Walk Wallet (testnet)</Text><Text style={styles.rowBody}>Balance, deposits, withdrawals and history</Text></View><ChevronRight color={colors.muted} size={18}/></Pressable></Link> : null}

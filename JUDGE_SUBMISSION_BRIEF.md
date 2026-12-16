@@ -10,7 +10,7 @@ The World Health Organization estimated that 31% of adults worldwide—about 1.8
 
 The Android app reads step totals from Health Connect after permission. It supports daily goals, records, achievements, activity history, shared accounts, communities, invitations, memberships, challenges, challenge progress, and leaderboards. Free fitness use does not require a wallet.
 
-The sponsored challenge flow covers campaign setup, sponsor authorization, funding state, participation, actual Health Connect evidence, server-side checks, separate human review, eligibility, reward claim, payment state, and receipt. Version 1.4.11 remains an unpublished release candidate; see `RELEASE_CANDIDATE_RECORD.md`.
+The sponsored challenge flow covers campaign setup, sponsor authorization, funding state, participation, actual Health Connect evidence, server-side checks, separate human review, eligibility, reward claim, payment state, and receipt. Version 1.4.11 rc2 is distributed through the public Google Drive link on the product site; see `RELEASE_CANDIDATE_RECORD.md`.
 
 ## Fiber integration and accounting
 
@@ -24,11 +24,11 @@ One 0.1 CKB testnet reward payment is reconciled end to end. The payment hash, N
 - **Backend:** Node.js service, persistent SQLite, authenticated accounts, challenge and community APIs, reward ledger, and payment reconciliation.
 - **Rewards:** two owner-operated Fiber testnet nodes; exact invoice amount/network validation, idempotent claim state, and reconciliation rather than blind resends after uncertain payment outcomes.
 - **Hosting:** the Walk API is routed over HTTPS by Tailscale Funnel to loopback port 8787. The current host is a laptop; availability depends on this computer and its network. `/health` returned 200 and unauthenticated `/v1/me` returned 401 during this validation. That does not establish availability from every judge network.
-- **Website:** approved visual design remains locked. Claude owns the remaining website deployment work; this release pass does not claim independent judge-facing website validation.
+- **Website:** approved visual design remains locked. The approved website is hosted at https://walk-fitness.pages.dev/. Its live shared features depend on the operator-hosted API.
 
 ## Validation and adoption
 
-The release-source checks recorded 159 passing tests, a clean TypeScript check, and 71 passing isolated site/API checks. Expo lint exits successfully with 16 remaining nonfunctional style/unused-code warnings. Fresh APK build, certificate, checksum, and physical-device result are recorded in `RELEASE_CANDIDATE_RECORD.md`.
+The release-source checks recorded 159 passing tests, a clean TypeScript check, and isolated site/API checks. Expo lint exits successfully with 16 remaining nonfunctional style/unused-code warnings. Fresh APK build, certificate, checksum, and physical-device result are recorded in `RELEASE_CANDIDATE_RECORD.md`.
 
 Nine database accounts were reviewed read-only and pseudonymized in a separate confidential account report. Classifications include owner-controlled, assisted, synthetic, internal tester, and unresolved accounts. None is verified independent. Unclassified accounts are not counted as fake or independent. Two accounts were user-confirmed to share a community through an invitation and appear in its member list; this is assisted/owner-controlled validation, not an independent cohort.
 

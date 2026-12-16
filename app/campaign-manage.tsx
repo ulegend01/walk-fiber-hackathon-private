@@ -4,7 +4,8 @@ import { useCallback, useState } from 'react';
 import { Alert, Pressable, Share, StyleSheet, Text, TextInput, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
-import { API_URL, apiRequest } from '../src/api/client';
+import { apiRequest } from '../src/api/client';
+import { PUBLIC_SITE_URL } from '../src/public-links';
 import { campaignShareData, ckbText, earnLine, goalLine, niceDateTime, niceDay, type Lifecycle, type RewardPool, type RewardSummary } from '../src/components/campaign';
 import { CoverPicker } from '../src/components/cover';
 import { ShareSheet } from '../src/components/share-card';
@@ -110,7 +111,7 @@ export default function CampaignManage() {
       <View style={styles.card}>
         <Text style={styles.section}>Actions</Text>
         <ActionButton label="Share image" tone="light" onPress={() => setShareOpen(true)} />
-        <ActionButton label="Share link" tone="light" onPress={() => { void Share.share({ message: `Join "${detail.title}" on Walk, a sponsored walking challenge (test network, no real money): ${API_URL}/c/${detail.id}`, title: 'Walk challenge' }); }} />
+        <ActionButton label="Share link" tone="light" onPress={() => { void Share.share({ message: `Join "${detail.title}" on Walk, a sponsored walking challenge (test network, no real money): ${PUBLIC_SITE_URL}/c/${detail.id}`, title: 'Walk challenge' }); }} />
         <ActionButton label="Participants and activity review" tone="light" onPress={() => router.push({ pathname: '/challenges/[id]', params: { id: detail.id } })} />
         <ActionButton label="Funding and rewards (sponsor dashboard)" tone="light" onPress={() => router.push('/sponsor-dashboard')} />
         {manage.canClose ? <ActionButton label="Close campaign and recover unused funds" tone="light" onPress={() => router.push('/sponsor-dashboard')} /> : <Text style={styles.hint}>{manage.closeNote}</Text>}
@@ -151,7 +152,7 @@ export default function CampaignManage() {
 
       {manage.revisions.length ? <View style={styles.card}><Text style={styles.section}>Change history</Text>{manage.revisions.map(r => <View key={r.id}><Text style={styles.body}>{niceDateTime(r.at)}: {r.summary}{r.fundingDeltaShannons !== '0' ? ` (${BigInt(r.fundingDeltaShannons) > 0n ? '+' : '−'}${ckbText(r.fundingDeltaShannons.replace('-', ''))})` : ''}</Text></View>)}</View> : null}
     </> : error ? null : <Text style={styles.body}>Loading…</Text>}
-  </KeyboardAwareScrollView>{detail && manage ? <ShareSheet visible={shareOpen} onClose={() => setShareOpen(false)} data={campaignShareData({ ...detail, cover: manage.cover, reward_pool: manage.pool, lifecycle: manage.lifecycle }, `${API_URL}/c/${detail.id}`)} /> : null}</SafeAreaView>;
+  </KeyboardAwareScrollView>{detail && manage ? <ShareSheet visible={shareOpen} onClose={() => setShareOpen(false)} data={campaignShareData({ ...detail, cover: manage.cover, reward_pool: manage.pool, lifecycle: manage.lifecycle }, `${PUBLIC_SITE_URL}/c/${detail.id}`)} /> : null}</SafeAreaView>;
 }
 const styles = StyleSheet.create({
   strong: { fontWeight: '900', color: colors.forest },

@@ -5,6 +5,7 @@ import { Alert, Linking, Pressable, StyleSheet, Text, View } from 'react-native'
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { API_URL, apiRequest } from '../src/api/client';
+import { PUBLIC_SITE_URL } from '../src/public-links';
 import { InvoiceReceive, ckb } from '../src/components/invoice';
 import { KeyboardAwareScrollView } from '../src/components/keyboard';
 import { ActionButton } from '../src/components/ui';
@@ -91,7 +92,7 @@ function FundedNext({ id, funding, detail }: { id: string; funding: Funding; det
   const places = detail?.allocation?.places;
   const when = detail ? `${niceDay(detail.starts_on)} to ${niceDay(detail.ends_on)}` : '';
   const statusLine = !life ? 'Funded' : life.state === 'upcoming' ? `Funded · starts ${niceDay(detail!.starts_on)}. People can join from that day.` : `Funded · ${life.label}`;
-  const link = `${API_URL}/c/${id}`;
+  const link = `${PUBLIC_SITE_URL}/c/${id}`;
   return <View style={styles.card}>
     <View style={styles.row}><CheckCircle2 color={colors.forest} size={22} /><Text style={styles.label}>{funding.title} is funded</Text></View>
     <Text style={styles.body}>{ckbText(funding.amountShannons)} confirmed. {statusLine}</Text>

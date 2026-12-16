@@ -29,7 +29,7 @@ out('index.html', head('Walk: daily steps, shared with your people', 'Walk is an
 <h1 class="disp">Walk with<br><span style="color:var(--lime)">your people.</span></h1>
 <p class="sub">The steps you already take, turned into goals, streaks and challenges you share with friends and communities.</p>
 <div class="cta"><a class="btn" href="${DRIVE}" rel="noopener">Get Walk for Android</a><a class="link" href="#how">See how it works</a></div>
-<p class="meta">Android alpha 1.4.10 · Free · Steps stay on your phone</p>
+<p class="meta">Android alpha 1.4.11 · Free · Steps stay on your phone</p>
 </div>
 <div class="device" data-px=".05"><div class="screen"><img src="img/home.jpg" width="720" height="1500" alt="Walk home screen: today's step ring, streak, distance and the week so far" decoding="async"></div></div>
 </section>
@@ -132,7 +132,7 @@ out('install.html', head('Install Walk on Android', 'Install the Walk Android al
 </ul></div></div>
 <div class="wrap"><div class="split"><h2 class="disp">Verify the file</h2><div>
 <p style="color:var(--mute);max-width:56ch">Optional. Compare the SHA-256 of the file you downloaded with this value for the current alpha.</p>
-<dl class="facts"><dt>Version</dt><dd>1.4.10 alpha 9 (code 20)</dd><dt>Size</dt><dd>54,314,783 bytes</dd><dt>SHA-256</dt><dd>520ea5b696fa977751d7fa9397f9fbf1228738f17c6931b4839fbf97322ffc7d</dd></dl>
+<dl class="facts"><dt>Version</dt><dd>1.4.11 rc2 (code 21)</dd><dt>Size</dt><dd>54,301,312 bytes</dd><dt>SHA-256</dt><dd>3670ccca6e71e976d05fa7e8f043f690324e892e866bb63a1f73da86062b12df</dd></dl>
 <details style="margin-top:26px"><summary>How do I check it?</summary><p>On Windows, open PowerShell and run Get-FileHash on the file. On Android, use a file manager that shows checksums.</p></details>
 <details><summary>Is this safe?</summary><p>Do not turn off any device security protection. If Android asks to scan the app with Play Protect, you can allow it.</p></details>
 <details><summary>Testnet rewards</summary><p>Rewards in this alpha use the CKB testnet and carry no real-world monetary value.</p></details></div></div></div>

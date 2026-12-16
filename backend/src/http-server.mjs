@@ -5,7 +5,7 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 
 import { recordDownload, recordEvents, recordMirrorClick } from './analytics.mjs';
-const DRIVE_MIRROR_URL = process.env.WALK_DRIVE_MIRROR_URL ?? 'https://drive.google.com/file/d/1k-x2HJS522vStGqEQweLBab3dPfuA3X7/view?usp=sharing';
+const DRIVE_MIRROR_URL = process.env.WALK_DRIVE_MIRROR_URL ?? 'https://drive.google.com/file/d/1lzCo9wXKj-QVzCrfwFg6o3P4428fd3pk/view';
 import { clientKey, handlePlatform } from './platform-routes.mjs';
 import { campaignPage } from './campaign-page.mjs';
 import { createSiteHandler } from './site-static.mjs';
@@ -40,7 +40,7 @@ export function createHttpServer({ service, allowedOrigins = [], publicHtml = ''
         return response.end(request.method === 'HEAD' ? undefined : bytes);
       }
       if (['GET', 'HEAD'].includes(request.method) && url.pathname === '/go/drive') {
-        // Counted as a CLICK on the backup link only. What Google serves afterwards is invisible to Walk, so a click is never a completed download.
+        // Counted as a CLICK on the Drive link only. What Google serves afterwards is invisible to Walk, so a click is never a completed download.
         if (request.method === 'GET') try { recordMirrorClick(service.db, { clientClass: /android/i.test(String(request.headers['user-agent'] ?? '')) ? 'android' : 'other', visitor: clientKey(request), secret: platformSecret }); } catch { /* counting must never block the redirect */ }
         response.writeHead(302, { location: DRIVE_MIRROR_URL, 'cache-control': 'no-store' }); return response.end();
       }

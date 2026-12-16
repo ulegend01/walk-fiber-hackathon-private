@@ -6,7 +6,8 @@ import { useCallback, useEffect, useState } from 'react';
 import { Alert, Pressable, ScrollView, Share, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
-import { API_URL, apiRequest } from '../../src/api/client';
+import { apiRequest } from '../../src/api/client';
+import { PUBLIC_SITE_URL } from '../../src/public-links';
 import { ActionButton, Avatar, Disclosure, SectionTitle, StatePanel, StatusPill } from '../../src/components/ui';
 import { joinLocalChallenge, type LocalChallenge } from '../../src/data/database';
 import { FREE_CHALLENGES, type FreeChallengeStatus } from '../../src/domain';
@@ -143,7 +144,7 @@ export default function ChallengeDetailRoute() {
       'Share sends the source app, times and step counts for this challenge’s dates to the sponsor for review. Nothing is sent unless you choose Share.',
       [{ text: 'Not now', style: 'cancel' }, { text: 'Share', onPress: () => { void submitDemoActivity(); } }]);
   }
-  async function shareCampaign() { if (detail) await Share.share({ message: `Join "${detail.title}" on Walk, a sponsored walking challenge (test network, no real money): ${API_URL}/c/${detail.id}`, title: 'Walk challenge' }); }
+  async function shareCampaign() { if (detail) await Share.share({ message: `Join "${detail.title}" on Walk, a sponsored walking challenge (test network, no real money): ${PUBLIC_SITE_URL}/c/${detail.id}`, title: 'Walk challenge' }); }
   async function shareInvoice() { if (detail?.funding_invoice) await Share.share({ message: detail.funding_invoice, title: 'Walk challenge funding invoice' }); }
 
   const [recorded, setRecorded] = useState<number | null>(null);
@@ -247,7 +248,7 @@ export default function ChallengeDetailRoute() {
       {isLocal && joined && phase === 'completed' ? <View style={styles.success}><Text style={styles.successText}>Challenge complete.</Text><ActionButton label="Share my result" tone="light" onPress={() => setAchv({ kind: 'done', variant: 'challenge', eyebrow: 'Challenge completed', title: challenge.title, big: target.toLocaleString(), unit: localStatus?.unit === 'days' ? 'days at goal' : 'steps' })} /></View> : null}
       <ShareSheet visible={Boolean(achv)} data={achv} onClose={() => setAchv(null)} />
     </ScrollView>
-    {detail && detail.funding_status === 'confirmed' ? <ShareSheet visible={shareOpen} onClose={() => setShareOpen(false)} data={campaignShareData(detail, `${API_URL}/c/${detail.id}`)} /> : null}
+    {detail && detail.funding_status === 'confirmed' ? <ShareSheet visible={shareOpen} onClose={() => setShareOpen(false)} data={campaignShareData(detail, `${PUBLIC_SITE_URL}/c/${detail.id}`)} /> : null}
   </SafeAreaView>;
 }
 
